@@ -17,6 +17,8 @@ LogBox.ignoreLogs([
   '"shadow*" style props are deprecated',
   'RNGoogleSignIn: you are calling a not-implemented method',
   'Animated: `useNativeDriver` is not supported',
+  // Known expo-router@57.0.32 useLinking.native.js:127 dev-mode warning during ExpoRoot mount
+  "Can't perform a React state update on a component that hasn't mounted yet",
 ]);
 
 SplashScreen.preventAutoHideAsync();

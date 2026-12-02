@@ -1,565 +1,1128 @@
-import { UiStyles } from '@/constants/uiStyles';
-import { LaborShiftInput } from '@/components/labor/LaborShiftInput';
-import { LaborShiftDraft, readLaborShiftDraft, createLaborDraft, buildLaborPayload, calculateRecordLaborShifts, getRecordRoleShifts, getLaborShiftSummary } from '@/lib/laborShifts';
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Pressable, TextInput, Alert, Platform } from 'react-native';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  TextInput,
+  ScrollView,
+  Modal,
+  Platform,
+  Alert,
+} from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Users } from 'lucide-react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Calendar as CalendarIcon,
+  RotateCcw,
+  CheckCircle2,
+  BarChart3,
+  Check,
+} from 'lucide-react-native';
+import DateTimePicker from 'react-native-ui-datepicker';
+import dayjs from 'dayjs';
+import { datePickerStyles } from '@/constants/datePickerTheme';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
+import { LabourAttendanceGrid } from '@/components/labor/LabourAttendanceGrid';
+import { LabourShiftSelector, ShiftOptionValue, SHIFT_OPTIONS } from '@/components/labor/LabourShiftSelector';
 import { Money } from '@/components/ui/Money';
-import { EmptyState } from '@/components/ui/EmptyState';
 import { Button } from '@/components/ui/Button';
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
-import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { parseAppError } from '@/lib/errorHandler';
-import { useSiteLabor } from '@/hooks/useSiteLabor';
 import { useSites } from '@/hooks/useSites';
-import { WORKER_ROLES, calculateRecordLaborCost, calculateRecordLaborCount } from '@/services/siteLabor';
-import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
+import { useSiteLabor } from '@/hooks/useSiteLabor';
+import {
+  WORKER_ROLES,
+  LABOR_TRADES,
+  TradeKey,
+  LaborShiftDraft,
+  LumpSumEntriesMap,
+  LumpSumEntry,
+  readLaborShiftDraft,
+  readLumpSumEntries,
+  buildLaborPayload,
+  getDraftRoleTotals,
+  calculateRecordLaborCost,
+  calculateRecordLaborCount,
+  calculateTradeCost,
+} from '@/lib/laborShifts';
+import { formatCurrency } from '@/lib/finance';
+import { Colors, Spacing, Typography, Radius, Shadows, TouchTargets } from '@/constants/theme';
 import { toast } from '@/lib/toast';
-
-function formatDateHuman(dateStr: string) {
-  const d = new Date(dateStr);
-  return d.toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
-}
 
 function getTodayStr() {
   const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return `${y}-${m}-${day}`;
 }
 
-export default function LaborScreen() {
-  const { siteId } = useLocalSearchParams<{ siteId: string }>();
+function formatDateHuman(dateStr: string) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return dateStr;
+  const dateObj = new Date(y, m - 1, d);
+  return dateObj.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function parseWholeInt(val: string | undefined): number {
+  const n = parseInt((val || '').replace(/[^0-9]/g, ''), 10);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+export default function LabourAttendanceScreen() {
+  const params = useLocalSearchParams<{ siteId?: string; date?: string }>();
   const { sites, loading: sitesLoading, error: sitesError, refetch: refetchSites } = useSites();
-  const selectedSiteId = siteId || '';
-  const [previousSiteId, setPreviousSiteId] = useState(siteId);
+
+  const [userSiteId, setUserSiteId] = useState<string>('');
+  const selectedSiteId = useMemo(() => {
+    if (userSiteId) return userSiteId;
+    if (params.siteId) return params.siteId;
+    const firstActive = sites.find((s) => s.status !== 'Completed' && s.status !== 'On Hold');
+    return firstActive?.id || sites[0]?.id || '';
+  }, [userSiteId, params.siteId, sites]);
 
   const {
     selectedDate,
     setSelectedDate,
     labor,
     loading: laborLoading,
-    error,
-    isOffline,
+    error: laborError,
     isCached,
     lastUpdated,
     refetch,
     addLabor,
     editLabor,
-    getRecentRates
+    getRecentRates,
   } = useSiteLabor(selectedSiteId);
 
-  const [isEditing, setIsEditing] = useState(false);
+  useEffect(() => {
+    if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date)) {
+      setSelectedDate(params.date);
+    }
+  }, [params.date, setSelectedDate]);
 
-  // Edit Form State (Supports all worker roles)
+  const [activeTrade, setActiveTrade] = useState<TradeKey>('masonry');
+  const [selectedShift, setSelectedShift] = useState<ShiftOptionValue>('1');
+  const [rateEditorRoleKey, setRateEditorRoleKey] = useState<string | null>(null);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [saving, setSaving] = useState(false);
+
   const [counts, setCounts] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
-    WORKER_ROLES.forEach((r) => { init[r.key] = '0'; });
+    WORKER_ROLES.forEach((r) => {
+      init[r.key] = '0';
+    });
     return init;
   });
+
   const [rates, setRates] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
-    WORKER_ROLES.forEach((r) => { init[r.key] = String(r.defaultRate); });
+    WORKER_ROLES.forEach((r) => {
+      init[r.key] = String(r.defaultRate);
+    });
     return init;
   });
-  const [shiftCounts, setShiftCounts] = useState<LaborShiftDraft>({});
-  const [saving, setSaving] = useState(false);
-  if (siteId !== previousSiteId) {
-    setPreviousSiteId(siteId);
-    setIsEditing(false);
-  }
 
-  useEffect(() => {
-    let cancelled = false;
-    if (isEditing) {
-      if (labor) {
-        const nextCounts: Record<string, string> = {};
+  const [shiftCounts, setShiftCounts] = useState<LaborShiftDraft>({});
+  const [lumpSumEntries, setLumpSumEntries] = useState<LumpSumEntriesMap>({});
+
+  // Hydrate form from saved record or recent rates
+  const hydrateForm = useCallback(async () => {
+    if (!selectedSiteId) return;
+    if (labor) {
+      const draft = readLaborShiftDraft(labor);
+      const nextRates: Record<string, string> = {};
+      WORKER_ROLES.forEach((role) => {
+        nextRates[role.key] = String((labor as Record<string, unknown>)[role.rateKey] ?? role.defaultRate);
+      });
+      setCounts(draft.counts);
+      setShiftCounts(draft.extras);
+      setRates(nextRates);
+      setLumpSumEntries(readLumpSumEntries(labor));
+      setSelectedShift('1');
+    } else {
+      const emptyDraft = readLaborShiftDraft(null);
+      setCounts(emptyDraft.counts);
+      setShiftCounts({});
+      setLumpSumEntries({});
+      setSelectedShift('1');
+      try {
+        const recent = await getRecentRates();
         const nextRates: Record<string, string> = {};
         WORKER_ROLES.forEach((role) => {
-          nextCounts[role.key] = readLaborShiftDraft(labor).counts[role.key];
-          nextRates[role.key] = String((labor as any)[role.rateKey] ?? role.defaultRate);
+          nextRates[role.key] = String(
+            (recent as Record<string, unknown> | null)?.[role.rateKey] ?? role.defaultRate
+          );
         });
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setCounts(nextCounts);
-        setShiftCounts(readLaborShiftDraft(labor).extras);
         setRates(nextRates);
-      } else {
-        // PREFILL with recent rates if available
-        const emptyCounts = readLaborShiftDraft(null).counts;
-        setCounts(emptyCounts);
-        setShiftCounts({});
-        getRecentRates().then((recent) => {
-          if (cancelled) return;
-          const nextRates: Record<string, string> = {};
-          WORKER_ROLES.forEach((role) => {
-            nextRates[role.key] = String(
-              (recent as any)?.[role.rateKey] ?? role.defaultRate
-            );
-          });
-          setRates(nextRates);
-        }).catch(() => {
-          if (!cancelled) toast.error('Unable to load wage rates', 'Try opening attendance again.');
-        });
+      } catch {
+        // Keep default rates
       }
     }
-    return () => { cancelled = true; };
-  }, [isEditing, labor, selectedDate, selectedSiteId, getRecentRates]);
+  }, [labor, selectedSiteId, getRecentRates]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void hydrateForm();
+  }, [hydrateForm]);
 
   const changeDate = (days: number) => {
-    const d = new Date(selectedDate);
-    d.setDate(d.getDate() + days);
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    const nextDate = `${year}-${month}-${day}`;
-    if (days > 0 && nextDate > getTodayStr()) {
-      return;
-    }
+    const [y, m, d] = selectedDate.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + days);
+    const ny = dt.getFullYear();
+    const nm = String(dt.getMonth() + 1).padStart(2, '0');
+    const nd = String(dt.getDate()).padStart(2, '0');
+    const nextDate = `${ny}-${nm}-${nd}`;
+    if (days > 0 && nextDate > getTodayStr()) return;
     setSelectedDate(nextDate);
-    setIsEditing(false);
+  };
+
+  // Update count for a specific role & shift
+  const updateRoleShiftCount = (roleKey: string, shiftKey: '1' | '2' | '0.5' | '1.5', nextVal: number) => {
+    const clamped = Math.max(0, Math.trunc(nextVal));
+    if (shiftKey === '1') {
+      setCounts((prev) => ({ ...prev, [roleKey]: String(clamped) }));
+    } else {
+      setShiftCounts((prev) => ({
+        ...prev,
+        [roleKey]: {
+          ...(prev[roleKey] || {}),
+          [shiftKey]: String(clamped),
+        },
+      }));
+    }
+  };
+
+  const getRoleShiftCount = (roleKey: string, shiftKey: '1' | '2' | '0.5' | '1.5'): number => {
+    if (shiftKey === '1') return parseWholeInt(counts[roleKey]);
+    return parseWholeInt(shiftCounts[roleKey]?.[shiftKey]);
+  };
+
+  const handleReset = () => {
+    const emptyDraft = readLaborShiftDraft(null);
+    setCounts(emptyDraft.counts);
+    setShiftCounts({});
+    setLumpSumEntries({});
+    toast.info('Cleared', 'Attendance counts reset. Tap Save to persist.');
+  };
+
+  // Live preview record for calculations
+  const previewRecord = useMemo(() => {
+    try {
+      return buildLaborPayload(counts, rates, shiftCounts, lumpSumEntries);
+    } catch {
+      return null;
+    }
+  }, [counts, rates, shiftCounts, lumpSumEntries]);
+
+  const totalAllWorkers = useMemo(() => calculateRecordLaborCount(previewRecord), [previewRecord]);
+  const totalAllCost = useMemo(() => calculateRecordLaborCost(previewRecord), [previewRecord]);
+
+  const currentTradeConfig = LABOR_TRADES.find((t) => t.key === activeTrade)!;
+  const currentTradeRoles = WORKER_ROLES.filter((r) => currentTradeConfig.roleKeys.includes(r.key));
+  const currentTradeCost = useMemo(
+    () => calculateTradeCost(previewRecord, activeTrade),
+    [previewRecord, activeTrade]
+  );
+
+  const currentLumpSum: LumpSumEntry = lumpSumEntries[activeTrade] || {
+    enabled: false,
+    persons: 0,
+    shift: '1',
+    labourDays: 0,
+    amount: 0,
+  };
+
+  const updateLumpSum = (patch: Partial<LumpSumEntry>) => {
+    setLumpSumEntries((prev) => ({
+      ...prev,
+      [activeTrade]: {
+        enabled: currentLumpSum.enabled,
+        persons: currentLumpSum.persons,
+        shift: currentLumpSum.shift,
+        labourDays: currentLumpSum.labourDays,
+        amount: currentLumpSum.amount,
+        ...patch,
+      },
+    }));
   };
 
   const handleSave = async () => {
     if (saving || !selectedSiteId) return;
     setSaving(true);
     try {
-      const data = buildLaborPayload(counts, rates, shiftCounts);
-
+      const payload = buildLaborPayload(counts, rates, shiftCounts, lumpSumEntries);
       if (labor) {
-        await editLabor(labor.id, data);
+        await editLabor(labor.id, payload);
       } else {
-        await addLabor(data);
+        await addLabor(payload);
       }
-      setIsEditing(false);
-      if (isOffline) {
-        toast.info('Saved Offline', 'Labor attendance recorded locally, will sync when online');
-      } else {
-        toast.success('Labor Attendance Saved', `Recorded for ${formatDateHuman(selectedDate)}`);
-      }
-    } catch (err: any) {
-      console.error('Save Labor Error:', err);
-      Alert.alert('Save Failed', err.message || 'Failed to save labor data.');
+      toast.success('Attendance Saved', `${formatDateHuman(selectedDate)} • ${totalAllWorkers} workers`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to save attendance.';
+      Alert.alert('Save Failed', msg);
     } finally {
       setSaving(false);
     }
   };
 
-  if (!siteId) return <Redirect href="/(app)/sites" />;
-
-  if (!sitesLoading && sitesError && sites.length === 0) {
-    const parsed = parseAppError(sitesError);
-    return <ScreenWrapper><ScreenHeader title="Attendance" showBack /><ErrorState title={parsed.title} message={parsed.message} onRetry={refetchSites} /></ScreenWrapper>;
-  }
-
-  if (!sitesLoading && sites.length === 0) {
-    return <ScreenWrapper><ScreenHeader title="Attendance" showBack /><EmptyState title="Open a site first" description="Attendance is recorded inside a construction site." actionLabel="Open Sites" onAction={() => router.push('/(app)/sites')} /></ScreenWrapper>;
-  }
-
-  if (sitesLoading) {
-    return (
-      <ScreenWrapper>
-        <ScreenHeader title="Attendance" showBack />
-        <View style={styles.content}>
-          <LoadingSkeleton type="card" height={100} />
-        </View>
-      </ScreenWrapper>
-    );
-  }
-
-
-
-  const draftRecord = createLaborDraft(counts, rates, shiftCounts);
-  const displayRecord = isEditing ? draftRecord : labor;
-  const calculateTotalWorkers = () => calculateRecordLaborCount(displayRecord);
-  const calculateTotalCost = () => calculateRecordLaborCost(displayRecord);
-
   return (
     <ScreenWrapper>
       <ScreenHeader
-        title="Attendance"
-        showBack
+        title="Labour Attendance"
+        subtitle={labor ? 'Saved record • Edit anytime' : 'New daily entry'}
+        showMenu={!params.siteId}
+        showBack={Boolean(params.siteId)}
+        actionButton={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Weekly Salary Report"
+            onPress={() =>
+              router.push({
+                pathname: '/(app)/labor/weekly',
+                params: { siteId: selectedSiteId },
+              } as never)
+            }
+            style={({ pressed }) => [styles.weeklyBtn, pressed && styles.pressed]}
+          >
+            <BarChart3 size={15} color={Colors.light.brand} />
+            <Text style={styles.weeklyBtnText}>Weekly</Text>
+          </Pressable>
+        }
       />
 
-      <KeyboardAwareScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          enableOnAndroid={true}
-          extraScrollHeight={Platform.OS === 'ios' ? 24 : 80}
-          showsVerticalScrollIndicator={false}
-        >
+      {/* Top Site + Date Controls */}
+      <View style={styles.topControls}>
+        <SiteSelectorBar
+          sites={sites}
+          selectedSiteId={selectedSiteId}
+          onSelectSite={setUserSiteId}
+        />
 
-        {/* Selectors */}
-        <View style={styles.selectorCard}>
-          <Text style={styles.label}>Site</Text>
-          <Text style={styles.dateText}>{sites.find(site => site.id === siteId)?.name || 'Selected site'}</Text>
-
-          <View style={styles.dateSelectorRow}>
-            <Pressable onPress={() => changeDate(-1)} style={styles.dateNavBtn}>
-              <ChevronLeft size={IconSizes.md} color={Colors.light.text} />
-            </Pressable>
-            <View style={styles.dateDisplay}>
-              <CalendarIcon size={IconSizes.sm} color={Colors.light.brand} style={{marginRight: 8}} />
-              <Text style={styles.dateText}>{formatDateHuman(selectedDate)}</Text>
-            </View>
-            <Pressable
-              onPress={() => changeDate(1)}
-              style={[styles.dateNavBtn, selectedDate >= getTodayStr() && { opacity: 0.35 }]}
-              disabled={selectedDate >= getTodayStr()}
-            >
-              <ChevronRight
-                size={IconSizes.md}
-                color={selectedDate >= getTodayStr() ? Colors.light.textMuted : Colors.light.text}
-              />
-            </Pressable>
-          </View>
-          <Pressable onPress={() => { setSelectedDate(getTodayStr()); setIsEditing(false); }} style={styles.todayBtn}>
-            <Text style={styles.todayBtnText}>Go to Today</Text>
+        <View style={styles.dateRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Previous day"
+            onPress={() => changeDate(-1)}
+            style={styles.dateArrow}
+          >
+            <ChevronLeft size={18} color={Colors.light.brand} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Select date"
+            onPress={() => setShowDatePicker(true)}
+            style={styles.dateCenter}
+          >
+            <CalendarIcon size={15} color={Colors.light.brand} />
+            <Text style={styles.dateText}>
+              {selectedDate === getTodayStr() ? `Today • ${formatDateHuman(selectedDate)}` : formatDateHuman(selectedDate)}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Next day"
+            disabled={selectedDate >= getTodayStr()}
+            onPress={() => changeDate(1)}
+            style={[styles.dateArrow, selectedDate >= getTodayStr() && styles.dateArrowDisabled]}
+          >
+            <ChevronRight
+              size={18}
+              color={selectedDate >= getTodayStr() ? Colors.light.textMuted : Colors.light.brand}
+            />
           </Pressable>
         </View>
+      </View>
 
-        {laborLoading ? (
-          <LoadingSkeleton type="card" height={200} />
-        ) : error && !labor ? (
-          (() => {
-            const parsed = parseAppError(error);
-            if (parsed.isNetworkError || isOffline) {
-              return <NoInternetScreen onRetry={refetch} />;
-            }
-            return <ErrorState title={parsed.title} message={parsed.message} onRetry={refetch} />;
-          })()
-        ) : (
-          <>
-            {isCached && (
-              <OfflineIndicator
-                lastUpdated={lastUpdated}
-                onRetry={refetch}
-                style={{ marginBottom: Spacing.sm }}
-              />
-            )}
-            <View style={styles.mainCard}>
-            <View style={styles.cardHeader}>
-              <Text style={styles.cardTitle}>{isEditing ? 'Edit attendance' : 'Daily attendance'}</Text>
-              {!isEditing && (
-                <Pressable onPress={() => setIsEditing(true)} style={styles.editBtn}>
-                  <Text style={styles.editBtnText}>{labor ? 'Edit' : 'Record'}</Text>
-                </Pressable>
-              )}
-            </View>
-
-            {/* SUMMARY TOP */}
-            <View style={styles.summaryTopRow}>
-              <View style={styles.summaryBox}>
-                <Text style={styles.summaryLabel}>Total Workers</Text>
-                <Text style={styles.summaryVal}>{calculateTotalWorkers()}</Text>
-                <Text style={styles.catSub}>{calculateRecordLaborShifts(displayRecord)} paid shifts</Text>
-              </View>
-              <View style={styles.summaryBox}>
-                <Text style={styles.summaryLabel}>Total Daily Cost</Text>
-                <Money amount={calculateTotalCost()} style={styles.summaryValHighlight} />
-              </View>
-            </View>
-
-            {!isEditing && (!labor || calculateTotalWorkers() === 0) ? (
-              <View style={styles.emptyWrap}>
-                <Users size={38} color={Colors.light.textMuted} style={{ marginBottom: 10 }} />
-                <Text style={styles.emptyTitle}>No Labour Attendance Logged</Text>
-                <Text style={styles.emptyText}>
-                  No workers recorded for {formatDateHuman(selectedDate)}.
+      {/* Trade Tabs */}
+      <View style={styles.tradeTabsWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tradeTabsContent}
+        >
+          {LABOR_TRADES.map((trade) => {
+            const active = trade.key === activeTrade;
+            return (
+              <Pressable
+                key={trade.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => setActiveTrade(trade.key)}
+                style={[styles.tradeTab, active && styles.tradeTabActive]}
+              >
+                <Text style={[styles.tradeTabText, active && styles.tradeTabTextActive]}>
+                  {trade.label}
                 </Text>
-                <Button
-                  title="Record Attendance"
-                  onPress={() => setIsEditing(true)}
-                  style={{ marginTop: 14 }}
-                />
-              </View>
-            ) : (
-              WORKER_ROLES.map((role) => {
-                const countNum = isEditing
-                  ? parseInt(counts[role.key] || '0', 10) || 0
-                  : (labor as any)?.[role.countKey] ?? 0;
-                const rateNum = isEditing
-                  ? Number(rates[role.key] || '0')
-                  : (labor as any)?.[role.rateKey] ?? role.defaultRate;
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
 
-                if (!isEditing && countNum === 0) {
-                  return null;
-                }
-
-                return (
-                  <React.Fragment key={role.key}>
-                    <View style={styles.divider} />
-                    <View style={styles.categoryRow}>
-                      <View style={styles.catInfo}>
-                        <Text style={styles.catTitle}>{role.label}</Text>
-                        {!isEditing && labor && (
-                          <Text style={styles.catSub}>
-                            {getLaborShiftSummary(labor, role.key)} · ₹{rateNum}/shift
-                          </Text>
-                        )}
-                      </View>
-                      <View style={styles.catTotal}>
-                        {!isEditing && labor && <Money amount={getRecordRoleShifts(labor, role.key) * rateNum} />}
-                      </View>
-                    </View>
-                    {isEditing && (
-                      <View style={styles.editFieldsRow}>
-                        <View style={styles.inputWrap}>
-                          <Text style={styles.inputLabel}>Rate per shift (₹)</Text>
-                          <TextInput
-                            style={styles.input}
-                            value={rates[role.key] ?? String(role.defaultRate)}
-                            onChangeText={(text) =>
-                              setRates((prev) => ({
-                                ...prev,
-                                [role.key]: text.replace(/[^0-9.]/g, ''),
-                              }))
-                            }
-                            keyboardType="numeric"
-                          />
-                        </View>
-                      </View>
-                    )}
-                    {isEditing && <LaborShiftInput roleLabel={role.label} count={counts[role.key] ?? '0'} extras={shiftCounts[role.key]} rate={Number(rates[role.key] || '0')} onCountChange={count => setCounts(prev => ({ ...prev, [role.key]: count }))} onExtrasChange={extras => setShiftCounts(prev => ({ ...prev, [role.key]: extras }))} disabled={saving} />}
-                  </React.Fragment>
-                );
-              })
-            )}
-
-            {isEditing && (
-              <View style={styles.actions}>
-                <Pressable style={styles.cancelBtn} onPress={() => setIsEditing(false)}>
-                  <Text style={styles.cancelBtnText}>Cancel</Text>
-                </Pressable>
-                <Pressable style={styles.saveBtn} onPress={handleSave} disabled={saving}>
-                  <Text style={styles.saveBtnText}>{saving ? 'Saving...' : 'Save'}</Text>
-                </Pressable>
-              </View>
-            )}
-
-          </View>
-        </>
+      {isCached && (
+        <OfflineIndicator
+          lastUpdated={lastUpdated}
+          onRetry={refetch}
+          style={{ marginHorizontal: Spacing.md, marginTop: Spacing.sm }}
+        />
       )}
-      </KeyboardAwareScrollView>
+
+      {sitesLoading || (laborLoading && !labor) ? (
+        <View style={styles.loadingWrap}>
+          <LoadingSkeleton type="card" height={110} />
+          <LoadingSkeleton type="card" height={110} />
+          <LoadingSkeleton type="card" height={110} />
+        </View>
+      ) : sitesError && sites.length === 0 ? (
+        <ErrorState
+          title="Unable to load sites"
+          message={parseAppError(sitesError).message}
+          onRetry={refetchSites}
+        />
+      ) : laborError && !labor ? (
+        <ErrorState
+          title="Unable to load attendance"
+          message={parseAppError(laborError).message}
+          onRetry={refetch}
+        />
+      ) : (
+        <KeyboardAwareScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          enableOnAndroid
+          extraScrollHeight={Platform.OS === 'ios' ? 40 : 80}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Lump Sum vs Wage Rate Toggle for Electrical, Plumbing, Carpenter, Others */}
+          {currentTradeConfig.supportsLumpSum && (
+            <View style={styles.modeToggleCard}>
+              <Text style={styles.modeToggleLabel}>Entry Mode</Text>
+              <View style={styles.modeTogglePills}>
+                <Pressable
+                  onPress={() => updateLumpSum({ enabled: false })}
+                  style={[styles.modePill, !currentLumpSum.enabled && styles.modePillActive]}
+                >
+                  <Text
+                    style={[styles.modePillText, !currentLumpSum.enabled && styles.modePillTextActive]}
+                  >
+                    Wage Rate
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => updateLumpSum({ enabled: true })}
+                  style={[styles.modePill, currentLumpSum.enabled && styles.modePillActive]}
+                >
+                  <Text
+                    style={[styles.modePillText, currentLumpSum.enabled && styles.modePillTextActive]}
+                  >
+                    Lump Sum
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+
+          {currentTradeConfig.supportsLumpSum && currentLumpSum.enabled ? (
+            <View style={styles.lumpSumCard}>
+              <Text style={styles.lumpSumTitle}>
+                {currentTradeConfig.label} — Lump Sum Entry
+              </Text>
+              <Text style={styles.lumpSumHint}>
+                Manual lump sum amount is used for {currentTradeConfig.label}. Wage-rate counts are excluded to prevent double counting.
+              </Text>
+
+              <View style={styles.lumpFieldRow}>
+                <View style={styles.lumpField}>
+                  <Text style={styles.lumpLabel}>Persons</Text>
+                  <TextInput
+                    style={styles.lumpInput}
+                    keyboardType="number-pad"
+                    value={String(currentLumpSum.persons || '')}
+                    placeholder="0"
+                    onChangeText={(txt) => updateLumpSum({ persons: parseWholeInt(txt) })}
+                  />
+                </View>
+                <View style={styles.lumpField}>
+                  <Text style={styles.lumpLabel}>Shift Details</Text>
+                  <TextInput
+                    style={styles.lumpInput}
+                    value={currentLumpSum.shift}
+                    placeholder="e.g. 1"
+                    onChangeText={(txt) => updateLumpSum({ shift: txt })}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.lumpFieldRow}>
+                <View style={styles.lumpField}>
+                  <Text style={styles.lumpLabel}>Labour Days</Text>
+                  <TextInput
+                    style={styles.lumpInput}
+                    keyboardType="decimal-pad"
+                    value={currentLumpSum.labourDays ? String(currentLumpSum.labourDays) : ''}
+                    placeholder="0"
+                    onChangeText={(txt) => {
+                      const n = parseFloat(txt.replace(/[^0-9.]/g, ''));
+                      updateLumpSum({ labourDays: Number.isFinite(n) ? n : 0 });
+                    }}
+                  />
+                </View>
+                <View style={styles.lumpField}>
+                  <Text style={styles.lumpLabel}>Amount (₹)</Text>
+                  <TextInput
+                    style={styles.lumpInput}
+                    keyboardType="decimal-pad"
+                    value={currentLumpSum.amount ? String(currentLumpSum.amount) : ''}
+                    placeholder="0"
+                    onChangeText={(txt) => {
+                      const n = parseFloat(txt.replace(/[^0-9.]/g, ''));
+                      updateLumpSum({ amount: Number.isFinite(n) ? n : 0 });
+                    }}
+                  />
+                </View>
+              </View>
+            </View>
+          ) : (
+            <>
+              {/* Compact 3-Column / Trade Grid */}
+              <LabourAttendanceGrid
+                items={currentTradeRoles.map((role) => ({
+                  key: role.key,
+                  label: role.label,
+                  count: getRoleShiftCount(role.key, selectedShift),
+                  rate: Number(rates[role.key] || role.defaultRate) || 0,
+                }))}
+                shiftLabel={SHIFT_OPTIONS.find((s) => s.value === selectedShift)?.label || '1 Shift'}
+                disabled={saving}
+                onChangeCount={(roleKey, nextCount) =>
+                  updateRoleShiftCount(roleKey, selectedShift, nextCount)
+                }
+                onPressRate={(roleKey) =>
+                  setRateEditorRoleKey((prev) => (prev === roleKey ? null : roleKey))
+                }
+              />
+
+              {/* Compact Rate Editor */}
+              {rateEditorRoleKey && (() => {
+                const role = WORKER_ROLES.find((r) => r.key === rateEditorRoleKey);
+                if (!role) return null;
+                return (
+                  <View style={styles.compactRateEditor}>
+                    <Text style={styles.compactRateLabel}>{role.label} Wage (₹/shift):</Text>
+                    <TextInput
+                      style={styles.compactRateInput}
+                      keyboardType="decimal-pad"
+                      value={rates[role.key]}
+                      onChangeText={(txt) =>
+                        setRates((prev) => ({ ...prev, [role.key]: txt.replace(/[^0-9.]/g, '') }))
+                      }
+                      selectTextOnFocus
+                      autoFocus
+                    />
+                    <Pressable
+                      onPress={() => setRateEditorRoleKey(null)}
+                      style={styles.compactRateDone}
+                    >
+                      <Check size={14} color={Colors.light.onPrimary} />
+                    </Pressable>
+                  </View>
+                );
+              })()}
+
+              {/* Shared Shift Selector */}
+              <LabourShiftSelector
+                selectedShift={selectedShift}
+                onSelectShift={setSelectedShift}
+                disabled={saving}
+              />
+            </>
+          )}
+
+          {/* Trade Subtotal */}
+          <View style={styles.tradeSummaryBanner}>
+            <Text style={styles.tradeSummaryLabel}>{currentTradeConfig.label} Cost</Text>
+            <Text style={styles.tradeSummaryValue}>{formatCurrency(currentTradeCost)}</Text>
+          </View>
+        </KeyboardAwareScrollView>
+      )}
+
+      {/* Sticky Bottom Summary & Actions */}
+      <View style={styles.footer}>
+        <View style={styles.footerSummary}>
+          <View>
+            <Text style={styles.footerLabel}>Total Workers</Text>
+            <Text style={styles.footerValue}>{totalAllWorkers} Persons</Text>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={styles.footerLabel}>Total Daily Wages</Text>
+            <Money amount={totalAllCost} style={styles.footerCost} />
+          </View>
+        </View>
+        <View style={styles.footerActions}>
+          <Button
+            title="Reset"
+            variant="outline"
+            onPress={handleReset}
+            icon={<RotateCcw size={16} color={Colors.light.brand} />}
+            style={styles.resetBtn}
+            disabled={saving}
+          />
+          <Button
+            title={saving ? 'Saving...' : 'Save Attendance'}
+            onPress={handleSave}
+            loading={saving}
+            icon={<CheckCircle2 size={16} color={Colors.light.onPrimary} />}
+            style={styles.saveBtn}
+            disabled={saving || !selectedSiteId}
+          />
+        </View>
+      </View>
+
+      {/* Date Picker Modal */}
+      <Modal
+        visible={showDatePicker}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowDatePicker(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.datePickerCard}>
+            <DateTimePicker
+              mode="single"
+              date={dayjs(selectedDate).toDate()}
+              maxDate={new Date()}
+              onChange={(params) => {
+                if (params.date) {
+                  const d = dayjs(params.date).format('YYYY-MM-DD');
+                  setSelectedDate(d);
+                  setShowDatePicker(false);
+                }
+              }}
+              styles={datePickerStyles}
+            />
+            <Button title="Close" variant="outline" onPress={() => setShowDatePicker(false)} />
+          </View>
+        </View>
+      </Modal>
     </ScreenWrapper>
   );
 }
 
 const styles = StyleSheet.create({
-  content: {
-    padding: Spacing.lg,
-    paddingBottom: Spacing.xl,
-  },
-  selectorCard: {
-    ...UiStyles.card,
-    padding: Spacing.lg,
-    marginBottom: Spacing.lg,
-    ...Shadows.sm,
-  },
-  label: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    fontWeight: '700',
-    marginBottom: Spacing.xs,
-    letterSpacing: 0.3,
-  },
-  pickerContainer: {
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    borderRadius: Radius.md,
-    marginBottom: Spacing.md,
-  },
-  picker: {
-    height: 50,
-  },
-  dateSelectorRow: {
+  weeklyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.md,
-    marginTop: Spacing.sm,
+    gap: 5,
+    paddingHorizontal: 12,
+    height: 38,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.light.brandBg,
+    borderWidth: 1,
+    borderColor: Colors.light.borderStrong,
   },
-  dateNavBtn: {
+  weeklyBtnText: {
+    ...Typography.caption,
+    fontWeight: '700',
+    color: Colors.light.brand,
+  },
+  topControls: {
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.sm,
+    gap: Spacing.sm,
+    backgroundColor: Colors.light.background,
+  },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    height: 44,
+    paddingHorizontal: 4,
+  },
+  dateArrow: {
     width: 38,
     height: 38,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.light.surfaceMuted,
-    borderRadius: Radius.md,
+    borderRadius: Radius.sm,
   },
-  dateDisplay: {
+  dateArrowDisabled: {
+    opacity: 0.4,
+  },
+  dateCenter: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
   },
   dateText: {
-    fontSize: 16,
+    ...Typography.secondary,
     fontWeight: '700',
     color: Colors.light.text,
   },
-  todayBtn: {
-    alignSelf: 'center',
-    paddingVertical: 7,
-    paddingHorizontal: 16,
-    backgroundColor: Colors.light.brandBg,
-    borderRadius: Radius.full,
-  },
-  todayBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.light.brand,
-  },
-  mainCard: {
-    ...UiStyles.card,
-    padding: Spacing.xl,
-    elevation: 4,
-    shadowColor: Colors.light.text,
-    shadowOpacity: 0.05,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.lg,
-  },
-  cardTitle: {
-    ...Typography.sectionTitle,
-    color: Colors.light.brand,
-  },
-  editBtn: {
-    backgroundColor: Colors.light.primary,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.md,
-  },
-  editBtnText: {
-    ...Typography.button,
-    color: Colors.light.onPrimary,
-  },
-  summaryTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.md,
-  },
-  summaryBox: {
-    flex: 1,
-  },
-  summaryLabel: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    marginBottom: 4,
-  },
-  summaryVal: {
-    ...Typography.pageTitle,
-    color: Colors.light.text,
-  },
-  summaryValHighlight: {
-    ...Typography.pageTitle,
-    color: Colors.light.success,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: Colors.light.borderSubtle,
-    marginVertical: Spacing.md,
-  },
-  categoryRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginVertical: Spacing.xs,
-  },
-  catInfo: {
-    flex: 1,
-  },
-  catTitle: {
-    ...Typography.body,
-    fontWeight: '600',
-    color: Colors.light.text,
-  },
-  catSub: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-  },
-  catTotal: {
-    alignItems: 'flex-end',
-  },
-  editFieldsRow: {
-    flexDirection: 'row',
-    gap: Spacing.md,
+  tradeTabsWrap: {
     marginTop: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.border,
+    backgroundColor: Colors.light.surface,
   },
-  inputWrap: {
-    flex: 1,
-  },
-  inputLabel: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    marginBottom: 4,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    backgroundColor: Colors.light.background,
-    borderRadius: Radius.md,
+  tradeTabsContent: {
     paddingHorizontal: Spacing.md,
-    height: 48,
-    color: Colors.light.text,
-    fontSize: 16,
-    fontWeight: '500',
+    gap: 6,
+    paddingVertical: 8,
   },
-  actions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: Spacing.md,
-    marginTop: Spacing.xl,
-  },
-  cancelBtn: {
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: 14,
-    borderRadius: Radius.md,
+  tradeTab: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: Radius.full,
     backgroundColor: Colors.light.surfaceMuted,
   },
-  cancelBtnText: {
-    ...Typography.button,
+  tradeTabActive: {
+    backgroundColor: Colors.light.brand,
+  },
+  tradeTabText: {
+    ...Typography.caption,
+    fontWeight: '600',
     color: Colors.light.textSecondary,
   },
-  saveBtn: {
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: 14,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.text,
-    shadowColor: Colors.light.text,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  saveBtnText: {
-    ...Typography.button,
+  tradeTabTextActive: {
     color: Colors.light.onPrimary,
   },
-  emptyWrap: {
-    paddingVertical: Spacing.xl,
+  loadingWrap: {
+    padding: Spacing.md,
+    gap: Spacing.md,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: Spacing.md,
+    gap: Spacing.sm + 4,
+    paddingBottom: Spacing.xl,
+  },
+  shiftCard: {
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.lg,
+    padding: Spacing.sm + 4,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    ...Shadows.sm,
+  },
+  shiftHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  shiftLabel: {
+    ...Typography.secondary,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  extraShiftToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.light.brandBg,
+  },
+  extraShiftToggleText: {
+    ...Typography.caption,
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.light.brand,
+  },
+  shiftPillsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  shiftPill: {
+    flex: 1,
+    height: 38,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.light.surfaceMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emptyTitle: {
-    ...Typography.body,
-    fontWeight: '700',
-    color: Colors.light.text,
-    marginBottom: 4,
-    textAlign: 'center',
+  shiftPillActive: {
+    backgroundColor: Colors.light.brand,
+    borderColor: Colors.light.brand,
   },
-  emptyText: {
+  shiftPillText: {
+    ...Typography.caption,
+    fontWeight: '600',
+    color: Colors.light.text,
+  },
+  shiftPillTextActive: {
+    color: Colors.light.onPrimary,
+  },
+  cardsList: {
+    gap: 10,
+  },
+  workerCard: {
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.lg,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    gap: 12,
+    ...Shadows.sm,
+  },
+  workerCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  workerLeftGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  workerInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  workerTitle: {
+    ...Typography.cardTitle,
+    color: Colors.light.text,
+  },
+  rateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  ratePrefix: {
     ...Typography.caption,
     color: Colors.light.textSecondary,
+    fontWeight: '600',
+  },
+  rateInput: {
+    minWidth: 56,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radius.xs,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.surfaceMuted,
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.light.text,
     textAlign: 'center',
+  },
+  rateSuffix: {
+    ...Typography.caption,
+    color: Colors.light.textSecondary,
+  },
+  workerWageCol: {
+    alignItems: 'flex-end',
+  },
+  workerWageValue: {
+    ...Typography.cardTitle,
+    fontWeight: '700',
+    color: Colors.light.brand,
+  },
+  workerShiftSub: {
+    ...Typography.caption,
+    fontSize: 11,
+    color: Colors.light.textSecondary,
+    marginTop: 2,
+  },
+  singleStepperWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.borderSubtle,
+  },
+  singleShiftBadge: {
+    ...Typography.caption,
+    fontWeight: '700',
+    color: Colors.light.brand,
+    backgroundColor: Colors.light.brandBg,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.sm,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  stepBtn: {
+    width: TouchTargets.min,
+    height: TouchTargets.min,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.light.brandBg,
+    borderWidth: 1,
+    borderColor: Colors.light.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countInput: {
+    width: 60,
+    height: TouchTargets.min,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.surfaceMuted,
+    textAlign: 'center',
+    fontSize: 16,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  bothRow: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.borderSubtle,
+  },
+  bothCol: {
+    flex: 1,
+    gap: 4,
+    alignItems: 'center',
+  },
+  bothLabel: {
+    ...Typography.caption,
+    fontWeight: '700',
+    color: Colors.light.textSecondary,
+  },
+  stepBtnCompact: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.light.brandBg,
+    borderWidth: 1,
+    borderColor: Colors.light.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countInputCompact: {
+    width: 44,
+    height: 36,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.surfaceMuted,
+    textAlign: 'center',
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  modeToggleCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  modeToggleLabel: {
+    ...Typography.secondary,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  modeTogglePills: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  modePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.light.surfaceMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  modePillActive: {
+    backgroundColor: Colors.light.brand,
+    borderColor: Colors.light.brand,
+  },
+  modePillText: {
+    ...Typography.caption,
+    fontWeight: '600',
+    color: Colors.light.textSecondary,
+  },
+  modePillTextActive: {
+    color: Colors.light.onPrimary,
+  },
+  lumpSumCard: {
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.lg,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    gap: 12,
+    ...Shadows.sm,
+  },
+  lumpSumTitle: {
+    ...Typography.cardTitle,
+    color: Colors.light.text,
+  },
+  lumpSumHint: {
+    ...Typography.caption,
+    color: Colors.light.textSecondary,
+    backgroundColor: Colors.light.accentBg,
+    padding: 8,
+    borderRadius: Radius.sm,
+  },
+  lumpFieldRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  lumpField: {
+    flex: 1,
+    gap: 4,
+  },
+  lumpLabel: {
+    ...Typography.caption,
+    fontWeight: '600',
+    color: Colors.light.textSecondary,
+  },
+  lumpInput: {
+    height: 44,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.surfaceMuted,
+    paddingHorizontal: 12,
+    fontSize: 15,
+    fontWeight: '600',
+    color: Colors.light.text,
+  },
+  tradeSummaryBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.light.brandBg,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: Colors.light.borderStrong,
+  },
+  tradeSummaryLabel: {
+    ...Typography.secondary,
+    fontWeight: '700',
+    color: Colors.light.brand,
+  },
+  tradeSummaryValue: {
+    ...Typography.cardTitle,
+    fontWeight: '700',
+    color: Colors.light.brand,
+  },
+  footer: {
+    backgroundColor: Colors.light.surface,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.border,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  footerSummary: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  footerLabel: {
+    ...Typography.caption,
+    color: Colors.light.textSecondary,
+  },
+  footerValue: {
+    ...Typography.cardTitle,
+    color: Colors.light.text,
+  },
+  footerCost: {
+    ...Typography.sectionTitle,
+    fontWeight: '700',
+    color: Colors.light.brand,
+  },
+  footerActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  resetBtn: {
+    flex: 1,
+  },
+  saveBtn: {
+    flex: 2,
+  },
+  pressed: {
+    opacity: 0.75,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: Colors.light.backdrop,
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
+  datePickerCard: {
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.xl,
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
+  compactRateEditor: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.light.brand,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  compactRateLabel: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.light.text,
+  },
+  compactRateInput: {
+    width: 72,
+    height: 34,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.surfaceMuted,
+    textAlign: 'center',
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  compactRateDone: {
+    width: 34,
+    height: 34,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.light.brand,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

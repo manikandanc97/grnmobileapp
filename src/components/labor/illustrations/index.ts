@@ -1,0 +1,11 @@
+export { MasonIllustration, type IllustrationProps } from './MasonIllustration';
+export { MaleHelperIllustration } from './MaleHelperIllustration';
+export { FemaleHelperIllustration } from './FemaleHelperIllustration';
+export { PainterIllustration } from './PainterIllustration';
+export { ElectricianIllustration } from './ElectricianIllustration';
+export { PlumberIllustration } from './PlumberIllustration';
+export { CarpenterIllustration } from './CarpenterIllustration';
+export { BarBenderIllustration } from './BarBenderIllustration';
+export { WelderIllustration } from './WelderIllustration';
+export { TileWorkerIllustration } from './TileWorkerIllustration';
+export { OtherLabourIllustration } from './OtherLabourIllustration';

@@ -209,6 +209,9 @@ export function MaterialForm({
           received: receivedNum,
           unit_price: priceNum,
           total_cost: calculateMaterialCost(qtyNum, priceNum),
+          supplier: supplier.trim() || undefined,
+          remarks: notes.trim() || undefined,
+          purchase_date: purchaseDate ? purchaseDate.toISOString().split('T')[0] : undefined,
         });
       } else {
         const payload: CreateMaterialParams = {
@@ -222,6 +225,9 @@ export function MaterialForm({
           used: 0,
           unit_price: priceNum,
           total_cost: calculateMaterialCost(qtyNum, priceNum),
+          supplier: supplier.trim() || undefined,
+          remarks: notes.trim() || undefined,
+          purchase_date: purchaseDate ? purchaseDate.toISOString().split('T')[0] : undefined,
           created_at: purchaseDate ? purchaseDate.toISOString() : undefined,
         };
         result = await createMaterial(payload);

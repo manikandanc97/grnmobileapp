@@ -1,19 +1,73 @@
 import { View, Text, StyleSheet, Pressable, StyleProp, ViewStyle, useWindowDimensions } from 'react-native';
-import { ArrowLeft } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
+import { ArrowLeft, Menu } from 'lucide-react-native';
+import { useRouter, usePathname } from 'expo-router';
+import { useDrawer } from '@/providers/DrawerProvider';
+import { navigateBack } from '@/lib/navigationHistory';
 import { Colors, Spacing, Radius, Typography } from '@/constants/theme';
 
-interface Props { title: string; subtitle?: string; actionButton?: React.ReactNode; showBorder?: boolean; showBack?: boolean; onBack?: () => void; style?: StyleProp<ViewStyle> }
-export function ScreenHeader({ title, subtitle, actionButton, showBorder = true, showBack = false, onBack, style }: Props) {
+interface Props {
+  title: string;
+  subtitle?: string;
+  actionButton?: React.ReactNode;
+  showBorder?: boolean;
+  showBack?: boolean;
+  showMenu?: boolean;
+  showSearch?: boolean;
+  onBack?: () => void;
+  style?: StyleProp<ViewStyle>;
+}
+export function ScreenHeader({
+  title,
+  subtitle,
+  actionButton,
+  showBorder = true,
+  showBack = false,
+  showMenu = false,
+  showSearch = false,
+  onBack,
+  style,
+}: Props) {
   const router = useRouter();
+  const pathname = usePathname();
+  const { openDrawer } = useDrawer();
   const { width } = useWindowDimensions();
   const compact = width < 360 && Boolean(actionButton);
   return (
     <View style={[styles.header, showBorder && styles.border, style]}>
       <View style={styles.row}>
-        {showBack ? <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => onBack ? onBack() : router.canGoBack() ? router.back() : router.replace('/')} style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}><ArrowLeft size={20} color={Colors.light.brand} strokeWidth={1.8} /></Pressable> : <View style={styles.rail} />}
-        <View style={styles.text}><Text style={styles.title} accessibilityRole="header">{title}</Text>{subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}</View>
+        {showBack ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            onPress={() => (onBack ? onBack() : navigateBack(router, pathname))}
+            style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
+          >
+            <ArrowLeft size={20} color={Colors.light.brand} strokeWidth={1.8} />
+          </Pressable>
+        ) : (
+          <View style={styles.rail} />
+        )}
+        <View style={styles.text}>
+          <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
+            {title}
+          </Text>
+          {subtitle && (
+            <Text style={styles.subtitle} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          )}
+        </View>
         {!compact && actionButton && <View style={styles.action}>{actionButton}</View>}
+        {showMenu && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open navigation menu"
+            onPress={openDrawer}
+            style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
+          >
+            <Menu size={20} color={Colors.light.brand} strokeWidth={2} />
+          </Pressable>
+        )}
       </View>
       {compact && <View style={styles.compactAction}>{actionButton}</View>}
     </View>

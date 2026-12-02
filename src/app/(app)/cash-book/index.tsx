@@ -7,12 +7,13 @@ import {
   RefreshControl,
   Pressable,
 } from 'react-native';
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Plus, BookOpen, TrendingUp, TrendingDown, X } from 'lucide-react-native';
 
 import { useCashBook, CashTransactionWithBalance } from '@/hooks/useCashBook';
 import { deleteCashTransaction } from '@/services/cashBook';
-import { useSiteDetails } from '@/hooks/useSites';
+import { useSiteDetails, useSites } from '@/hooks/useSites';
+import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
 
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -36,10 +37,20 @@ import { Colors, Spacing, Typography, Radius, IconSizes } from '@/constants/them
 type FilterType = 'ALL' | 'INWARD' | 'OUTWARD';
 
 export default function CashBookScreen() {
-  const { siteId, siteName } = useLocalSearchParams<{ siteId: string; siteName?: string }>();
+  const params = useLocalSearchParams<{ siteId?: string; siteName?: string }>();
+  const { sites } = useSites();
+  const [userSiteId, setUserSiteId] = useState<string>('');
 
+  const selectedSiteId = useMemo(() => {
+    if (userSiteId) return userSiteId;
+    if (params.siteId) return params.siteId;
+    const firstActive = sites.find((s) => s.status !== 'Completed' && s.status !== 'On Hold');
+    return firstActive?.id || sites[0]?.id || '';
+  }, [userSiteId, params.siteId, sites]);
+
+  const siteId = selectedSiteId;
   const { site } = useSiteDetails(siteId);
-  const displaySiteName = siteName || site?.name || 'Site';
+  const displaySiteName = params.siteName || site?.name || 'Site';
 
   // Filter state — stored as YYYY-MM-DD strings internally
   const [searchQuery, setSearchQuery] = useState('');
@@ -197,8 +208,6 @@ export default function CashBookScreen() {
     );
   }, [summary, periodSummary, hasDateFilter, fromDate, toDate, filterType, transactions.length, handleClearDates, handleFromDateChange, handleToDateChange]);
 
-  if (!siteId) return <Redirect href="/(app)/sites" />;
-
   if (loading && transactions.length === 0) {
     return (
       <ScreenWrapper>
@@ -236,10 +245,22 @@ export default function CashBookScreen() {
   return (
     <ScreenWrapper>
       <ScreenHeader
-        title="Site Cash Book"
+        title="Accounts & Cash Book"
         subtitle={displaySiteName}
-        showBack
+        showMenu={!params.siteId}
+        showBack={Boolean(params.siteId)}
+        showSearch
       />
+
+      {!params.siteId && (
+        <View style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.sm }}>
+          <SiteSelectorBar
+            sites={sites}
+            selectedSiteId={selectedSiteId}
+            onSelectSite={setUserSiteId}
+          />
+        </View>
+      )}
 
       {isCached && (
         <OfflineIndicator

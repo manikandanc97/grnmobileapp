@@ -1,5 +1,5 @@
 import { Redirect } from 'expo-router';
 
-export default function ReportsScreen() {
-  return <Redirect href="/(app)/sites" />;
+export default function MoreReportsRedirect() {
+  return <Redirect href="/(app)/reports" />;
 }

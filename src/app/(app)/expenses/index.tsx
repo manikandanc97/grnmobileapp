@@ -5,8 +5,10 @@ import {
   FlatList,
   RefreshControl,
 } from 'react-native';
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Plus, IndianRupee } from 'lucide-react-native';
+import { useSites } from '@/hooks/useSites';
+import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
 
 import { ExpenseCategory, ExpenseItem, PaymentStatus } from '@/types/dashboard';
 import { ExpenseSummaryCard } from '@/components/expenses/ExpenseSummaryCard';
@@ -50,11 +52,13 @@ export default function ExpensesScreen() {
     status?: string;
   }>();
 
-  if (!siteId) return <Redirect href="/(app)/sites" />;
-  return <SiteExpensesScreen key={siteId} siteId={siteId} period={period} status={status} />;
+  return <SiteExpensesScreen initialSiteId={siteId} period={period} status={status} />;
 }
 
-function SiteExpensesScreen({ siteId, period, status }: { siteId: string; period?: string; status?: string }) {
+function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?: string; period?: string; status?: string }) {
+  const { sites } = useSites();
+  const [selectedSiteId, setSelectedSiteId] = useState<string>(initialSiteId || 'all');
+  const siteId = selectedSiteId === 'all' ? undefined : selectedSiteId;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'All' | ExpenseCategory>('All');
@@ -234,23 +238,37 @@ function SiteExpensesScreen({ siteId, period, status }: { siteId: string; period
       {/* Header */}
       <ScreenHeader
         title="Expenses"
-        subtitle={siteId ? "Project expenses" : "Track all project spending"}
-        showBack
-        actionButton={siteId ?
-          <View style={{ width: 140 }}>
+        subtitle={siteId ? "Project expenses" : "All site expenses"}
+        showMenu={!initialSiteId}
+        showBack={Boolean(initialSiteId)}
+        showSearch
+        actionButton={
+          <View style={{ width: 132 }}>
             <Button
               title="Add Expense"
               onPress={() =>
                 router.push(
-                  { pathname: '/(app)/expenses/add', params: { siteId } }
+                  { pathname: '/(app)/expenses/add', params: siteId ? { siteId } : {} } as never
                 )
               }
               icon={<Plus size={IconSizes.sm} color={Colors.light.surface} strokeWidth={2.5} />}
               style={{ height: 40 }}
             />
-          </View> : undefined
+          </View>
         }
       />
+
+      {!initialSiteId && (
+        <View style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.sm }}>
+          <SiteSelectorBar
+            sites={sites}
+            selectedSiteId={selectedSiteId}
+            onSelectSite={setSelectedSiteId}
+            allowAll={true}
+            allLabel="All Sites"
+          />
+        </View>
+      )}
 
       <View style={styles.searchSection}>
         <SearchBar

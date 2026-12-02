@@ -24,6 +24,8 @@ export type SiteItem = {
   startDate?: string;
   expectedCompletion?: string;
   budget?: string;
+  imageUrl?: string;
+  coverImagePath?: string;
   expenses?: string;
   pendingTasks?: number;
 };
@@ -86,6 +88,9 @@ export type MaterialItem = {
   received: number;
   unitPrice: number;
   totalCost: number;
+  supplier?: string;
+  remarks?: string;
+  purchaseDate?: string;
   createdAt?: string;
 };
 

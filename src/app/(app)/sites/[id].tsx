@@ -1,8 +1,10 @@
 import { UiStyles } from '@/constants/uiStyles';
-import { DailyEntriesCard } from '@/components/sites/DailyEntriesCard';
 import { SiteSpendingChart } from '@/components/sites/SiteSpendingChart';
 import { LaborShiftInput } from '@/components/labor/LaborShiftInput';
-import { LaborShiftDraft, readLaborShiftDraft, createLaborDraft, buildLaborPayload, calculateRecordLaborShifts, getRecordRoleShifts, getLaborShiftSummary } from '@/lib/laborShifts';
+import { LabourAttendanceGrid } from '@/components/labor/LabourAttendanceGrid';
+import { LabourShiftSelector, ShiftOptionValue, SHIFT_OPTIONS } from '@/components/labor/LabourShiftSelector';
+import { LabourAttendanceSummary, SummaryBreakdownLine } from '@/components/labor/LabourAttendanceSummary';
+import { LaborShiftDraft, readLaborShiftDraft, createLaborDraft, buildLaborPayload, getRecordRoleShifts, getLaborShiftSummary, LABOR_TRADES, TradeKey, getDraftRoleTotals } from '@/lib/laborShifts';
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
   View,
@@ -16,9 +18,13 @@ import {
   KeyboardAvoidingView,
   Platform,
   BackHandler,
+  ActivityIndicator,
 } from 'react-native';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router, usePathname } from 'expo-router';
+import { navigateBack } from '@/lib/navigationHistory';
 import {
+  Building2,
+  Camera,
   MapPin,
   Calendar,
   Calendar as CalendarIcon,
@@ -26,6 +32,7 @@ import {
   ChevronRight,
   Plus,
   Package,
+  ShoppingCart,
   Boxes,
   Users,
   Tag,
@@ -55,9 +62,23 @@ import { useExpenses } from '@/hooks/useExpenses';
 import { useSiteBudget } from '@/hooks/useSiteBudget';
 import { useCashBook } from '@/hooks/useCashBook';
 import { softDeleteSite, updateSite } from '@/services/sites';
-import { softDeleteMaterial, createMaterial, updateMaterial } from '@/services/materials';
+import {
+  pickAndCompressSiteImage,
+  uploadAndAttachSiteCoverImage,
+  removeSiteCoverImage,
+} from '@/services/siteImages';
+import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
+import { SiteImageActionSheet } from '@/components/sites/SiteImageActionSheet';
+import {
+  softDeleteMaterial,
+  createMaterial,
+  updateMaterial,
+  getMaterialMovements,
+  computeSiteStockSummary,
+} from '@/services/materials';
 import { createExpense, updateExpense, softDeleteExpense, ExpenseWithSite } from '@/services/expenses';
 import { MaterialItem } from '@/types/dashboard';
+import { MaterialMovementRow } from '@/types/database';
 import { toast } from '@/lib/toast';
 
 import DateTimePicker from 'react-native-ui-datepicker';
@@ -125,6 +146,21 @@ export default function SiteDetailsScreen() {
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<SiteTab>('overview');
+  const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
+  const [photoPreviewVisible, setPhotoPreviewVisible] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [materialSubTab, setMaterialSubTab] = useState<'stock' | 'history'>('stock');
+  const [materialMovements, setMaterialMovements] = useState<MaterialMovementRow[]>([]);
+
+  useEffect(() => {
+    if (!id) return;
+    getMaterialMovements(id).then(setMaterialMovements).catch(() => {});
+  }, [id, materials]);
+
+  const siteStockList = useMemo(
+    () => computeSiteStockSummary(materials, materialMovements),
+    [materials, materialMovements]
+  );
 
   // Labor Hooks & State
   const {
@@ -154,6 +190,9 @@ export default function SiteDetailsScreen() {
   });
 
   const [workerShiftCounts, setWorkerShiftCounts] = useState<LaborShiftDraft>({});
+  const [modalTrade, setModalTrade] = useState<TradeKey>('masonry');
+  const [modalShift, setModalShift] = useState<ShiftOptionValue>('1');
+  const [rateEditorRoleKey, setRateEditorRoleKey] = useState<string | null>(null);
   const [editingRates, setEditingRates] = useState<Record<string, boolean>>({});
   const rateInputRefs = useRef<Record<string, TextInput | null>>({});
 
@@ -304,12 +343,21 @@ export default function SiteDetailsScreen() {
     setWorkerShiftCounts(readLaborShiftDraft(labor).extras);
     setWorkerRates(nextRates);
     setEditingRates({});
+    setRateEditorRoleKey(null);
+    if (targetRoleKey) {
+      const matchedTrade = LABOR_TRADES.find((t) => t.roleKeys.includes(targetRoleKey));
+      if (matchedTrade) setModalTrade(matchedTrade.key);
+    } else {
+      setModalTrade('masonry');
+    }
+    setModalShift('1');
     setShowLabourModal(true);
   };
 
   const handleCloseLabourModal = () => {
     setTargetedRoleKey(null);
     setEditingRates({});
+    setRateEditorRoleKey(null);
     setShowLabourModal(false);
   };
 
@@ -873,32 +921,31 @@ export default function SiteDetailsScreen() {
   const projectedExpenseDailyTotal = Math.max(0, dailyTotalSpend - editingExpenseTotal + expenseEntryTotal);
   const projectedLabourDailyTotal = Math.max(0, dailyTotalSpend - todayLaborCost + modalTotalWages);
 
+  const pathname = usePathname();
   const handleBack = useCallback(() => {
-    if (activeTab !== 'overview') {
-      setActiveTab('overview');
-    } else if (from === 'home') {
+    if (from === 'home') {
       router.replace('/(app)');
     } else {
-      router.back();
+      navigateBack(router, pathname);
     }
-  }, [activeTab, from]);
+  }, [from, pathname]);
 
   useEffect(() => {
     const onBackPress = () => {
-      if (activeTab !== 'overview') {
-        setActiveTab('overview');
-        return true;
-      }
       if (from === 'home') {
         router.replace('/(app)');
         return true;
       }
-      return false;
+      if (router.canGoBack()) {
+        return false;
+      }
+      navigateBack(router, pathname);
+      return true;
     };
 
     const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => sub.remove();
-  }, [activeTab, from]);
+  }, [from, pathname]);
 
   if (isDeleted && showDeleteSuccess) {
     return (
@@ -963,9 +1010,7 @@ export default function SiteDetailsScreen() {
         subtitle={
           site.status === 'Completed'
             ? `Completed • ${site.type} • ${site.location}`
-            : activeTab === 'overview'
-            ? `${site.type} • ${site.location}`
-            : '← Tap back to return to Overview'
+            : `${site.type} • ${site.location}`
         }
         showBack
         onBack={handleBack}
@@ -1004,8 +1049,35 @@ export default function SiteDetailsScreen() {
         />
       )}
 
+      {/* 4-Tab Site Navigation Bar (Overview | Labour | Materials | Expenses) */}
+      <View style={styles.siteTabBar}>
+        {(
+          [
+            { key: 'overview', label: 'Overview' },
+            { key: 'labor', label: 'Labour' },
+            { key: 'materials', label: 'Materials' },
+            { key: 'cost', label: 'Expenses' },
+          ] as { key: SiteTab; label: string }[]
+        ).map((tab) => {
+          const isActive = activeTab === tab.key || (tab.key === 'labor' && activeTab === 'rates');
+          return (
+            <Pressable
+              key={tab.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isActive }}
+              onPress={() => setActiveTab(tab.key)}
+              style={[styles.siteTabItem, isActive && styles.siteTabItemActive]}
+            >
+              <Text style={[styles.siteTabText, isActive && styles.siteTabTextActive]}>
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-        {activeTab !== 'overview' && (
+        {activeTab === 'rates' && (
           <Pressable style={styles.backToOverviewBtn} onPress={() => setActiveTab('overview')}>
             <ArrowLeft size={14} color={Colors.light.brand} />
             <Text style={styles.backToOverviewText}>Back to Overview</Text>
@@ -1041,207 +1113,113 @@ export default function SiteDetailsScreen() {
             ) : null
             }
 
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitle}>Site summary</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="View wage rates" style={{ minHeight: 44, justifyContent: 'center' }} onPress={() => setActiveTab('rates')}>
-                <Text style={[styles.seeAllText, { color: Colors.light.brand }]}>Wage rates</Text>
-              </Pressable>
-            </View>
-
-            {/* Enterprise Date Navigation Hub */}
-            <View style={styles.dateHubCard}>
-              <View style={styles.dateNavRow}>
+            {/* Site Cover Image Card (16:9) */}
+            <View style={styles.heroBannerCard}>
+              {site.coverImagePath || site.imageUrl ? (
                 <Pressable
-                  style={styles.dateNavArrow}
-                  onPress={() => changeDate(-1)}
-                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="View site cover photo"
+                  onPress={() => setPhotoPreviewVisible(true)}
+                  style={styles.heroBannerMediaWrap}
                 >
-                  <ChevronLeft size={20} color={Colors.light.brand} />
-                </Pressable>
-
-                <Pressable
-                  style={styles.dateCenterBtn}
-                  onPress={() => setShowDatePickerModal(true)}
-                >
-                  <CalendarIcon size={16} color={Colors.light.brand} />
-                  <Text style={styles.dateCenterText}>
-                    {formatDateDisplay(selectedDate)}
-                  </Text>
-                  {selectedDate === getTodayStr() && (
-                    <View style={styles.todayBadge}>
-                      <Text style={styles.todayBadgeText}>TODAY</Text>
-                    </View>
-                  )}
-                </Pressable>
-
-                <Pressable
-                  style={[styles.dateNavArrow, selectedDate >= getTodayStr() && styles.dateNavArrowDisabled]}
-                  onPress={() => changeDate(1)}
-                  disabled={selectedDate >= getTodayStr()}
-                  hitSlop={8}
-                >
-                  <ChevronRight
-                    size={20}
-                    color={selectedDate >= getTodayStr() ? Colors.light.textMuted : Colors.light.brand}
+                  <SiteCoverImage
+                    coverImagePath={site.coverImagePath}
+                    fallbackUrl={site.imageUrl}
+                    containerStyle={styles.heroBannerImg}
                   />
-                </Pressable>
-              </View>
-
-              {/* Quick Date Switcher Chips */}
-              <View style={styles.quickDateChipsRow}>
-                <Pressable
-                  style={[
-                    styles.quickDateChip,
-                    selectedDate === getTodayStr() && styles.quickDateChipActive,
-                  ]}
-                  onPress={() => {
-                    setSelectedDate(getTodayStr());
-                    setIsEditingAttendance(false);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.quickDateChipText,
-                      selectedDate === getTodayStr() && styles.quickDateChipTextActive,
-                    ]}
+                  <View style={styles.heroOverlayBottom}>
+                    <Text style={styles.heroOverlayTitle} numberOfLines={1}>
+                      {site.name}
+                    </Text>
+                    <Text style={styles.heroOverlaySub} numberOfLines={1}>
+                      {site.type} Project
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Change site cover photo"
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      setPhotoSheetVisible(true);
+                    }}
+                    style={styles.heroCameraBtn}
+                    hitSlop={8}
                   >
-                    Today
-                  </Text>
+                    <Camera size={16} color={Colors.light.onPrimary} />
+                  </Pressable>
                 </Pressable>
-
-                <Pressable
-                  style={[
-                    styles.quickDateChip,
-                    selectedDate === getYesterdayStr() && styles.quickDateChipActive,
-                  ]}
-                  onPress={() => {
-                    setSelectedDate(getYesterdayStr());
-                    setIsEditingAttendance(false);
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.quickDateChipText,
-                      selectedDate === getYesterdayStr() && styles.quickDateChipTextActive,
-                    ]}
-                  >
-                    Yesterday
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-
-            {/* Daily entries for the selected site and date */}
-            <DailyEntriesCard
-              date={formatDateDisplay(selectedDate)}
-              total={dailyTotalSpend}
-              sections={[
-                {
-                  id: 'attendance',
-                  detail: todayWorkersCount > 0 ? `${todayWorkersCount} ${todayWorkersCount === 1 ? 'worker' : 'workers'} · ${calculateRecordLaborShifts(labor)} shifts` : 'Not recorded',
-                  amount: todayLaborCost,
-                  actionLabel: todayWorkersCount > 0 ? 'Edit' : 'Add',
-                  onAction: () => handleOpenLabourModal(),
-                  rows: WORKER_ROLES.flatMap(role => {
-                    const count = Number((labor as any)?.[role.countKey]) || 0;
-                    if (!count) return [];
-                    const rate = Number((labor as any)?.[role.rateKey] ?? (cachedRecentRates as any)?.[role.rateKey] ?? role.defaultRate);
-                    const shifts = getRecordRoleShifts(labor, role.key);
-                    return [{
-                      id: role.key,
-                      title: role.label,
-                      detail: `${count} ${count === 1 ? 'worker' : 'workers'} · ${shifts} shifts × ₹${rate}/shift`,
-                      amount: shifts * rate,
-                      editLabel: 'Edit Attendance',
-                      deleteLabel: `Remove ${role.label}`,
-                      onEdit: () => handleOpenLabourModal(role.key),
-                      onDelete: () => setRoleToDelete({ key: role.key, label: role.label }),
-                    }];
-                  }),
-                },
-                {
-                  id: 'materials',
-                  detail: selectedDateMaterials.length ? `${selectedDateMaterials.length} ${selectedDateMaterials.length === 1 ? 'entry' : 'entries'}` : 'No materials yet',
-                  amount: selectedDateMaterialTotal,
-                  actionLabel: 'Add',
-                  onAction: handleOpenAddMaterialModal,
-                  rows: selectedDateMaterials.map(mat => ({
-                    id: mat.id,
-                    title: mat.name,
-                    detail: `${mat.quantity} ${mat.unit}${mat.unitPrice > 0 ? ` × ₹${mat.unitPrice}` : ''}`,
-                    amount: mat.totalCost,
-                    editLabel: 'Edit Material',
-                    deleteLabel: 'Delete Material',
-                    onEdit: () => handleOpenEditMaterialModal(mat),
-                    onDelete: () => setMaterialToDelete(mat),
-                  })),
-                },
-                {
-                  id: 'expenses',
-                  detail: selectedDateExpenses.length ? `${selectedDateExpenses.length} ${selectedDateExpenses.length === 1 ? 'entry' : 'entries'}` : 'No expenses yet',
-                  amount: selectedDateExpenseTotal,
-                  actionLabel: 'Add',
-                  onAction: handleOpenAddExpenseModal,
-                  rows: selectedDateExpenses.map(exp => ({
-                    id: exp.id,
-                    title: exp.title || exp.notes || exp.category || 'Expense',
-                    detail: [exp.category, exp.payment_status].filter(Boolean).join(' · '),
-                    amount: exp.amount,
-                    editLabel: 'Edit Expense',
-                    deleteLabel: 'Delete Expense',
-                    onEdit: () => handleOpenEditExpenseModal(exp),
-                    onDelete: () => setExpenseToDelete(exp),
-                  })),
-                },
-              ]}
-            />
-
-            {/* Type Detail & Status Badges */}
-            <View style={styles.identityHeader}>
-              <Text style={styles.identityType}>{site.type}</Text>
-              {site.status === 'Completed' ? (
-                <View style={styles.statusCompletedBadge}>
-                  <CheckCircle2 size={12} color={Colors.light.success} />
-                  <Text style={styles.statusCompletedBadgeText}>Completed</Text>
-                </View>
               ) : (
-                <View style={styles.statusActiveBadge}>
-                  <Text style={styles.statusActiveBadgeText}>Active</Text>
+                <View style={styles.heroBannerPlaceholder}>
+                  <View style={styles.heroBannerIconCircle}>
+                    <Building2 size={32} color={Colors.light.brand} strokeWidth={1.8} />
+                  </View>
+                  <Text style={styles.heroBannerTitle}>{site.name}</Text>
+                  <Text style={styles.heroBannerSub}>{site.type} Project</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Add site cover photo"
+                    onPress={() => setPhotoSheetVisible(true)}
+                    style={({ pressed }) => [styles.addPhotoChip, pressed && { opacity: 0.78 }]}
+                  >
+                    <Camera size={14} color={Colors.light.onPrimary} />
+                    <Text style={styles.addPhotoChipText}>Add Photo</Text>
+                  </Pressable>
+                </View>
+              )}
+              {uploadingCover && (
+                <View style={styles.heroUploadingOverlay}>
+                  <ActivityIndicator size="small" color={Colors.light.onPrimary} />
+                  <Text style={styles.heroUploadingText}>Updating photo...</Text>
                 </View>
               )}
             </View>
 
-            {/* Overview Metadata Grid */}
-            <View style={styles.overviewGrid}>
-              <View style={styles.overviewItem}>
-                <View style={styles.overviewIconContainer}>
-                  <MapPin size={IconSizes.sm} color={Colors.light.brand} />
+            {/* Site Info Key-Value Card */}
+            <View style={styles.infoKvCard}>
+              <View style={styles.infoKvRow}>
+                <View style={styles.infoKvLabelWrap}>
+                  <MapPin size={15} color={Colors.light.brand} />
+                  <Text style={styles.infoKvLabel}>Location</Text>
                 </View>
-                <View style={styles.overviewTextWrap}>
-                  <Text style={styles.overviewLabel}>Location</Text>
-                  <Text style={styles.overviewValue}>{site.location}</Text>
-                </View>
+                <Text style={styles.infoKvColon}>:</Text>
+                <Text style={styles.infoKvValue} numberOfLines={1}>{site.location || 'N/A'}</Text>
               </View>
 
-              <View style={styles.overviewItem}>
-                <View style={styles.overviewIconContainer}>
-                  <Calendar size={IconSizes.sm} color={Colors.light.brand} />
+              <View style={styles.infoKvRow}>
+                <View style={styles.infoKvLabelWrap}>
+                  <Calendar size={15} color={Colors.light.brand} />
+                  <Text style={styles.infoKvLabel}>Start Date</Text>
                 </View>
-                <View style={styles.overviewTextWrap}>
-                  <Text style={styles.overviewLabel}>Timeline</Text>
-                  <Text style={styles.overviewValue}>{site.startDate || 'N/A'}</Text>
+                <Text style={styles.infoKvColon}>:</Text>
+                <Text style={styles.infoKvValue}>{site.startDate || 'Not set'}</Text>
+              </View>
+
+              <View style={styles.infoKvRow}>
+                <View style={styles.infoKvLabelWrap}>
+                  <CalendarIcon size={15} color={Colors.light.brand} />
+                  <Text style={styles.infoKvLabel}>Expected End</Text>
+                </View>
+                <Text style={styles.infoKvColon}>:</Text>
+                <Text style={styles.infoKvValue}>{site.expectedCompletion || 'Not set'}</Text>
+              </View>
+
+              <View style={[styles.infoKvRow, { borderBottomWidth: 0 }]}>
+                <View style={styles.infoKvLabelWrap}>
+                  <CheckCircle2 size={15} color={Colors.light.brand} />
+                  <Text style={styles.infoKvLabel}>Status</Text>
+                </View>
+                <Text style={styles.infoKvColon}>:</Text>
+                <View style={styles.infoKvStatusWrap}>
+                  <StatusBadge status={site.status} />
                 </View>
               </View>
             </View>
 
             {/* Financial Summary & Cost Breakdown Circle Graph */}
             {budgetSummary && (
-              <View style={styles.section}>
-                <View style={styles.sectionHeaderRow}>
-                  <Text style={styles.sectionTitle}>Project budget</Text>
-                  <Pressable onPress={() => setActiveTab('cost')}>
-                    <Text style={styles.seeAllText}>Details &gt;</Text>
-                  </Pressable>
+              <View style={[styles.section, { marginTop: Spacing.sm }]}>
+                <View style={[styles.sectionHeaderRow, { marginBottom: Spacing.sm }]}>
+                  <Text style={styles.sectionTitle}>Project Budget</Text>
                 </View>
                 <View style={styles.financeCard}>
                   <View style={styles.financeTop}>
@@ -1264,6 +1242,14 @@ export default function SiteDetailsScreen() {
               </View>
             )}
 
+            <View style={{ marginTop: Spacing.md }}>
+              <Button
+                title="View Full Report"
+                onPress={() => router.push({ pathname: '/(app)/reports', params: { siteId: site.id } } as never)}
+                icon={<ArrowRight size={16} color={Colors.light.onPrimary} />}
+              />
+            </View>
+
           </>
         )}
 
@@ -1272,130 +1258,156 @@ export default function SiteDetailsScreen() {
         {/* ========================================================================= */}
         {activeTab === 'materials' && (
           <View style={styles.tabContent}>
-            {/* Header / Summary */}
-            <View style={styles.subHeaderCard}>
-              <View style={styles.subHeaderRow}>
-                <View>
-                  <Text style={styles.subHeaderTitle}>Site Materials & GRN</Text>
-                  <Text style={styles.subHeaderSubtitle}>
-                    {materials.length} tracked items • Valuation: ₹{totalMaterialValue.toLocaleString('en-IN')}
-                  </Text>
-                </View>
-                <Button
-                  title="+ Add Material"
-                  onPress={() => setShowMaterialModal(true)}
-                  icon={<Plus size={16} color={Colors.light.surface} />}
-                  style={{ height: 38, paddingHorizontal: 12 }}
-                />
-              </View>
-
-              {lowStockCount > 0 && (
-                <View style={styles.alertBanner}>
-                  <AlertTriangle size={16} color={Colors.light.error} />
-                  <Text style={styles.alertBannerText}>{lowStockCount} items low on stock!</Text>
-                </View>
-              )}
+            {/* Stock | Purchase History Sub-Tabs */}
+            <View style={styles.matSubTabBar}>
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: materialSubTab === 'stock' }}
+                onPress={() => setMaterialSubTab('stock')}
+                style={[styles.matSubTabItem, materialSubTab === 'stock' && styles.matSubTabItemActive]}
+              >
+                <Text style={[styles.matSubTabText, materialSubTab === 'stock' && styles.matSubTabTextActive]}>
+                  Stock
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: materialSubTab === 'history' }}
+                onPress={() => setMaterialSubTab('history')}
+                style={[styles.matSubTabItem, materialSubTab === 'history' && styles.matSubTabItemActive]}
+              >
+                <Text style={[styles.matSubTabText, materialSubTab === 'history' && styles.matSubTabTextActive]}>
+                  Purchase History
+                </Text>
+              </Pressable>
             </View>
 
-            {/* Search */}
-            <View style={styles.searchRow}>
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Search materials by name or category..."
-                placeholderTextColor={Colors.light.textMuted}
-                value={materialSearchQuery}
-                onChangeText={setMaterialSearchQuery}
-              />
-              {materialSearchQuery.length > 0 && (
-                <Pressable onPress={() => setMaterialSearchQuery('')} style={styles.clearSearchBtn}>
-                  <X size={16} color={Colors.light.textMuted} />
-                </Pressable>
-              )}
-            </View>
-
-            {/* Materials List */}
             {materialsLoading ? (
               <LoadingSkeleton type="card" height={160} />
-            ) : filteredMaterials.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Boxes size={42} color={Colors.light.textMuted} />
-                <Text style={styles.emptyTitle}>
-                  {materials.length === 0 ? 'No materials added to this site yet' : 'No matching materials found'}
-                </Text>
-                <Text style={styles.emptySub}>
-                  Record your first material delivery or inward GRN for {site.name}.
-                </Text>
-                <Button
-                  title="+ Add First Material"
-                  onPress={handleOpenAddMaterialModal}
-                  style={{ marginTop: 16 }}
-                />
-              </View>
+            ) : materialSubTab === 'stock' ? (
+              siteStockList.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Boxes size={40} color={Colors.light.textMuted} />
+                  <Text style={styles.emptyTitle}>No material stock yet</Text>
+                  <Text style={styles.emptySub}>
+                    Record your first material purchase for {site.name}.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.matStockList}>
+                  {siteStockList.map((item) => (
+                    <Pressable
+                      key={item.key}
+                      style={styles.matStockCard}
+                      onPress={() =>
+                        router.push({ pathname: '/(app)/materials', params: { siteId: site.id } } as never)
+                      }
+                    >
+                      <View style={styles.matStockThumb}>
+                        <Package size={24} color={Colors.light.brand} />
+                      </View>
+                      <View style={styles.matStockInfo}>
+                        <Text style={styles.matStockName} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        <View style={styles.matStockPill}>
+                          <Text style={styles.matStockPillText}>
+                            Stock : {item.availableQuantity} {item.unit}
+                          </Text>
+                        </View>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              )
             ) : (
-              filteredMaterials.map((mat) => (
-                <Pressable
-                  key={mat.id}
-                  style={styles.itemCard}
-                  onPress={() => handleOpenEditMaterialModal(mat)}
-                >
-                  <View style={styles.itemCardHeader}>
-                    <View style={styles.itemCardTitleWrap}>
-                      <Text style={styles.itemTitle}>{mat.name}</Text>
-                      <Text style={styles.itemCategory}>{mat.category}</Text>
-                    </View>
-                    <StatusBadge status={mat.status} />
-                  </View>
-
-                  <View style={styles.itemMetricsRow}>
-                    <View style={styles.itemMetricCol}>
-                      <Text style={styles.itemMetricLabel}>Quantity / Stock</Text>
-                      <Text style={styles.itemMetricValue}>
-                        {mat.quantity} {mat.unit}
-                      </Text>
-                    </View>
-                    <View style={styles.itemMetricCol}>
-                      <Text style={styles.itemMetricLabel}>Unit Rate</Text>
-                      <Text style={styles.itemMetricValue}>₹{mat.unitPrice} / {mat.unit}</Text>
-                    </View>
-                    <View style={[styles.itemMetricCol, { alignItems: 'flex-end' }]}>
-                      <Text style={styles.itemMetricLabel}>Total Value</Text>
-                      <Money amount={mat.totalCost} style={styles.itemMetricValueHighlight} />
-                    </View>
-                  </View>
-
-                  <View style={styles.itemCardActions}>
-                    <Pressable
-                      style={styles.itemActionBtn}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        handleOpenEditMaterialModal(mat);
-                      }}
-                    >
-                      <Pencil size={14} color={Colors.light.primary} />
-                      <Text style={styles.itemActionText}>Edit</Text>
+              <>
+                <View style={styles.searchRow}>
+                  <TextInput
+                    style={styles.searchInput}
+                    placeholder="Search purchases by name or category..."
+                    placeholderTextColor={Colors.light.textMuted}
+                    value={materialSearchQuery}
+                    onChangeText={setMaterialSearchQuery}
+                  />
+                  {materialSearchQuery.length > 0 && (
+                    <Pressable onPress={() => setMaterialSearchQuery('')} style={styles.clearSearchBtn}>
+                      <X size={16} color={Colors.light.textMuted} />
                     </Pressable>
-                    <Pressable
-                      style={styles.itemActionBtn}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        setMaterialToDelete(mat);
-                      }}
-                    >
-                      <Trash2 size={14} color={Colors.light.error} />
-                      <Text style={[styles.itemActionText, { color: Colors.light.error }]}>Delete</Text>
-                    </Pressable>
+                  )}
+                </View>
+
+                {filteredMaterials.length === 0 ? (
+                  <View style={styles.emptyCard}>
+                    <Boxes size={40} color={Colors.light.textMuted} />
+                    <Text style={styles.emptyTitle}>No matching purchases</Text>
+                    <Text style={styles.emptySub}>
+                      Add a purchase or adjust your search query.
+                    </Text>
                   </View>
-                </Pressable>
-              ))
+                ) : (
+                  filteredMaterials.map((mat) => (
+                    <Pressable
+                      key={mat.id}
+                      style={styles.itemCard}
+                      onPress={() => handleOpenEditMaterialModal(mat)}
+                    >
+                      <View style={styles.itemCardHeader}>
+                        <View style={styles.itemCardTitleWrap}>
+                          <Text style={styles.itemTitle}>{mat.name}</Text>
+                          <Text style={styles.itemCategory}>
+                            {mat.category} • {mat.purchaseDate || mat.lastUpdated}
+                          </Text>
+                        </View>
+                        <Money amount={mat.totalCost} style={styles.itemMetricValueHighlight} />
+                      </View>
+
+                      <View style={styles.itemMetricsRow}>
+                        <View style={styles.itemMetricCol}>
+                          <Text style={styles.itemMetricLabel}>Quantity</Text>
+                          <Text style={styles.itemMetricValue}>
+                            {mat.quantity} {mat.unit}
+                          </Text>
+                        </View>
+                        <View style={styles.itemMetricCol}>
+                          <Text style={styles.itemMetricLabel}>Unit Rate</Text>
+                          <Text style={styles.itemMetricValue}>₹{mat.unitPrice} / {mat.unit}</Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.itemCardActions}>
+                        <Pressable
+                          style={styles.itemActionBtn}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            handleOpenEditMaterialModal(mat);
+                          }}
+                        >
+                          <Pencil size={14} color={Colors.light.primary} />
+                          <Text style={styles.itemActionText}>Edit</Text>
+                        </Pressable>
+                        <Pressable
+                          style={styles.itemActionBtn}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            setMaterialToDelete(mat);
+                          }}
+                        >
+                          <Trash2 size={14} color={Colors.light.error} />
+                          <Text style={[styles.itemActionText, { color: Colors.light.error }]}>Delete</Text>
+                        </Pressable>
+                      </View>
+                    </Pressable>
+                  ))
+                )}
+              </>
             )}
 
-            <Pressable
-              style={styles.fullScreenLink}
-              onPress={() => router.push({ pathname: '/(app)/materials', params: { siteId: site.id } })}
-            >
-              <Text style={styles.fullScreenLinkText}>View all materials</Text>
-              <ArrowRight size={16} color={Colors.light.brand} />
-            </Pressable>
+            <Button
+              title="Add Purchase"
+              onPress={handleOpenAddMaterialModal}
+              icon={<ShoppingCart size={16} color={Colors.light.onPrimary} />}
+            />
           </View>
         )}
 
@@ -1428,121 +1440,77 @@ export default function SiteDetailsScreen() {
               </Pressable>
             </View>
 
-            {/* Daily Summary */}
-            <View style={styles.subHeaderCard}>
-              <View style={styles.subHeaderRow}>
-                <View>
-                  <Text style={styles.subHeaderTitle}>Daily Labour & Wage Summary</Text>
-                  <Text style={styles.subHeaderSubtitle}>
-                    {labor ? `${todayWorkersCount} Workers logged` : 'No labor logged for this date'}
-                  </Text>
-                </View>
-                {!isEditingAttendance && (
-                  <Button
-                    title={labor ? 'Edit Attendance' : '+ Log Attendance'}
-                    onPress={() => setIsEditingAttendance(true)}
-                    icon={<Users size={16} color={Colors.light.surface} />}
-                    style={{ height: 38, paddingHorizontal: 12 }}
-                  />
-                )}
-              </View>
-
-              <View style={styles.laborSummaryRow}>
-                <View style={styles.laborSummaryCol}>
-                  <Text style={styles.laborSummaryLabel}>Total Workers</Text>
-                  <Text style={styles.laborSummaryVal}>{todayWorkersCount}</Text>
-                </View>
-                <View style={[styles.laborSummaryCol, { alignItems: 'flex-end' }]}>
-                  <Text style={styles.laborSummaryLabel}>Total Daily Wage Cost</Text>
-                  <Money amount={todayLaborCost} style={styles.laborSummaryCost} />
-                </View>
-              </View>
-            </View>
-
-            {/* Category Cards / Editor */}
             {laborLoading ? (
-              <LoadingSkeleton type="card" height={180} />
-            ) : isEditingAttendance ? (
-              <View style={styles.editCard}>
-                <Text style={styles.editCardTitle}>Update Worker Counts for {formatDateHuman(selectedDate)}</Text>
-
-                {WORKER_ROLES.map((role) => {
-                  const countVal = workerCounts[role.key] || '0';
-                  const rateVal = workerRates[role.key] ?? String(role.defaultRate);
-                  return (
-                    <View key={role.key} style={[styles.editRow, { flexDirection: 'column', alignItems: 'stretch' }]}>
-                      <View style={styles.editInfo}>
-                        <Text style={styles.editCatName}>{role.label}</Text>
-                        <Text style={styles.editRateHint}>Rate: ₹{rateVal}/shift</Text>
-                      </View>
-                      <LaborShiftInput roleLabel={role.label} count={countVal} extras={workerShiftCounts[role.key]} rate={Number(rateVal || '0')} onCountChange={count => setWorkerCounts(prev => ({ ...prev, [role.key]: count }))} onExtrasChange={extras => setWorkerShiftCounts(prev => ({ ...prev, [role.key]: extras }))} disabled={isSavingAttendance} />
-                    </View>
-                  );
-                })}
-
-                {/* Buttons */}
-                <View style={styles.editBtnRow}>
-                  <Button
-                    title="Cancel"
-                    variant="secondary"
-                    onPress={() => setIsEditingAttendance(false)}
-                    style={{ flex: 1, marginRight: 8 }}
-                    disabled={isSavingAttendance}
-                  />
-                  <Button
-                    title={isSavingAttendance ? 'Saving...' : 'Save Attendance'}
-                    onPress={handleSaveAttendance}
-                    style={{ flex: 1 }}
-                    disabled={isSavingAttendance}
-                  />
-                </View>
-              </View>
-            ) : todayWorkersCount === 0 ? (
-              <View style={styles.emptyCard}>
-                <Users size={36} color={Colors.light.textMuted} />
-                <Text style={styles.emptyTitle}>No Labour Attendance Logged</Text>
-                <Text style={styles.emptySub}>
-                  No workers recorded for {formatDateHuman(selectedDate)}.
-                </Text>
-                <Button
-                  title="+ Log Attendance"
-                  onPress={() => setIsEditingAttendance(true)}
-                  style={{ marginTop: 16 }}
-                />
-              </View>
+              <LoadingSkeleton type="card" height={200} />
             ) : (
-              <View style={styles.breakdownCard}>
-                <Text style={styles.breakdownCardTitle}>Worker Breakdown</Text>
+              <>
+                {/* Category | Count | Amount Table */}
+                <View style={styles.labourTableCard}>
+                  <View style={styles.labourTableHeader}>
+                    <Text style={[styles.labourTh, { flex: 1.4 }]}>Category</Text>
+                    <Text style={[styles.labourTh, { flex: 0.7, textAlign: 'center' }]}>Count</Text>
+                    <Text style={[styles.labourTh, { flex: 1, textAlign: 'right' }]}>Amount</Text>
+                  </View>
 
-                {WORKER_ROLES.map((role) => {
-                  const count = (labor as any)?.[role.countKey] ?? 0;
-                  if (count === 0) return null;
-                  const rate =
-                    (labor as any)?.[role.rateKey] ??
-                    (cachedRecentRates as any)?.[role.rateKey] ??
-                    role.defaultRate;
-                  return (
-                    <View key={role.key} style={styles.categoryDetailRow}>
-                      <View>
-                        <Text style={styles.catTitle}>{role.label}</Text>
-                        <Text style={styles.catSub}>
-                          {getLaborShiftSummary(labor, role.key)} · ₹{rate}/shift
-                        </Text>
-                      </View>
-                      <Money amount={getRecordRoleShifts(labor, role.key) * rate} style={styles.catTotal} />
+                  {todayWorkersCount === 0 ? (
+                    <View style={styles.labourEmptyRow}>
+                      <Users size={26} color={Colors.light.textMuted} />
+                      <Text style={styles.labourEmptyText}>
+                        No attendance recorded for {formatDateHuman(selectedDate)}
+                      </Text>
                     </View>
-                  );
-                })}
-              </View>
-            )}
+                  ) : (
+                    WORKER_ROLES.map((role) => {
+                      const count = Number((labor as any)?.[role.countKey] ?? 0);
+                      if (count === 0) return null;
+                      const rate =
+                        (labor as any)?.[role.rateKey] ??
+                        (cachedRecentRates as any)?.[role.rateKey] ??
+                        role.defaultRate;
+                      const amt = getRecordRoleShifts(labor, role.key) * rate;
+                      return (
+                        <View key={role.key} style={styles.labourTableRow}>
+                          <View style={{ flex: 1.4 }}>
+                            <Text style={styles.labourTdTitle}>{role.label}</Text>
+                            <Text style={styles.labourTdSub}>
+                              {getLaborShiftSummary(labor, role.key)}
+                            </Text>
+                          </View>
+                          <Text style={[styles.labourTdCount, { flex: 0.7 }]}>{count}</Text>
+                          <Money amount={amt} style={[styles.labourTdAmount, { flex: 1 }]} />
+                        </View>
+                      );
+                    })
+                  )}
 
-            <Pressable
-              style={styles.fullScreenLink}
-              onPress={() => router.push({ pathname: '/(app)/labor', params: { siteId: site.id } })}
-            >
-              <Text style={styles.fullScreenLinkText}>View attendance history</Text>
-              <ArrowRight size={16} color={Colors.light.brand} />
-            </Pressable>
+                  <View style={styles.labourTableFooter}>
+                    <Text style={[styles.labourTotalLabel, { flex: 1.4 }]}>Total</Text>
+                    <Text style={[styles.labourTotalCount, { flex: 0.7 }]}>{todayWorkersCount}</Text>
+                    <Money amount={todayLaborCost} style={[styles.labourTotalAmount, { flex: 1 }]} />
+                  </View>
+                </View>
+
+                {/* Primary + Add / Edit Attendance Button (opens popup modal) */}
+                <Button
+                  title={todayWorkersCount > 0 ? 'Edit Attendance' : 'Add Attendance'}
+                  onPress={() => handleOpenLabourModal()}
+                  icon={<Plus size={16} color={Colors.light.onPrimary} />}
+                />
+
+                {/* Secondary Weekly Salary Button */}
+                <Button
+                  title="Weekly Salary Report"
+                  variant="outline"
+                  onPress={() =>
+                    router.push({
+                      pathname: '/(app)/labor/weekly',
+                      params: { siteId: site.id },
+                    } as never)
+                  }
+                  icon={<ArrowRight size={15} color={Colors.light.brand} />}
+                />
+              </>
+            )}
           </View>
         )}
 
@@ -2054,108 +2022,143 @@ export default function SiteDetailsScreen() {
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="always"
               style={styles.modalScrollBody}
+              contentContainerStyle={{ gap: 10, paddingBottom: 8 }}
             >
-              {WORKER_ROLES.map((role) => {
-                const countVal = workerCounts[role.key] || '0';
-                const rateVal = workerRates[role.key] ?? String(role.defaultRate);
-                const isEditingThisRate = !!editingRates[role.key];
+              {/* Trade Tabs */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.modalTradeTabs}
+              >
+                {LABOR_TRADES.map((trade) => {
+                  const active = trade.key === modalTrade;
+                  return (
+                    <Pressable
+                      key={trade.key}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => setModalTrade(trade.key)}
+                      style={[styles.modalTradeTab, active && styles.modalTradeTabActive]}
+                    >
+                      <Text style={[styles.modalTradeTabText, active && styles.modalTradeTabTextActive]}>
+                        {trade.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Compact Labour Grid */}
+              {(() => {
+                const tradeConfig = LABOR_TRADES.find((t) => t.key === modalTrade) || LABOR_TRADES[0];
+                const tradeRoles = WORKER_ROLES.filter((r) => tradeConfig.roleKeys.includes(r.key));
+                const gridItems = tradeRoles.map((role) => {
+                  const countForShift =
+                    modalShift === '1'
+                      ? parseInt(workerCounts[role.key] || '0', 10) || 0
+                      : parseInt(workerShiftCounts[role.key]?.[modalShift] || '0', 10) || 0;
+                  const rateNum = Number(workerRates[role.key] ?? role.defaultRate) || 0;
+                  return {
+                    key: role.key,
+                    label: role.label,
+                    count: countForShift,
+                    rate: rateNum,
+                  };
+                });
+                const shiftLabel = SHIFT_OPTIONS.find((s) => s.value === modalShift)?.label || '1 Shift';
 
                 return (
-                  <View
-                    key={role.key}
-                    style={[
-                      styles.modalLaborCard,
-                      targetedRoleKey === role.key && styles.modalLaborCardTargeted,
-                    ]}
-                  >
-                    <View style={styles.modalLaborHeader}>
-                      <Text style={styles.modalLaborRole}>{role.label}</Text>
-                      <View style={styles.modalLaborRateWrap}>
-                        <Pressable
-                          style={({ pressed }) => [
-                            styles.modalLaborRateEditBtn,
-                            pressed && { opacity: 0.7 },
-                            isEditingThisRate && styles.modalLaborRateEditBtnActive,
-                          ]}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          onPress={() => toggleEditRate(role.key)}
-                        >
-                          {isEditingThisRate ? (
-                            <Check size={12} color={Colors.light.success} />
-                          ) : (
-                            <Pencil size={12} color={Colors.light.brand} />
-                          )}
-                        </Pressable>
-                        <View
-                          style={[
-                            styles.modalLaborRateBadge,
-                            isEditingThisRate && styles.modalLaborRateBadgeActive,
-                          ]}
-                        >
-                          <Text style={styles.modalLaborRateCurrency}>₹</Text>
-                          {isEditingThisRate ? (
-                            <TextInput
-                              ref={(el) => {
-                                rateInputRefs.current[role.key] = el;
-                              }}
-                              style={styles.modalLaborRateInput}
-                              keyboardType="number-pad"
-                              value={rateVal}
-                              onChangeText={(text) =>
-                                setWorkerRates((prev) => ({
-                                  ...prev,
-                                  [role.key]: text.replace(/[^0-9.]/g, ''),
-                                }))
-                              }
-                              onBlur={() => {
-                                if (!rateVal.trim()) {
-                                  setWorkerRates((prev) => ({
-                                    ...prev,
-                                    [role.key]: '0',
-                                  }));
-                                }
-                                setEditingRates((prev) => ({ ...prev, [role.key]: false }));
-                              }}
-                              onSubmitEditing={() => {
-                                if (!rateVal.trim()) {
-                                  setWorkerRates((prev) => ({
-                                    ...prev,
-                                    [role.key]: '0',
-                                  }));
-                                }
-                                setEditingRates((prev) => ({ ...prev, [role.key]: false }));
-                              }}
-                              selectTextOnFocus
-                              placeholder="0"
-                              placeholderTextColor={Colors.light.textMuted}
-                            />
-                          ) : (
-                            <Text style={styles.modalLaborRateText}>{rateVal || '0'}</Text>
-                          )}
-                          <Text style={styles.modalLaborRateUnit}>/shift</Text>
-                        </View>
-                      </View>
-                    </View>
-                    <LaborShiftInput roleLabel={role.label} count={countVal} extras={workerShiftCounts[role.key]} rate={Number(rateVal || '0')} onCountChange={count => setWorkerCounts(prev => ({ ...prev, [role.key]: count }))} onExtrasChange={extras => setWorkerShiftCounts(prev => ({ ...prev, [role.key]: extras }))} disabled={isSavingAttendance} />
+                  <LabourAttendanceGrid
+                    items={gridItems}
+                    shiftLabel={shiftLabel}
+                    disabled={isSavingAttendance}
+                    onChangeCount={(roleKey, nextCount) => {
+                      if (modalShift === '1') {
+                        setWorkerCounts((prev) => ({ ...prev, [roleKey]: String(nextCount) }));
+                      } else {
+                        setWorkerShiftCounts((prev) => ({
+                          ...prev,
+                          [roleKey]: {
+                            ...(prev[roleKey] || {}),
+                            [modalShift]: String(nextCount),
+                          },
+                        }));
+                      }
+                    }}
+                    onPressRate={(roleKey) =>
+                      setRateEditorRoleKey((prev) => (prev === roleKey ? null : roleKey))
+                    }
+                  />
+                );
+              })()}
+
+              {/* Compact Wage Rate Editor (when tapped on a card) */}
+              {rateEditorRoleKey && (() => {
+                const role = WORKER_ROLES.find((r) => r.key === rateEditorRoleKey);
+                if (!role) return null;
+                return (
+                  <View style={styles.compactRateEditor}>
+                    <Text style={styles.compactRateLabel}>{role.label} Wage (₹/shift):</Text>
+                    <TextInput
+                      style={styles.compactRateInput}
+                      keyboardType="decimal-pad"
+                      value={workerRates[role.key] ?? String(role.defaultRate)}
+                      onChangeText={(txt) =>
+                        setWorkerRates((prev) => ({
+                          ...prev,
+                          [role.key]: txt.replace(/[^0-9.]/g, ''),
+                        }))
+                      }
+                      selectTextOnFocus
+                      autoFocus
+                    />
+                    <Pressable
+                      onPress={() => setRateEditorRoleKey(null)}
+                      style={styles.compactRateDone}
+                    >
+                      <Check size={14} color={Colors.light.onPrimary} />
+                    </Pressable>
                   </View>
                 );
-              })}
+              })()}
 
-              {/* Summary Calculation Box */}
-              <View style={styles.modalSummaryBox}>
-                <View style={styles.modalSummaryRow}>
-                  <Text style={styles.modalSummaryLabel}>Total Workers</Text>
-                  <Text style={styles.modalSummaryValue}>{modalTotalWorkers} Workers</Text>
-                </View>
-                <View style={styles.modalSummaryRow}>
-                  <Text style={styles.modalSummaryLabel}>Total Daily Wages</Text>
-                  <Money amount={modalTotalWages} style={[styles.modalSummaryValue, { color: Colors.light.brand }]} />
-                </View>
-                <View style={[styles.modalSummaryRow, styles.projectedTotalRow]}>
-                  <Text style={styles.projectedTotalLabel}>Daily total after save</Text>
-                  <Money amount={projectedLabourDailyTotal} style={styles.projectedTotalValue} />
-                </View>
-              </View>
+              {/* Shared Shift Selector */}
+              <LabourShiftSelector
+                selectedShift={modalShift}
+                onSelectShift={setModalShift}
+                disabled={isSavingAttendance}
+              />
+
+              {/* Concise Summary with Expandable Shift Breakdown */}
+              {(() => {
+                const breakdown: SummaryBreakdownLine[] = [];
+                WORKER_ROLES.forEach((role) => {
+                  const rateNum = Number(workerRates[role.key] ?? role.defaultRate) || 0;
+                  const totals = getDraftRoleTotals(workerCounts[role.key] || '0', workerShiftCounts[role.key]);
+                  if (totals.workers > 0) {
+                    const parts: string[] = [];
+                    const c1 = parseInt(workerCounts[role.key] || '0', 10) || 0;
+                    if (c1 > 0) parts.push(`${c1} × 1 shift`);
+                    (['0.5', '1.5', '2'] as const).forEach((s) => {
+                      const cs = parseInt(workerShiftCounts[role.key]?.[s] || '0', 10) || 0;
+                      if (cs > 0) parts.push(`${cs} × ${s} shifts`);
+                    });
+                    breakdown.push({
+                      key: role.key,
+                      label: role.label,
+                      detail: `${parts.join(' · ')} @ ₹${rateNum}`,
+                      amount: Math.round((totals.shifts * rateNum + Number.EPSILON) * 100) / 100,
+                    });
+                  }
+                });
+                return (
+                  <LabourAttendanceSummary
+                    totalWorkers={modalTotalWorkers}
+                    totalWages={modalTotalWages}
+                    breakdown={breakdown}
+                  />
+                );
+              })()}
             </ScrollView>
 
             <View style={styles.modalBtnRow}>
@@ -2545,6 +2548,87 @@ export default function SiteDetailsScreen() {
             </View>
           </Pressable>
         </Pressable>
+      </Modal>
+
+      {/* Site Cover Photo Action Sheet */}
+      <SiteImageActionSheet
+        visible={photoSheetVisible}
+        hasImage={Boolean(site.coverImagePath || site.imageUrl)}
+        onClose={() => setPhotoSheetVisible(false)}
+        onTakePhoto={async () => {
+          try {
+            const picked = await pickAndCompressSiteImage('camera');
+            if (!picked) return;
+            setUploadingCover(true);
+            await uploadAndAttachSiteCoverImage(site.id, picked.uri, site.coverImagePath);
+            await refetchSite();
+            toast.success('Photo Updated', 'Site cover photo saved.');
+          } catch (err) {
+            Alert.alert('Upload Failed', err instanceof Error ? err.message : 'Could not upload photo.');
+          } finally {
+            setUploadingCover(false);
+          }
+        }}
+        onChooseGallery={async () => {
+          try {
+            const picked = await pickAndCompressSiteImage('gallery');
+            if (!picked) return;
+            setUploadingCover(true);
+            await uploadAndAttachSiteCoverImage(site.id, picked.uri, site.coverImagePath);
+            await refetchSite();
+            toast.success('Photo Updated', 'Site cover photo saved.');
+          } catch (err) {
+            Alert.alert('Upload Failed', err instanceof Error ? err.message : 'Could not upload photo.');
+          } finally {
+            setUploadingCover(false);
+          }
+        }}
+        onRemovePhoto={() => {
+          Alert.alert('Remove Site Photo?', 'This will remove the cover photo for this site.', [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Remove',
+              style: 'destructive',
+              onPress: async () => {
+                try {
+                  setUploadingCover(true);
+                  await removeSiteCoverImage(site.id, site.coverImagePath);
+                  await refetchSite();
+                  toast.success('Photo Removed', 'Site cover photo removed.');
+                } catch (err) {
+                  Alert.alert('Remove Failed', err instanceof Error ? err.message : 'Could not remove photo.');
+                } finally {
+                  setUploadingCover(false);
+                }
+              },
+            },
+          ]);
+        }}
+      />
+
+      {/* Full-Screen Cover Image Preview */}
+      <Modal
+        visible={photoPreviewVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPhotoPreviewVisible(false)}
+      >
+        <View style={styles.fullPreviewBackdrop}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close full screen preview"
+            onPress={() => setPhotoPreviewVisible(false)}
+            style={styles.fullPreviewClose}
+          >
+            <X size={24} color={Colors.light.onPrimary} />
+          </Pressable>
+          <SiteCoverImage
+            coverImagePath={site.coverImagePath}
+            fallbackUrl={site.imageUrl}
+            contentFit="contain"
+            containerStyle={styles.fullPreviewImg}
+          />
+        </View>
       </Modal>
     </ScreenWrapper>
   );
@@ -4017,5 +4101,475 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.light.errorBg,
+  },
+  siteTabBar: {
+    flexDirection: 'row',
+    backgroundColor: Colors.light.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.border,
+    paddingHorizontal: Spacing.md,
+  },
+  siteTabItem: {
+    flex: 1,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  siteTabItemActive: {
+    borderBottomColor: Colors.light.brand,
+  },
+  siteTabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.light.textSecondary,
+  },
+  siteTabTextActive: {
+    color: Colors.light.brand,
+    fontWeight: '700',
+  },
+  heroBannerCard: {
+    borderRadius: Radius.lg,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.surface,
+    marginBottom: Spacing.sm + 4,
+    position: 'relative',
+    ...Shadows.sm,
+  },
+  heroBannerMediaWrap: {
+    position: 'relative',
+    width: '100%',
+    aspectRatio: 16 / 9,
+  },
+  heroBannerImg: {
+    width: '100%',
+    height: '100%',
+  },
+  heroOverlayBottom: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    backgroundColor: 'rgba(23, 60, 67, 0.72)',
+  },
+  heroOverlayTitle: {
+    ...Typography.cardTitle,
+    color: Colors.light.onPrimary,
+    fontWeight: '700',
+  },
+  heroOverlaySub: {
+    ...Typography.caption,
+    color: Colors.light.primaryBg,
+  },
+  heroCameraBtn: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 36,
+    height: 36,
+    borderRadius: Radius.full,
+    backgroundColor: 'rgba(7, 86, 106, 0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.4)',
+  },
+  heroBannerPlaceholder: {
+    paddingVertical: 18,
+    backgroundColor: Colors.light.brandBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: Spacing.md,
+  },
+  addPhotoChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.light.brand,
+  },
+  addPhotoChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.light.onPrimary,
+  },
+  heroUploadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: Colors.light.backdrop,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  heroUploadingText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.light.onPrimary,
+  },
+  fullPreviewBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.92)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.md,
+  },
+  fullPreviewClose: {
+    position: 'absolute',
+    top: 48,
+    right: 20,
+    width: 44,
+    height: 44,
+    borderRadius: Radius.full,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10,
+  },
+  fullPreviewImg: {
+    width: '100%',
+    height: '75%',
+  },
+  heroBannerIconCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: Radius.xl,
+    backgroundColor: Colors.light.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  heroBannerTitle: {
+    ...Typography.cardTitle,
+    color: Colors.light.brand,
+    fontWeight: '700',
+  },
+  heroBannerSub: {
+    ...Typography.caption,
+    color: Colors.light.textSecondary,
+  },
+  infoKvCard: {
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.lg,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    marginBottom: Spacing.md,
+    ...Shadows.sm,
+  },
+  infoKvRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.borderSubtle,
+  },
+  infoKvLabelWrap: {
+    width: 118,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  infoKvLabel: {
+    ...Typography.secondary,
+    color: Colors.light.textSecondary,
+    fontWeight: '600',
+  },
+  infoKvColon: {
+    width: 14,
+    textAlign: 'center',
+    color: Colors.light.textSecondary,
+    fontWeight: '600',
+  },
+  infoKvValue: {
+    flex: 1,
+    ...Typography.secondary,
+    color: Colors.light.text,
+    fontWeight: '700',
+  },
+  infoKvStatusWrap: {
+    flex: 1,
+    alignItems: 'flex-start',
+  },
+  todayCardsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: Spacing.md,
+  },
+  todayMiniCard: {
+    flex: 1,
+    borderRadius: Radius.lg,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  todayMiniLabour: {
+    backgroundColor: Colors.light.brandBg,
+  },
+  todayMiniMaterial: {
+    backgroundColor: Colors.light.successBg,
+  },
+  todayMiniExpense: {
+    backgroundColor: Colors.light.accentBg,
+  },
+  todayMiniIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  todayMiniLabel: {
+    ...Typography.caption,
+    color: Colors.light.textSecondary,
+    fontWeight: '600',
+  },
+  todayMiniValue: {
+    ...Typography.cardTitle,
+    fontSize: 15,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  labourTableCard: {
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    overflow: 'hidden',
+    ...Shadows.sm,
+  },
+  labourTableHeader: {
+    flexDirection: 'row',
+    backgroundColor: Colors.light.brandBg,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.border,
+  },
+  labourTh: {
+    ...Typography.caption,
+    fontWeight: '700',
+    color: Colors.light.brand,
+  },
+  labourTableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.borderSubtle,
+  },
+  labourTdTitle: {
+    ...Typography.secondary,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  labourTdSub: {
+    ...Typography.caption,
+    fontSize: 11,
+    color: Colors.light.textSecondary,
+    marginTop: 1,
+  },
+  labourTdCount: {
+    ...Typography.secondary,
+    fontWeight: '700',
+    color: Colors.light.text,
+    textAlign: 'center',
+  },
+  labourTdAmount: {
+    ...Typography.secondary,
+    fontWeight: '700',
+    color: Colors.light.text,
+    textAlign: 'right',
+  },
+  labourEmptyRow: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.xl,
+    paddingHorizontal: Spacing.md,
+    gap: 8,
+  },
+  labourEmptyText: {
+    ...Typography.secondary,
+    color: Colors.light.textSecondary,
+    textAlign: 'center',
+  },
+  labourTableFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+    backgroundColor: Colors.light.surfaceMuted,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.border,
+  },
+  labourTotalLabel: {
+    ...Typography.cardTitle,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  labourTotalCount: {
+    ...Typography.cardTitle,
+    fontWeight: '700',
+    color: Colors.light.text,
+    textAlign: 'center',
+  },
+  labourTotalAmount: {
+    ...Typography.cardTitle,
+    fontWeight: '700',
+    color: Colors.light.brand,
+    textAlign: 'right',
+  },
+  matSubTabBar: {
+    flexDirection: 'row',
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    overflow: 'hidden',
+  },
+  matSubTabItem: {
+    flex: 1,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  matSubTabItemActive: {
+    borderBottomColor: Colors.light.brand,
+    backgroundColor: Colors.light.brandBg,
+  },
+  matSubTabText: {
+    ...Typography.secondary,
+    fontWeight: '600',
+    color: Colors.light.textSecondary,
+  },
+  matSubTabTextActive: {
+    color: Colors.light.brand,
+    fontWeight: '700',
+  },
+  matStockList: {
+    gap: 10,
+  },
+  matStockCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.lg,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    ...Shadows.sm,
+  },
+  matStockThumb: {
+    width: 56,
+    height: 56,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.light.brandBg,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  matStockInfo: {
+    flex: 1,
+    gap: 6,
+    alignItems: 'flex-start',
+  },
+  matStockName: {
+    ...Typography.cardTitle,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  matStockPill: {
+    backgroundColor: Colors.light.successBg,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radius.sm,
+  },
+  matStockPillText: {
+    ...Typography.caption,
+    fontWeight: '700',
+    color: Colors.light.success,
+  },
+  modalTradeTabs: {
+    gap: 6,
+    paddingVertical: 2,
+  },
+  modalTradeTab: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.light.surfaceMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  modalTradeTabActive: {
+    backgroundColor: Colors.light.brand,
+    borderColor: Colors.light.brand,
+  },
+  modalTradeTabText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.light.textSecondary,
+  },
+  modalTradeTabTextActive: {
+    color: Colors.light.onPrimary,
+    fontWeight: '700',
+  },
+  compactRateEditor: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.light.brand,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  compactRateLabel: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.light.text,
+  },
+  compactRateInput: {
+    width: 72,
+    height: 34,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.surfaceMuted,
+    textAlign: 'center',
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  compactRateDone: {
+    width: 34,
+    height: 34,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.light.brand,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

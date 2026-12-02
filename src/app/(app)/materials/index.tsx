@@ -1,6 +1,4 @@
-import { EntityActionMenu } from '@/components/actions/EntityActionMenu';
-import { UiStyles } from '@/constants/uiStyles';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,311 +6,448 @@ import {
   Pressable,
   FlatList,
   RefreshControl,
+  Modal,
+  TextInput,
 } from 'react-native';
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   Plus,
   Boxes,
-  MapPin,
+  ShoppingCart,
+  ArrowDownUp,
+  X,
 } from 'lucide-react-native';
 
 import { MaterialItem } from '@/types/dashboard';
+import { MaterialMovementRow } from '@/types/database';
+import { useSites } from '@/hooks/useSites';
 import { useMaterials } from '@/hooks/useMaterials';
 import { useMasterData } from '@/hooks/useMasterData';
-import { softDeleteMaterial } from '@/services/materials';
+import {
+  softDeleteMaterial,
+  getMaterialMovements,
+  recordMaterialMovement,
+  computeSiteStockSummary,
+  MaterialStockSummary,
+} from '@/services/materials';
 
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
+import { EntityActionMenu } from '@/components/actions/EntityActionMenu';
 import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { Money } from '@/components/ui/Money';
 import { Button } from '@/components/ui/Button';
 import { SearchBar } from '@/components/ui/SearchBar';
-
-import { SelectField } from '@/components/ui/SelectField';
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { parseAppError } from '@/lib/errorHandler';
-import { StatusBadge } from '@/components/ui/StatusBadge';
+import { toast } from '@/lib/toast';
+import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
 
-import { Colors, Spacing, Typography, Radius, Shadows, IconSizes, TouchTargets } from '@/constants/theme';
+type MaterialTab = 'stock' | 'history';
 
 export default function MaterialsScreen() {
-  const { siteId } = useLocalSearchParams<{ siteId?: string }>();
-  if (!siteId) return <Redirect href="/(app)/sites" />;
-  return <SiteMaterialsScreen key={siteId} siteId={siteId} />;
-}
+  const params = useLocalSearchParams<{ siteId?: string }>();
+  const { sites } = useSites();
+  const [userSiteId, setUserSiteId] = useState<string>('');
+  const selectedSiteId = useMemo(() => {
+    if (userSiteId) return userSiteId;
+    if (params.siteId) return params.siteId;
+    const firstActive = sites.find((s) => s.status !== 'Completed' && s.status !== 'On Hold');
+    return firstActive?.id || sites[0]?.id || '';
+  }, [userSiteId, params.siteId, sites]);
 
-function SiteMaterialsScreen({ siteId }: { siteId: string }) {
+  const [activeTab, setActiveTab] = useState<MaterialTab>('stock');
   const [searchQuery, setSearchQuery] = useState('');
-
   const { categories } = useMasterData();
-  const allCategories = useMemo(() => ['All', ...categories], [categories]);
   const [activeCategory, setActiveCategory] = useState<string>('All');
+  const allCategories = useMemo(() => ['All', ...categories], [categories]);
 
-  const { materials, loading, refreshing, error, isOffline, isCached, lastUpdated, onRefresh, refetch } = useMaterials(siteId);
+  const { materials, loading, refreshing, error, isOffline, isCached, lastUpdated, onRefresh, refetch } =
+    useMaterials(selectedSiteId || undefined);
 
-  // Card action states
+  const [movements, setMovements] = useState<MaterialMovementRow[]>([]);
+  const loadMovements = useCallback(async () => {
+    if (!selectedSiteId) return;
+    const mv = await getMaterialMovements(selectedSiteId);
+    setMovements(mv);
+  }, [selectedSiteId]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadMovements();
+  }, [loadMovements]);
+
+  const handleRefreshAll = async () => {
+    await Promise.all([onRefresh(), loadMovements()]);
+  };
+
+  // Stock summary computed from purchases minus usage/movements
+  const stockList = useMemo(() => {
+    const computed = computeSiteStockSummary(materials, movements);
+    const q = searchQuery.trim().toLowerCase();
+    return computed.filter((item) => {
+      const matchesCat = activeCategory === 'All' || item.category === activeCategory;
+      const matchesSearch =
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q);
+      return matchesCat && matchesSearch;
+    });
+  }, [materials, movements, searchQuery, activeCategory]);
+
+  const filteredPurchases = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return materials.filter((m) => {
+      const matchesCat = activeCategory === 'All' || m.category === activeCategory;
+      const matchesSearch =
+        !q ||
+        m.name.toLowerCase().includes(q) ||
+        m.category.toLowerCase().includes(q) ||
+        (m.supplier || '').toLowerCase().includes(q);
+      return matchesCat && matchesSearch;
+    });
+  }, [materials, searchQuery, activeCategory]);
+
+  // Usage / Adjustment Modal State
+  const [movementTarget, setMovementTarget] = useState<MaterialStockSummary | null>(null);
+  const [movementType, setMovementType] = useState<'USAGE' | 'RETURN' | 'ADJUSTMENT'>('USAGE');
+  const [movementQty, setMovementQty] = useState('');
+  const [movementRemarks, setMovementRemarks] = useState('');
+  const [savingMovement, setSavingMovement] = useState(false);
+
+  const handleSaveMovement = async () => {
+    if (!movementTarget || savingMovement) return;
+    const qty = parseFloat(movementQty);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      toast.error('Invalid Quantity', 'Enter a positive quantity.');
+      return;
+    }
+    if (movementType === 'USAGE' && qty > movementTarget.availableQuantity) {
+      toast.error('Insufficient Stock', `Only ${movementTarget.availableQuantity} ${movementTarget.unit} available.`);
+      return;
+    }
+    setSavingMovement(true);
+    try {
+      await recordMaterialMovement({
+        site_id: movementTarget.siteId,
+        material_name: movementTarget.name,
+        unit: movementTarget.unit,
+        movement_type: movementType,
+        quantity: qty,
+        remarks: movementRemarks,
+      });
+      toast.success('Stock Updated', `${movementType}: ${qty} ${movementTarget.unit} of ${movementTarget.name}`);
+      setMovementTarget(null);
+      setMovementQty('');
+      setMovementRemarks('');
+      await loadMovements();
+    } catch (err) {
+      toast.error('Update Failed', parseAppError(err, 'Could not record stock movement.').message);
+    } finally {
+      setSavingMovement(false);
+    }
+  };
+
+  // Delete Purchase State
   const [materialToDelete, setMaterialToDelete] = useState<MaterialItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteSuccess, setShowDeleteSuccess] = useState(false);
   const [deletedMaterialName, setDeletedMaterialName] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const handleEditMaterial = (material: MaterialItem) => {
-    router.push({ pathname: '/(app)/materials/edit', params: { id: material.id } } as never);
-  };
-
-  const handleDeleteMaterialPress = (material: MaterialItem) => {
-    setMaterialToDelete(material);
-  };
-
   const handleConfirmDelete = async () => {
     if (!materialToDelete) return;
     setIsDeleting(true);
-    const materialName = materialToDelete.name;
+    const name = materialToDelete.name;
     try {
       await softDeleteMaterial(materialToDelete.id);
       setIsDeleting(false);
       setMaterialToDelete(null);
-      setDeletedMaterialName(materialName);
+      setDeletedMaterialName(name);
       setShowDeleteSuccess(true);
     } catch (err) {
       setIsDeleting(false);
-      const msg = err instanceof Error ? err.message : 'Failed to delete material.';
-      setDeleteError(msg);
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete material.');
     }
   };
 
-  const filteredMaterials = useMemo(() => {
-    return materials.filter((material) => {
-      const matchesCategory = activeCategory === 'All' || material.category === activeCategory;
-      const searchLower = searchQuery.toLowerCase();
-      const matchesSearch =
-        material.name.toLowerCase().includes(searchLower) ||
-        material.siteName.toLowerCase().includes(searchLower) ||
-        material.category.toLowerCase().includes(searchLower);
-
-      return matchesCategory && matchesSearch;
-    });
-  }, [searchQuery, activeCategory, materials]);
-
-  const summary = useMemo(() => {
-    const total = materials.length;
-    const lowStock = materials.filter((m) => m.status === 'Low Stock').length;
-    const pending = materials.filter((m) => m.status === 'Pending').length;
-    return { total, lowStock, pending };
-  }, [materials]);
-
-  const renderSummaryCards = () => {
-    if (siteId || loading || error || materials.length === 0) return null;
-    return (
-      <View style={styles.summaryContainer}>
-        <View style={styles.compactSummary}>
-          <Boxes size={18} color={Colors.light.brand} />
-          <Text style={styles.compactSummaryText}>{summary.total} materials</Text>
-          {summary.lowStock > 0 && <Text style={styles.stockAlert}>{summary.lowStock} low stock</Text>}
-          {summary.pending > 0 && <Text style={styles.stockAlert}>{summary.pending} pending</Text>}
-        </View>
-      </View>
-    );
-  };
-
-  const renderMaterialCard = ({ item }: { item: MaterialItem }) => (
-    <Pressable
-      style={({ pressed }) => [styles.materialCard, pressed && styles.materialCardPressed]}
-      onPress={() => router.push(`/(app)/materials/${item.id}` as any)}
-    >
-      <View style={styles.materialHeader}>
-        <View style={styles.materialHeaderInfo}>
-          <Text style={styles.materialName} numberOfLines={1}>{item.name}</Text>
-          <View style={styles.categorySiteRow}>
-            <Text style={styles.materialCategory}>{item.category}</Text>
-            <Text style={styles.bulletSeparator}>•</Text>
-            <View style={styles.siteLocationWrapper}>
-              <MapPin size={12} color={Colors.light.textSecondary} />
-              <Text style={styles.siteLocationText} numberOfLines={1}>{item.siteName}</Text>
-            </View>
-          </View>
-        </View>
-        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <StatusBadge status={item.status} />
-          <EntityActionMenu
-            title={item.name}
-            subtitle={`${item.quantity} ${item.unit} • ${item.siteName}`}
-            accessibilityLabel={`Actions for ${item.name}`}
-            editLabel="Edit Material"
-            deleteLabel="Delete Material"
-            onEdit={() => handleEditMaterial(item)}
-            onDelete={() => handleDeleteMaterialPress(item)}
-          />
-        </View>
-      </View>
-
-      <View style={styles.financialRow}>
-        <View style={styles.financialCol}>
-          <Text style={styles.financialLabel}>Stock</Text>
-          <View style={styles.quantityBox}>
-            <Text style={styles.quantityValue}>{item.quantity.toLocaleString()}</Text>
-            <Text style={styles.quantityUnit}>{item.unit}</Text>
-          </View>
-        </View>
-
-        <View style={styles.financialCol}>
-          <Text style={styles.financialLabel}>Unit Rate</Text>
-          <Text style={styles.rateValue}>
-            <Money amount={item.unitPrice} />
-            <Text style={styles.rateUnit}>/{item.unit}</Text>
-          </Text>
-        </View>
-
-        <View style={[styles.financialCol, styles.financialColRight]}>
-          <Text style={styles.financialLabel}>Total Cost</Text>
-          <Money amount={item.totalCost} style={styles.totalCostValue} />
-        </View>
-      </View>
-
-    </Pressable>
-  );
-
   return (
     <ScreenWrapper>
-      {/* Header */}
       <ScreenHeader
         title="Materials"
-        subtitle={siteId ? 'Materials for selected site' : 'Track materials across your sites'}
-        showBack
-        actionButton={siteId ?
-          <View style={{ width: 150 }}>
-            <Button
-              title="Add Material"
-              onPress={() =>
-                router.push(
-                  { pathname: '/(app)/materials/add', params: { siteId } }
-                )
-              }
-              icon={<Plus size={IconSizes.sm} color={Colors.light.surface} strokeWidth={2.5} />}
-              style={{ height: 40 }}
-            />
-          </View> : undefined
+        subtitle="Stock & Purchase History"
+        showMenu={!params.siteId}
+        showBack={Boolean(params.siteId)}
+        showSearch
+        actionButton={
+          <Button
+            title="Add Purchase"
+            onPress={() =>
+              router.push({
+                pathname: '/(app)/materials/add',
+                params: { siteId: selectedSiteId },
+              } as never)
+            }
+            icon={<Plus size={IconSizes.sm} color={Colors.light.onPrimary} />}
+            style={{ height: 38, paddingHorizontal: 12 }}
+          />
         }
       />
 
-      <View style={styles.searchSection}>
+      <View style={styles.topControls}>
+        <SiteSelectorBar
+          sites={sites}
+          selectedSiteId={selectedSiteId}
+          onSelectSite={setUserSiteId}
+        />
+
+        {/* Stock | Purchase History Tabs */}
+        <View style={styles.tabRow}>
+          <Pressable
+            onPress={() => setActiveTab('stock')}
+            style={[styles.tabBtn, activeTab === 'stock' && styles.tabBtnActive]}
+          >
+            <Boxes size={15} color={activeTab === 'stock' ? Colors.light.onPrimary : Colors.light.textSecondary} />
+            <Text style={[styles.tabText, activeTab === 'stock' && styles.tabTextActive]}>
+              Stock ({stockList.length})
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setActiveTab('history')}
+            style={[styles.tabBtn, activeTab === 'history' && styles.tabBtnActive]}
+          >
+            <ShoppingCart size={15} color={activeTab === 'history' ? Colors.light.onPrimary : Colors.light.textSecondary} />
+            <Text style={[styles.tabText, activeTab === 'history' && styles.tabTextActive]}>
+              Purchase History ({filteredPurchases.length})
+            </Text>
+          </Pressable>
+        </View>
+
         <SearchBar
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder="Search materials..."
-          onClear={() => setSearchQuery('')}
-          style={styles.searchBar}
+          placeholder="Search material or supplier..."
         />
-        <SelectField
-          value={activeCategory}
-          options={allCategories.map(c => ({ label: c === 'All' ? 'All categories' : c, value: c }))}
-          onChange={setActiveCategory}
-          placeholder="Filter by Category"
+
+        <FlatList
+          horizontal
+          data={allCategories}
+          keyExtractor={(item) => item}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.catList}
+          renderItem={({ item }) => {
+            const active = item === activeCategory;
+            return (
+              <Pressable
+                onPress={() => setActiveCategory(item)}
+                style={[styles.catChip, active && styles.catChipActive]}
+              >
+                <Text style={[styles.catChipText, active && styles.catChipTextActive]}>{item}</Text>
+              </Pressable>
+            );
+          }}
         />
       </View>
 
-      {/* Loading and Error States */}
+      {isCached && (
+        <OfflineIndicator
+          lastUpdated={lastUpdated}
+          onRetry={handleRefreshAll}
+          style={{ marginHorizontal: Spacing.md, marginTop: Spacing.sm }}
+        />
+      )}
+
       {loading && !refreshing ? (
-        <View style={styles.loadingContainer}>
-          <LoadingSkeleton type="card" height={160} />
-          <LoadingSkeleton type="card" height={160} />
-          <LoadingSkeleton type="card" height={160} />
+        <View style={styles.loadingWrap}>
+          <LoadingSkeleton type="card" height={100} />
+          <LoadingSkeleton type="card" height={100} />
         </View>
       ) : error && materials.length === 0 ? (
         (() => {
           const parsed = parseAppError(error);
           if (parsed.isNetworkError || isOffline) {
-            return <NoInternetScreen onRetry={refetch} />;
+            return <NoInternetScreen onRetry={handleRefreshAll} />;
           }
-          return (
-            <View style={styles.centerContainer}>
-              <ErrorState
-                title={parsed.title}
-                message={parsed.message}
-                onRetry={refetch}
-              />
-            </View>
-          );
+          return <ErrorState title={parsed.title} message={parsed.message} onRetry={refetch} />;
         })()
-      ) : (
-        <>
-          {isCached && (
-            <OfflineIndicator
-              lastUpdated={lastUpdated}
-              onRetry={onRefresh}
-              style={{ marginHorizontal: Spacing.md, marginBottom: Spacing.sm }}
-            />
-          )}
-          <FlatList
-            data={filteredMaterials}
-            keyExtractor={(item) => item.id}
-            renderItem={renderMaterialCard}
-            contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
-            ListHeaderComponent={renderSummaryCards}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={onRefresh}
-                tintColor={Colors.light.primary}
-                colors={[Colors.light.primary]}
-              />
-            }
-            ListEmptyComponent={() => (
-              <View style={styles.emptyContainer}>
-                <EmptyState
-                  icon={<Boxes size={48} color={Colors.light.textMuted} />}
-                  title={materials.length === 0 ? "No materials yet" : "No materials found"}
-                  description={materials.length === 0
-                    ? (siteId ? "Add materials for this site." : "Open a site to add materials.")
-                    : "Try adjusting your search or category filters."}
-                  actionLabel={materials.length === 0 ? (siteId ? "Add Material" : "Open Sites") : "Clear Filters"}
-                  onAction={materials.length === 0 ? () => siteId ? router.push({ pathname: '/(app)/materials/add', params: { siteId } }) : router.push('/(app)/sites') : () => { setSearchQuery(''); setActiveCategory('All'); }}
-                />
+      ) : activeTab === 'stock' ? (
+        <FlatList
+          data={stockList}
+          keyExtractor={(item) => item.key}
+          contentContainerStyle={styles.listContent}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefreshAll} />}
+          renderItem={({ item }) => (
+            <View style={styles.card}>
+              <View style={styles.cardRow}>
+                <View style={styles.cardInfo}>
+                  <Text style={styles.cardTitle}>{item.name}</Text>
+                  <Text style={styles.cardSub}>{item.category}</Text>
+                </View>
+                <View style={styles.stockBadge}>
+                  <Text style={styles.stockQty}>
+                    {item.availableQuantity} {item.unit}
+                  </Text>
+                  <Text style={styles.stockLabel}>Available</Text>
+                </View>
               </View>
-            )}
-          />
-        </>
+              <View style={styles.stockMetaRow}>
+                <Text style={styles.metaText}>Purchased: {item.totalPurchased} {item.unit}</Text>
+                <Text style={styles.metaText}>Used: {item.totalUsed} {item.unit}</Text>
+                <Pressable
+                  onPress={() => {
+                    setMovementTarget(item);
+                    setMovementType('USAGE');
+                    setMovementQty('');
+                    setMovementRemarks('');
+                  }}
+                  style={styles.adjustBtn}
+                >
+                  <ArrowDownUp size={13} color={Colors.light.brand} />
+                  <Text style={styles.adjustBtnText}>Log Usage</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+          ListEmptyComponent={
+            <EmptyState
+              title="No stock items"
+              description="Add a material purchase to start tracking site stock."
+              actionLabel="Add Purchase"
+              onAction={() =>
+                router.push({ pathname: '/(app)/materials/add', params: { siteId: selectedSiteId } } as never)
+              }
+            />
+          }
+        />
+      ) : (
+        <FlatList
+          data={filteredPurchases}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefreshAll} />}
+          renderItem={({ item }) => (
+            <View style={styles.card}>
+              <View style={styles.cardRow}>
+                <View style={styles.cardInfo}>
+                  <Text style={styles.cardTitle}>{item.name}</Text>
+                  <Text style={styles.cardSub}>
+                    {item.purchaseDate || item.lastUpdated} • {item.quantity} {item.unit} @ ₹{item.unitPrice}
+                  </Text>
+                  {item.supplier ? (
+                    <Text style={styles.supplierText}>Supplier: {item.supplier}</Text>
+                  ) : null}
+                </View>
+                <View style={styles.rightCol}>
+                  <Money amount={item.totalCost} style={styles.totalCost} />
+                  <EntityActionMenu
+                    title={item.name}
+                    subtitle={`${item.quantity} ${item.unit}`}
+                    editLabel="Edit Purchase"
+                    deleteLabel="Delete Purchase"
+                    onEdit={() =>
+                      router.push({ pathname: '/(app)/materials/edit', params: { id: item.id } } as never)
+                    }
+                    onDelete={() => setMaterialToDelete(item)}
+                  />
+                </View>
+              </View>
+            </View>
+          )}
+          ListEmptyComponent={
+            <EmptyState
+              title="No purchases found"
+              description="Record a material purchase for this site."
+              actionLabel="Add Purchase"
+              onAction={() =>
+                router.push({ pathname: '/(app)/materials/add', params: { siteId: selectedSiteId } } as never)
+              }
+            />
+          }
+        />
       )}
 
-      {/* Confirm Delete Dialog */}
+      {/* Stock Movement Modal */}
+      <Modal
+        visible={Boolean(movementTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMovementTarget(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Update Stock — {movementTarget?.name}</Text>
+              <Pressable onPress={() => setMovementTarget(null)}>
+                <X size={20} color={Colors.light.textSecondary} />
+              </Pressable>
+            </View>
+            <Text style={styles.modalSub}>
+              Available: {movementTarget?.availableQuantity} {movementTarget?.unit}
+            </Text>
+
+            <View style={styles.typeRow}>
+              {(['USAGE', 'RETURN', 'ADJUSTMENT'] as const).map((t) => (
+                <Pressable
+                  key={t}
+                  onPress={() => setMovementType(t)}
+                  style={[styles.typeChip, movementType === t && styles.typeChipActive]}
+                >
+                  <Text style={[styles.typeChipText, movementType === t && styles.typeChipTextActive]}>
+                    {t}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <TextInput
+              style={styles.modalInput}
+              keyboardType="decimal-pad"
+              placeholder={`Quantity (${movementTarget?.unit || ''})`}
+              value={movementQty}
+              onChangeText={setMovementQty}
+            />
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Remarks (optional)"
+              value={movementRemarks}
+              onChangeText={setMovementRemarks}
+            />
+
+            <Button
+              title={savingMovement ? 'Saving...' : 'Save Stock Movement'}
+              onPress={handleSaveMovement}
+              loading={savingMovement}
+              disabled={savingMovement}
+            />
+          </View>
+        </View>
+      </Modal>
+
       <ConfirmDeleteDialog
-        visible={!!materialToDelete}
-        title="Delete Material?"
-        message={
-          materialToDelete
-            ? `Are you sure you want to delete "${materialToDelete.name}"? This item will be removed from project inventory.`
-            : ''
-        }
-        confirmText="Delete Material"
+        visible={Boolean(materialToDelete)}
+        title="Delete Purchase"
+        message={`Are you sure you want to delete "${materialToDelete?.name || ''}"?`}
         loading={isDeleting}
         onConfirm={handleConfirmDelete}
-        onCancel={() => {
-          if (!isDeleting) setMaterialToDelete(null);
-        }}
+        onCancel={() => setMaterialToDelete(null)}
       />
-
-      {/* Delete Success Dialog */}
       <SuccessDialog
         visible={showDeleteSuccess}
-        title="Material Deleted"
-        message={`"${deletedMaterialName || 'Material'}" has been successfully removed from inventory.`}
-        buttonText="Done"
+        title="Deleted"
+        message={`${deletedMaterialName} removed.`}
         onClose={() => setShowDeleteSuccess(false)}
       />
-
-      {/* Delete Error Dialog */}
       <ErrorDialog
-        visible={!!deleteError}
+        visible={Boolean(deleteError)}
         title="Delete Failed"
-        message={deleteError ?? 'An unexpected error occurred while deleting material.'}
+        message={deleteError || ''}
         onClose={() => setDeleteError(null)}
       />
     </ScreenWrapper>
@@ -320,221 +455,217 @@ function SiteMaterialsScreen({ siteId }: { siteId: string }) {
 }
 
 const styles = StyleSheet.create({
-  compactSummary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
-  compactSummaryText: { fontSize: 14, color: Colors.light.text, fontWeight: '600' },
-  stockAlert: { fontSize: 13, color: Colors.light.warning },
-  loadingContainer: {
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  centerContainer: {
-    flex: 1,
-    padding: Spacing.xl,
-    justifyContent: 'center',
-  },
-  emptyContainer: {
-    paddingVertical: Spacing['2xl'],
-  },
-  searchSection: {
-    backgroundColor: Colors.light.background,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.borderSubtle,
-  },
-  searchBar: {
-    marginBottom: Spacing.md,
-  },
-  categoriesContent: {
-    gap: Spacing.sm,
-    paddingRight: Spacing.lg,
-  },
-  summaryContainer: {
-    paddingVertical: Spacing.md,
-    marginBottom: Spacing.xs,
-  },
-  summaryScroll: {
-    gap: Spacing.md,
-  },
-  summaryCard: {
-    ...UiStyles.card,
-    width: 140,
-    padding: Spacing.md,
-    ...Shadows.sm,
-  },
-  summaryIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: Radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.sm,
-  },
-  summaryValue: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: Colors.light.text,
-    marginBottom: 2,
-    letterSpacing: -0.4,
-  },
-  summaryLabel: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    fontWeight: '600',
-  },
-  listContent: {
-    paddingBottom: Spacing.xl,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
-    gap: Spacing.md,
-  },
-  materialCard: {
-    ...UiStyles.card,
-    padding: Spacing.md,
-    ...Shadows.sm,
-  },
-  materialCardPressed: {
-    transform: [{ scale: 0.98 }],
-    opacity: 0.9,
-  },
-  materialHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: Spacing.md,
-  },
-  materialHeaderInfo: {
-    flex: 1,
-    marginRight: Spacing.sm,
-  },
-  materialName: {
-    ...Typography.cardTitle,
-    color: Colors.light.text,
-    marginBottom: 2,
-  },
-  categorySiteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 2,
-  },
-  materialCategory: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    fontWeight: '500',
-  },
-  bulletSeparator: {
-    fontSize: 12,
-    color: Colors.light.textMuted,
-  },
-  siteLocationWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    flexShrink: 1,
-  },
-  siteLocationText: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    fontWeight: '500',
-  },
-  financialRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    backgroundColor: Colors.light.background,
-    borderRadius: Radius.lg,
+  topControls: {
     paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
-    marginBottom: Spacing.md,
+    paddingTop: Spacing.sm,
+    gap: 8,
+    backgroundColor: Colors.light.background,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.border,
+    paddingBottom: 8,
+  },
+  tabRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  tabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.light.surface,
     borderWidth: 1,
     borderColor: Colors.light.border,
   },
-  financialCol: {
-    flex: 1,
+  tabBtnActive: {
+    backgroundColor: Colors.light.brand,
+    borderColor: Colors.light.brand,
   },
-  financialColRight: {
-    alignItems: 'flex-end',
-  },
-  financialLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Colors.light.textMuted,
-    textTransform: 'none',
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
-  quantityBox: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 3,
-  },
-  quantityValue: {
-    ...Typography.body,
-    fontWeight: '700',
-    color: Colors.light.text,
-    letterSpacing: -0.5,
-  },
-  quantityUnit: {
+  tabText: {
     ...Typography.caption,
-    fontWeight: '600',
-    color: Colors.light.textMuted,
-  },
-  rateValue: {
-    ...Typography.body,
     fontWeight: '700',
-    color: Colors.light.text,
-  },
-  rateUnit: {
-    fontSize: 11,
-    fontWeight: '500',
     color: Colors.light.textSecondary,
   },
-  totalCostValue: {
-    ...Typography.body,
+  tabTextActive: {
+    color: Colors.light.onPrimary,
+  },
+  catList: {
+    gap: 6,
+  },
+  catChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.light.surface,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  catChipActive: {
+    backgroundColor: Colors.light.brandBg,
+    borderColor: Colors.light.brand,
+  },
+  catChipText: {
+    ...Typography.caption,
+    fontWeight: '600',
+    color: Colors.light.textSecondary,
+  },
+  catChipTextActive: {
+    color: Colors.light.brand,
+    fontWeight: '700',
+  },
+  loadingWrap: {
+    padding: Spacing.md,
+    gap: Spacing.md,
+  },
+  listContent: {
+    padding: Spacing.md,
+    gap: 10,
+    paddingBottom: Spacing.xl,
+  },
+  card: {
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.lg,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    gap: 8,
+    ...Shadows.sm,
+  },
+  cardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  cardInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  cardTitle: {
+    ...Typography.cardTitle,
+    color: Colors.light.text,
+  },
+  cardSub: {
+    ...Typography.caption,
+    color: Colors.light.textSecondary,
+  },
+  supplierText: {
+    ...Typography.caption,
+    color: Colors.light.brand,
+    fontWeight: '500',
+  },
+  stockBadge: {
+    alignItems: 'flex-end',
+    backgroundColor: Colors.light.brandBg,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.md,
+  },
+  stockQty: {
+    ...Typography.cardTitle,
+    fontSize: 15,
     fontWeight: '700',
     color: Colors.light.brand,
   },
-  materialFooter: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
+  stockLabel: {
+    fontSize: 10,
+    color: Colors.light.textSecondary,
   },
-  cardActions: {
+  stockMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    justifyContent: 'space-between',
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.borderSubtle,
   },
-  actionPill: {
+  metaText: {
+    ...Typography.caption,
+    color: Colors.light.textSecondary,
+  },
+  adjustBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: Radius.sm,
+    backgroundColor: Colors.light.brandBg,
+  },
+  adjustBtnText: {
+    ...Typography.caption,
+    fontWeight: '700',
+    color: Colors.light.brand,
+  },
+  rightCol: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  totalCost: {
+    ...Typography.cardTitle,
+    fontWeight: '700',
+    color: Colors.light.brand,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: Colors.light.backdrop,
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
+  modalCard: {
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.xl,
+    padding: Spacing.lg,
+    gap: 12,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  modalTitle: {
+    ...Typography.cardTitle,
+    color: Colors.light.text,
+  },
+  modalSub: {
+    ...Typography.secondary,
+    color: Colors.light.brand,
+    fontWeight: '600',
+  },
+  typeRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  typeChip: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.light.surfaceMuted,
+    alignItems: 'center',
+  },
+  typeChipActive: {
+    backgroundColor: Colors.light.brand,
+  },
+  typeChipText: {
+    ...Typography.caption,
+    fontWeight: '700',
+    color: Colors.light.textSecondary,
+  },
+  typeChipTextActive: {
+    color: Colors.light.onPrimary,
+  },
+  modalInput: {
+    height: 44,
+    borderRadius: Radius.md,
     borderWidth: 1,
-    minHeight: TouchTargets.min,
-  },
-  actionPillPressed: {
-    opacity: 0.75,
-    transform: [{ scale: 0.96 }],
-  },
-  editPill: {
-    backgroundColor: Colors.light.primaryBg,
-    borderColor: 'transparent',
-  },
-  editPillText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.light.primary,
-  },
-  deletePill: {
-    backgroundColor: Colors.light.errorBg,
-    borderColor: 'transparent',
-  },
-  deletePillText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.light.error,
+    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.surfaceMuted,
+    paddingHorizontal: 12,
+    fontSize: 15,
+    color: Colors.light.text,
   },
 });

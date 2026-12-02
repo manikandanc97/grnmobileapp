@@ -44,6 +44,8 @@ export type Database = {
           start_date: string | null;
           expected_completion: string | null;
           budget: number | null;
+          image_url?: string | null;
+          cover_image_path?: string | null;
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
@@ -59,6 +61,8 @@ export type Database = {
           start_date?: string | null;
           expected_completion?: string | null;
           budget?: number | null;
+          image_url?: string | null;
+          cover_image_path?: string | null;
           created_at?: string;
           updated_at?: string;
           deleted_at?: string | null;
@@ -74,6 +78,8 @@ export type Database = {
           start_date?: string | null;
           expected_completion?: string | null;
           budget?: number | null;
+          image_url?: string | null;
+          cover_image_path?: string | null;
           created_at?: string;
           updated_at?: string;
           deleted_at?: string | null;
@@ -94,6 +100,9 @@ export type Database = {
           received: number;
           unit_price: number;
           total_cost: number;
+          supplier?: string | null;
+          remarks?: string | null;
+          purchase_date?: string | null;
           last_updated: string;
           created_at: string;
           updated_at: string;
@@ -112,6 +121,9 @@ export type Database = {
           received?: number;
           unit_price?: number;
           total_cost?: number;
+          supplier?: string | null;
+          remarks?: string | null;
+          purchase_date?: string | null;
           last_updated?: string;
           created_at?: string;
           updated_at?: string;
@@ -130,6 +142,9 @@ export type Database = {
           received?: number;
           unit_price?: number;
           total_cost?: number;
+          supplier?: string | null;
+          remarks?: string | null;
+          purchase_date?: string | null;
           last_updated?: string;
           created_at?: string;
           updated_at?: string;
@@ -433,6 +448,7 @@ export type Database = {
           site_id: string;
           work_date: string;
           shift_counts?: Json;
+          lump_sum_entries?: Json;
           mason_count: number;
           mason_rate: number;
           men_helper_count: number;
@@ -462,6 +478,7 @@ export type Database = {
           site_id: string;
           work_date: string;
           shift_counts?: Json;
+          lump_sum_entries?: Json;
           mason_count?: number;
           mason_rate?: number;
           men_helper_count?: number;
@@ -491,6 +508,7 @@ export type Database = {
           site_id?: string;
           work_date?: string;
           shift_counts?: Json;
+          lump_sum_entries?: Json;
           mason_count?: number;
           mason_rate?: number;
           men_helper_count?: number;
@@ -568,6 +586,56 @@ export type Database = {
           }
         ];
       };
+      material_movements: {
+        Row: {
+          id: string;
+          owner_id: string;
+          site_id: string;
+          material_name: string;
+          unit: string;
+          movement_type: 'USAGE' | 'RETURN' | 'ADJUSTMENT';
+          quantity: number;
+          movement_date: string;
+          remarks: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_id?: string;
+          site_id: string;
+          material_name: string;
+          unit: string;
+          movement_type: 'USAGE' | 'RETURN' | 'ADJUSTMENT';
+          quantity: number;
+          movement_date?: string;
+          remarks?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          owner_id?: string;
+          site_id?: string;
+          material_name?: string;
+          unit?: string;
+          movement_type?: 'USAGE' | 'RETURN' | 'ADJUSTMENT';
+          quantity?: number;
+          movement_date?: string;
+          remarks?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'material_movements_site_id_fkey';
+            columns: ['site_id'];
+            isOneToOne: false;
+            referencedRelation: 'sites';
+            referencedColumns: ['id'];
+          }
+        ];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
@@ -592,3 +660,4 @@ export type ExpenseRow = Tables<'expenses'>;
 export type NotificationRow = Tables<'notifications'>;
 export type SiteLaborDailyRow = Tables<'site_labor_daily'>;
 export type SiteCashTransactionRow = Tables<'site_cash_transactions'>;
+export type MaterialMovementRow = Tables<'material_movements'>;

@@ -88,6 +88,8 @@ export function transformSiteRow(row: SiteRow): SiteItem {
     startDate: row.start_date ?? undefined,
     expectedCompletion: row.expected_completion ?? undefined,
     budget: row.budget !== null ? formatSiteBudget(row.budget) : undefined,
+    imageUrl: (row as { image_url?: string | null }).image_url ?? undefined,
+    coverImagePath: (row as { cover_image_path?: string | null }).cover_image_path ?? undefined,
   };
 }
 

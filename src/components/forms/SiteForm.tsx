@@ -3,16 +3,17 @@ import { Radius, Spacing, Colors } from '@/constants/theme';
 import { UiStyles } from '@/constants/uiStyles';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  View,
-  Text,
   StyleSheet,
   Pressable,
   TextInput,
   Keyboard,
   ActivityIndicator,
+  Alert,
+  View,
+  Text,
 } from 'react-native';
 import { router } from 'expo-router';
-import { MapPin, Check } from 'lucide-react-native';
+import { MapPin, Check, Camera, Building2 } from 'lucide-react-native';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 import { SiteType } from '@/types/dashboard';
@@ -23,6 +24,13 @@ import {
   getSiteById,
   CreateSiteParams,
 } from '@/services/sites';
+import {
+  pickAndCompressSiteImage,
+  uploadAndAttachSiteCoverImage,
+  removeSiteCoverImage,
+} from '@/services/siteImages';
+import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
+import { SiteImageActionSheet } from '@/components/sites/SiteImageActionSheet';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 
 
@@ -60,6 +68,7 @@ export interface SiteFormProps {
     startDate?: string;
     expectedCompletion?: string;
     budget?: string;
+    coverImagePath?: string | null;
   };
   onSuccess?: (site: SiteRow) => void;
 }
@@ -89,6 +98,14 @@ export function SiteForm({
   const [budget, setBudget] = useState(
     initialData?.budget != null ? String(initialData.budget) : ''
   );
+  const [existingCoverPath, setExistingCoverPath] = useState<string | null>(
+    initialData?.coverImagePath ?? null
+  );
+  const [pendingLocalUri, setPendingLocalUri] = useState<string | null>(null);
+  const [removeRequested, setRemoveRequested] = useState(false);
+  const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [retrySiteId, setRetrySiteId] = useState<string | null>(null);
 
   const [isLoadingInitial, setIsLoadingInitial] = useState(isEdit && !initialData);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -116,6 +133,7 @@ export function SiteForm({
             setStartDate(formatIsoToDisplay(data.start_date));
             setExpectedCompletion(formatIsoToDisplay(data.expected_completion));
             setBudget(data.budget != null ? String(data.budget) : '');
+            setExistingCoverPath(data.cover_image_path ?? null);
           }
         } catch (err) {
           console.error('[SiteForm] Load error:', err);
@@ -180,16 +198,80 @@ export function SiteForm({
           expectedCompletion: expectedCompletion.trim() || undefined,
           budget: budget.trim() || undefined,
         });
+
+        if (pendingLocalUri) {
+          setUploadingPhoto(true);
+          try {
+            const newPath = await uploadAndAttachSiteCoverImage(
+              siteId,
+              pendingLocalUri,
+              existingCoverPath
+            );
+            result = { ...result, cover_image_path: newPath };
+          } finally {
+            setUploadingPhoto(false);
+          }
+        } else if (removeRequested && existingCoverPath) {
+          setUploadingPhoto(true);
+          try {
+            await removeSiteCoverImage(siteId, existingCoverPath);
+            result = { ...result, cover_image_path: null };
+          } finally {
+            setUploadingPhoto(false);
+          }
+        }
       } else {
-        const payload: CreateSiteParams = {
-          name: siteName,
-          location: location.trim(),
-          type: projectType,
-          startDate: startDate.trim() || undefined,
-          expectedCompletion: expectedCompletion.trim() || undefined,
-          budget: budget.trim() || undefined,
-        };
-        result = await createSite(payload);
+        const targetSiteId = retrySiteId;
+        if (targetSiteId) {
+          result = (await getSiteById(targetSiteId)) || ({ id: targetSiteId, name: siteName } as SiteRow);
+        } else {
+          const payload: CreateSiteParams = {
+            name: siteName,
+            location: location.trim(),
+            type: projectType,
+            startDate: startDate.trim() || undefined,
+            expectedCompletion: expectedCompletion.trim() || undefined,
+            budget: budget.trim() || undefined,
+          };
+          result = await createSite(payload);
+        }
+
+        if (pendingLocalUri) {
+          setUploadingPhoto(true);
+          try {
+            const newPath = await uploadAndAttachSiteCoverImage(result.id, pendingLocalUri);
+            result = { ...result, cover_image_path: newPath };
+          } catch (uploadErr) {
+            setRetrySiteId(result.id);
+            setUploadingPhoto(false);
+            setIsSubmitting(false);
+            const uploadMsg =
+              uploadErr instanceof Error ? uploadErr.message : 'Failed to upload site photo.';
+            Alert.alert(
+              'Site Created, Photo Upload Failed',
+              `${uploadMsg}\n\nYou can retry uploading the photo or continue without it.`,
+              [
+                {
+                  text: 'Continue Without Photo',
+                  style: 'cancel',
+                  onPress: () => {
+                    setSavedSiteName(siteName);
+                    setShowSuccess(true);
+                  },
+                },
+                {
+                  text: 'Retry Upload',
+                  onPress: () => {
+                    void handleSubmit();
+                  },
+                },
+              ]
+            );
+            return;
+          } finally {
+            setUploadingPhoto(false);
+          }
+        }
       }
 
       Keyboard.dismiss();
@@ -266,6 +348,45 @@ export function SiteForm({
         </BottomActionBar>
       }
     >
+      {/* Optional Site Photo */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>SITE PHOTO (OPTIONAL)</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Select or change site cover photo"
+          disabled={isSubmitting}
+          onPress={() => setPhotoSheetVisible(true)}
+          style={({ pressed }) => [styles.photoCard, pressed && { opacity: 0.85 }]}
+        >
+          <SiteCoverImage
+            coverImagePath={removeRequested ? null : existingCoverPath}
+            localUri={pendingLocalUri}
+            containerStyle={styles.photoPreviewBox}
+            fallback={
+              <View style={styles.photoEmpty}>
+                <View style={styles.photoEmptyIcon}>
+                  <Building2 size={28} color={Colors.light.brand} />
+                </View>
+                <Text style={styles.photoEmptyTitle}>Add Site Cover Photo</Text>
+                <Text style={styles.photoEmptySub}>Tap to take photo or choose from gallery</Text>
+              </View>
+            }
+          />
+          <View style={styles.photoBadge}>
+            <Camera size={14} color={Colors.light.onPrimary} />
+            <Text style={styles.photoBadgeText}>
+              {pendingLocalUri || (!removeRequested && existingCoverPath) ? 'Change' : 'Add Photo'}
+            </Text>
+          </View>
+          {uploadingPhoto && (
+            <View style={styles.photoUploadingOverlay}>
+              <ActivityIndicator size="small" color={Colors.light.onPrimary} />
+              <Text style={styles.photoUploadingText}>Uploading photo...</Text>
+            </View>
+          )}
+        </Pressable>
+      </View>
+
       {/* Site details */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>PROJECT DETAILS</Text>
@@ -422,6 +543,47 @@ export function SiteForm({
         onClose={() => setErrorDialogMessage(null)}
         onRetry={handleSubmit}
       />
+
+      <SiteImageActionSheet
+        visible={photoSheetVisible}
+        hasImage={Boolean(pendingLocalUri || (!removeRequested && existingCoverPath))}
+        onClose={() => setPhotoSheetVisible(false)}
+        onTakePhoto={async () => {
+          try {
+            const picked = await pickAndCompressSiteImage('camera');
+            if (picked) {
+              setPendingLocalUri(picked.uri);
+              setRemoveRequested(false);
+            }
+          } catch (err) {
+            setErrorDialogMessage(err instanceof Error ? err.message : 'Unable to capture photo.');
+          }
+        }}
+        onChooseGallery={async () => {
+          try {
+            const picked = await pickAndCompressSiteImage('gallery');
+            if (picked) {
+              setPendingLocalUri(picked.uri);
+              setRemoveRequested(false);
+            }
+          } catch (err) {
+            setErrorDialogMessage(err instanceof Error ? err.message : 'Unable to select photo.');
+          }
+        }}
+        onRemovePhoto={() => {
+          Alert.alert('Remove Site Photo?', 'This will remove the cover photo for this site.', [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Remove',
+              style: 'destructive',
+              onPress: () => {
+                setPendingLocalUri(null);
+                setRemoveRequested(true);
+              },
+            },
+          ]);
+        }}
+      />
     </FormScreen>
   );
 }
@@ -481,5 +643,76 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     flex: 2,
+  },
+  photoCard: {
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    overflow: 'hidden',
+    backgroundColor: Colors.light.brandBg,
+    position: 'relative',
+  },
+  photoPreviewBox: {
+    width: '100%',
+    aspectRatio: 16 / 9,
+  },
+  photoEmpty: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.md,
+    gap: 6,
+  },
+  photoEmptyIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: Radius.lg,
+    backgroundColor: Colors.light.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  photoEmptyTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.light.brand,
+  },
+  photoEmptySub: {
+    fontSize: 12,
+    color: Colors.light.textSecondary,
+  },
+  photoBadge: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.light.brand,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
+  },
+  photoBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.light.onPrimary,
+  },
+  photoUploadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: Colors.light.backdrop,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  photoUploadingText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.light.onPrimary,
   },
 });

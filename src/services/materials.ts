@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import { Database, MaterialRow } from '@/types/database';
+import { Database, MaterialRow, MaterialMovementRow } from '@/types/database';
 import { formatDatabaseError } from './sites';
 import { MaterialItem, MaterialCategory, MaterialUnit, MaterialStatus } from '@/types/dashboard';
 import { dataSync } from '@/lib/dataSync';
@@ -22,6 +22,9 @@ export interface CreateMaterialParams {
   received?: number;
   unit_price?: number;
   total_cost?: number;
+  supplier?: string;
+  remarks?: string;
+  purchase_date?: string;
   created_at?: string;
 }
 
@@ -48,6 +51,9 @@ export function transformMaterialRow(row: MaterialRow & { sites?: { name: string
     received: Number(row.received) || 0,
     unitPrice,
     totalCost,
+    supplier: row.supplier ?? undefined,
+    remarks: row.remarks ?? undefined,
+    purchaseDate: row.purchase_date ?? undefined,
     lastUpdated: new Date(row.last_updated || row.updated_at).toLocaleDateString(),
     createdAt: row.created_at,
   };
@@ -87,7 +93,7 @@ export async function getMaterialsWithCache(siteId?: string, userId?: string): P
       }
 
       const { data, error } = await query;
-      if (error) throw error;
+      if (error || !data) throw error || new Error('Failed to save material.');
 
       const rawItems = (data || []) as any[];
       if (currentUserId) {
@@ -149,7 +155,7 @@ export async function getMaterialById(id: string, userId?: string): Promise<Mate
         .is('deleted_at', null)
         .maybeSingle();
 
-      if (error) throw error;
+      if (error || !data) throw error || new Error('Failed to save material.');
       if (!data) return null;
 
       if (currentUserId) {
@@ -194,6 +200,9 @@ export async function createMaterial(params: CreateMaterialParams, userId?: stri
     received: params.received || params.quantity,
     unit_price: params.unit_price || 0,
     total_cost: params.total_cost || 0,
+    ...(params.supplier ? { supplier: params.supplier.trim() } : {}),
+    ...(params.remarks ? { remarks: params.remarks.trim() } : {}),
+    ...(params.purchase_date ? { purchase_date: params.purchase_date } : {}),
     ...(params.created_at ? { created_at: params.created_at } : {}),
   };
 
@@ -231,13 +240,27 @@ export async function createMaterial(params: CreateMaterialParams, userId?: stri
   }
 
   try {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('materials')
       .upsert(insertPayload, { onConflict: 'id' })
       .select('*, sites(name)')
       .single();
 
-    if (error) throw error;
+    if (error && (String(error.code) === '42703' || String(error.code) === 'PGRST204')) {
+      const legacyPayload = { ...insertPayload };
+      delete legacyPayload.supplier;
+      delete legacyPayload.remarks;
+      delete legacyPayload.purchase_date;
+      const retry = await supabase
+        .from('materials')
+        .upsert(legacyPayload, { onConflict: 'id' })
+        .select('*, sites(name)')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error || !data) throw error || new Error('Failed to save material.');
 
     const created = transformMaterialRow(data);
     if (currentUserId) {
@@ -306,6 +329,9 @@ export async function updateMaterial(
     ...(params.received !== undefined ? { received: params.received } : {}),
     ...(params.unit_price !== undefined ? { unit_price: params.unit_price } : {}),
     ...(params.total_cost !== undefined ? { total_cost: params.total_cost } : {}),
+    ...(params.supplier !== undefined ? { supplier: params.supplier.trim() || null } : {}),
+    ...(params.remarks !== undefined ? { remarks: params.remarks.trim() || null } : {}),
+    ...(params.purchase_date !== undefined ? { purchase_date: params.purchase_date } : {}),
     updated_at: new Date().toISOString(),
     last_updated: new Date().toISOString(),
   };
@@ -331,14 +357,29 @@ export async function updateMaterial(
     return transformed;
   }
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('materials')
     .update(updatePayload)
     .eq('id', id)
     .select('*, sites(name)')
     .single();
 
-  if (error) {
+  if (error && (String(error.code) === '42703' || String(error.code) === 'PGRST204')) {
+    const legacyUpdate = { ...updatePayload };
+    delete legacyUpdate.supplier;
+    delete legacyUpdate.remarks;
+    delete legacyUpdate.purchase_date;
+    const retry = await supabase
+      .from('materials')
+      .update(legacyUpdate)
+      .eq('id', id)
+      .select('*, sites(name)')
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
+
+  if (error || !data) {
     throw new Error(formatDatabaseError(error, 'Failed to update material.'));
   }
 
@@ -368,4 +409,122 @@ export async function softDeleteMaterial(id: string): Promise<void> {
 
   dataSync.notify({ entity: 'materials', action: 'delete', payload: { id } });
 }
+
+export interface MaterialStockSummary {
+  key: string;
+  siteId: string;
+  siteName: string;
+  name: string;
+  category: string;
+  unit: string;
+  totalPurchased: number;
+  totalUsed: number;
+  availableQuantity: number;
+  latestUnitPrice: number;
+  totalPurchaseCost: number;
+}
+
+export async function getMaterialMovements(siteId?: string): Promise<MaterialMovementRow[]> {
+  if (!networkStatus.getNetworkState().isConnected) return [];
+  try {
+    let query = supabase
+      .from('material_movements')
+      .select('*')
+      .order('movement_date', { ascending: false });
+    if (siteId) query = query.eq('site_id', siteId);
+    const { data, error } = await query;
+    if (error) {
+      // Gracefully return empty if migration 014 not yet applied
+      if (String(error.code || '') === '42P01' || String(error.message || '').includes('does not exist')) {
+        return [];
+      }
+      throw error;
+    }
+    return data || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function recordMaterialMovement(params: {
+  site_id: string;
+  material_name: string;
+  unit: string;
+  movement_type: 'USAGE' | 'RETURN' | 'ADJUSTMENT';
+  quantity: number;
+  movement_date?: string;
+  remarks?: string;
+}): Promise<void> {
+  const currentUserId = await resolveUserId();
+  const payload = {
+    owner_id: currentUserId,
+    site_id: params.site_id,
+    material_name: params.material_name.trim(),
+    unit: params.unit.trim(),
+    movement_type: params.movement_type,
+    quantity: params.quantity,
+    movement_date: params.movement_date || new Date().toISOString().split('T')[0],
+    remarks: params.remarks?.trim() || null,
+  };
+
+  const { error } = await supabase.from('material_movements').insert(payload);
+  if (error) {
+    throw new Error(formatDatabaseError(error, 'Failed to record stock movement.'));
+  }
+  dataSync.notify({ entity: 'materials', action: 'invalidate' });
+}
+
+export function computeSiteStockSummary(
+  materials: MaterialItem[],
+  movements: MaterialMovementRow[]
+): MaterialStockSummary[] {
+  const map = new Map<string, MaterialStockSummary>();
+
+  materials.forEach((m) => {
+    const k = `${m.siteId}::${m.name.trim().toLowerCase()}::${m.unit.trim().toLowerCase()}`;
+    const existing = map.get(k);
+    const purchased = Number(m.received || m.quantity || 0);
+    const legacyUsed = Number(m.used || 0);
+
+    if (!existing) {
+      map.set(k, {
+        key: k,
+        siteId: m.siteId,
+        siteName: m.siteName,
+        name: m.name.trim(),
+        category: m.category,
+        unit: m.unit,
+        totalPurchased: purchased,
+        totalUsed: legacyUsed,
+        availableQuantity: Math.max(0, purchased - legacyUsed),
+        latestUnitPrice: m.unitPrice,
+        totalPurchaseCost: m.totalCost,
+      });
+    } else {
+      existing.totalPurchased += purchased;
+      existing.totalUsed += legacyUsed;
+      existing.totalPurchaseCost += m.totalCost;
+      if (m.unitPrice > 0 && existing.latestUnitPrice === 0) {
+        existing.latestUnitPrice = m.unitPrice;
+      }
+      existing.availableQuantity = Math.max(0, existing.totalPurchased - existing.totalUsed);
+    }
+  });
+
+  movements.forEach((mv) => {
+    const k = `${mv.site_id}::${mv.material_name.trim().toLowerCase()}::${mv.unit.trim().toLowerCase()}`;
+    const existing = map.get(k);
+    if (!existing) return;
+    const qty = Number(mv.quantity || 0);
+    if (mv.movement_type === 'USAGE') {
+      existing.totalUsed += qty;
+    } else if (mv.movement_type === 'RETURN' || mv.movement_type === 'ADJUSTMENT') {
+      existing.totalPurchased += qty;
+    }
+    existing.availableQuantity = Math.max(0, existing.totalPurchased - existing.totalUsed);
+  });
+
+  return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 

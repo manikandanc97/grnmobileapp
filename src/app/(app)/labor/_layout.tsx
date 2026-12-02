@@ -10,23 +10,12 @@ export default function LaborLayout() {
         contentStyle: { backgroundColor: Colors.light.background },
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Labor & Attendance' }} />
+      <Stack.Screen name="index" options={{ title: 'Labour Attendance' }} />
       <Stack.Screen
-        name="[id]"
+        name="weekly"
         options={{
+          title: 'Weekly Labour Salary',
           presentation: 'card',
-        }}
-      />
-      <Stack.Screen
-        name="add"
-        options={{
-          presentation: 'modal',
-        }}
-      />
-      <Stack.Screen
-        name="edit"
-        options={{
-          presentation: 'modal',
         }}
       />
     </Stack>

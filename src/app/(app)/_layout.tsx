@@ -1,20 +1,22 @@
 import { Radius, Colors } from '@/constants/theme';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import { Tabs, useRouter, usePathname, useSegments } from 'expo-router';
+import { recordRouteVisit } from '@/lib/navigationHistory';
 import { View, StyleSheet, Platform } from 'react-native';
 import {
   Home,
   Building2,
-  MoreHorizontal,
+  BarChart3,
+  Settings,
 } from 'lucide-react-native';
 import { useAuth } from '@/providers/AuthProvider';
+import { DrawerProvider } from '@/providers/DrawerProvider';
 import { StartupScreen } from '@/components/brand/StartupScreen';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-
-function TabIcon({ focused, IconComponent }: { focused: boolean, IconComponent: any }) {
+function TabIcon({ focused, IconComponent }: { focused: boolean; IconComponent: any }) {
   return (
     <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
       <IconComponent
@@ -70,72 +72,68 @@ export default function AppLayout() {
     }
   }, [session, loading, router]);
 
+  useEffect(() => {
+    if (session && pathname) {
+      recordRouteVisit(pathname);
+    }
+  }, [session, pathname]);
+
   if (loading || !session) return <StartupScreen />;
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarHideOnKeyboard: true,
-        tabBarActiveTintColor: Colors.light.brand,
-        tabBarInactiveTintColor: Colors.light.textMuted,
-        tabBarStyle,
-        tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: '600',
-          marginTop: 2,
-          letterSpacing: 0.2,
-        },
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Home',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={Home} />,
+    <DrawerProvider>
+      <Tabs
+        backBehavior="history"
+        screenOptions={{
+          headerShown: false,
+          tabBarHideOnKeyboard: true,
+          tabBarActiveTintColor: Colors.light.brand,
+          tabBarInactiveTintColor: Colors.light.textMuted,
+          tabBarStyle,
+          tabBarLabelStyle: {
+            fontSize: 12,
+            fontWeight: '600',
+            marginTop: 2,
+            letterSpacing: 0.2,
+          },
         }}
-      />
-      <Tabs.Screen
-        name="sites"
-        options={{
-          title: 'Sites',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={Building2} />,
-        }}
-      />
-      <Tabs.Screen
-        name="materials"
-        options={{
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="labor"
-        options={{
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="more"
-        options={{
-          title: 'More',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={MoreHorizontal} />,
-        }}
-      />
-      {/* Hide Expenses tab explicitly so it doesn't render as a 6th tab */}
-      <Tabs.Screen
-        name="expenses"
-        options={{
-          href: null,
-        }}
-      />
-      {/* Cash Book — accessed from Site Details, not a tab */}
-      <Tabs.Screen
-        name="cash-book"
-        options={{
-          href: null,
-        }}
-      />
-    </Tabs>
+      >
+        <Tabs.Screen
+          name="index"
+          options={{
+            title: 'Home',
+            tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={Home} />,
+          }}
+        />
+        <Tabs.Screen
+          name="sites"
+          options={{
+            title: 'Sites',
+            tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={Building2} />,
+          }}
+        />
+        <Tabs.Screen
+          name="reports"
+          options={{
+            title: 'Reports',
+            tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={BarChart3} />,
+          }}
+        />
+        <Tabs.Screen
+          name="settings"
+          options={{
+            title: 'Settings',
+            tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={Settings} />,
+          }}
+        />
+        <Tabs.Screen name="materials" options={{ href: null }} />
+        <Tabs.Screen name="labor" options={{ href: null }} />
+        <Tabs.Screen name="expenses" options={{ href: null }} />
+        <Tabs.Screen name="cash-book" options={{ href: null }} />
+        <Tabs.Screen name="search" options={{ href: null }} />
+        <Tabs.Screen name="more" options={{ href: null }} />
+      </Tabs>
+    </DrawerProvider>
   );
 }
 

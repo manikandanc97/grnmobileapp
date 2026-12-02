@@ -7,7 +7,14 @@ import { networkStatus } from './networkStatus';
 import { calculateRecordLaborCount, hasExtraLaborShifts, WORKER_ROLES } from '@/lib/laborShifts';
 import { dataSync } from '@/lib/dataSync';
 
-export { WORKER_ROLES, calculateRecordLaborCost, calculateRecordLaborCount } from '@/lib/laborShifts';
+export {
+  WORKER_ROLES,
+  LABOR_TRADES,
+  calculateRecordLaborCost,
+  calculateRecordLaborCount,
+  calculateTradeCost,
+  readLumpSumEntries,
+} from '@/lib/laborShifts';
 
 export type SiteLaborDailyRow = Database['public']['Tables']['site_labor_daily']['Row'];
 export type SiteLaborDailyInsert = Database['public']['Tables']['site_labor_daily']['Insert'];
@@ -269,6 +276,16 @@ export async function createSiteLabor(data: SiteLaborDailyInsert, userId?: strin
     if (isMissingColumnError(err) && hasExtraLaborShifts(insertData)) {
       throw new Error('Unable to save shift details. Update the attendance database before saving half or extra shifts.');
     }
+    if (isMissingColumnError(err) && String(err.message || '').includes('lump_sum_entries')) {
+      const compatiblePayload = { ...insertData };
+      delete compatiblePayload.lump_sum_entries;
+      const { data: result, error } = await supabase.from('site_labor_daily')
+        .upsert([compatiblePayload], { onConflict: 'site_id,work_date' }).select().single();
+      if (error) throw error;
+      if (currentUserId) await offlineStorage.set(currentUserId, cacheKey, result);
+      dataSync.notify({ entity: 'site_labor', action: 'update', payload: result });
+      return { ...insertData, ...result };
+    }
     if (isMissingColumnError(err) && String(err.message || '').includes('shift_counts')) {
       const compatiblePayload = { ...insertData };
       delete compatiblePayload.shift_counts;
@@ -361,6 +378,16 @@ export async function updateSiteLabor(id: string, data: SiteLaborDailyUpdate, us
 
     if (isMissingColumnError(err) && hasExtraLaborShifts(data)) {
       throw new Error('Unable to save shift details. Update the attendance database before saving half or extra shifts.');
+    }
+    if (isMissingColumnError(err) && String(err.message || '').includes('lump_sum_entries')) {
+      const compatiblePayload = { ...data };
+      delete compatiblePayload.lump_sum_entries;
+      const { data: result, error } = await supabase.from('site_labor_daily')
+        .update(compatiblePayload).eq('id', id).select().single();
+      if (error) throw error;
+      if (cacheKey && currentUserId) await offlineStorage.set(currentUserId, cacheKey, result);
+      dataSync.notify({ entity: 'site_labor', action: 'update', payload: result });
+      return { ...data, ...result };
     }
     if (isMissingColumnError(err) && String(err.message || '').includes('shift_counts')) {
       const compatiblePayload = { ...data };
