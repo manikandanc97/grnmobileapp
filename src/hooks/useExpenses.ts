@@ -81,7 +81,7 @@ export function useExpenses(siteId?: string): UseExpensesResult {
 
   // Live synchronization subscription
   useEffect(() => {
-    const unsubscribe = dataSync.subscribe('expenses', (event) => {
+    const unsubscribeExpenses = dataSync.subscribe('expenses', (event) => {
       if (event.action === 'create') {
         const newExpense = event.payload;
         if (!siteId || newExpense.site_id === siteId) {
@@ -109,7 +109,18 @@ export function useExpenses(siteId?: string): UseExpensesResult {
       }
     });
 
-    return unsubscribe;
+    const unsubscribeSites = dataSync.subscribe('sites', (event) => {
+      if (event.action === 'delete') {
+        setExpenses((prev) => prev.filter((e) => e.site_id !== event.payload.id));
+      } else if (event.action === 'invalidate') {
+        loadData(false, true);
+      }
+    });
+
+    return () => {
+      unsubscribeExpenses();
+      unsubscribeSites();
+    };
   }, [siteId, loadData]);
 
   // Intelligent navigation focus revalidation (only if marked stale)

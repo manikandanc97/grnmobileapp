@@ -422,6 +422,16 @@ export async function softDeleteSite(id: string): Promise<void> {
       const updatedList = listCached.data.filter((s) => s.id !== id);
       await offlineStorage.set(currentUserId, 'sites_list', updatedList);
     }
+
+    await offlineStorage.remove(currentUserId, `expenses_${id}`);
+    const expensesAllCached = await offlineStorage.get<{ site_id: string }[]>(
+      currentUserId,
+      'expenses_all',
+    );
+    if (expensesAllCached && Array.isArray(expensesAllCached.data)) {
+      const updatedExpenses = expensesAllCached.data.filter((e) => e.site_id !== id);
+      await offlineStorage.set(currentUserId, 'expenses_all', updatedExpenses);
+    }
   }
 
   dataSync.notify({ entity: 'sites', action: 'delete', payload: { id } });

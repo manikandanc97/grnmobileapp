@@ -146,7 +146,7 @@ export default function LoginScreen() {
 
           <View style={styles.footer}>
             <ThemedText style={[styles.footerText, { color: textSecondaryColor }]}>
-              Secure access for GRN Constructions team
+              GRN Constructions • Field & Office Portal
             </ThemedText>
           </View>
         </ScrollView>

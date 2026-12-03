@@ -2,21 +2,19 @@
  * Financial utilities for the GRN app.
  */
 
+const inrFormatter = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
 /**
  * Formats a given amount into Indian Rupee format (e.g., ₹1,25,000)
  */
 export const formatCurrency = (amount: number | null | undefined): string => {
   if (amount == null || isNaN(amount)) return '₹0';
-  
-  // Use Intl.NumberFormat for proper Indian comma formatting
-  const formatter = new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  });
-  
-  return formatter.format(amount);
+  return inrFormatter.format(amount);
 };
 
 export interface BudgetSummary {

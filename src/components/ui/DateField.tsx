@@ -57,6 +57,8 @@ export function DateField({
   return (
     <>
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={displayText ? `Selected date: ${displayText}` : placeholder}
         style={[
           styles.input,
           hasError && styles.inputError,
@@ -64,7 +66,7 @@ export function DateField({
         onPress={handleOpen}
       >
         <Calendar size={IconSizes.md - 2} color={Colors.light.textSecondary} style={styles.calendarIcon} />
-        <Text style={[styles.text, !displayText && styles.placeholderText]}>
+        <Text style={[styles.text, !displayText && styles.placeholderText]} numberOfLines={1}>
           {displayText || placeholder}
         </Text>
       </Pressable>
@@ -81,7 +83,12 @@ export function DateField({
             <View style={styles.modalHeader}>
               <View style={styles.spacer} />
               <Text style={styles.modalTitle}>Select Date</Text>
-              <Pressable style={styles.closeBtn} onPress={() => setShow(false)}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close date picker"
+                style={styles.closeBtn}
+                onPress={() => setShow(false)}
+              >
                 <X size={IconSizes.lg} color={Colors.light.textSecondary} />
               </Pressable>
             </View>
@@ -137,6 +144,7 @@ const styles = StyleSheet.create({
     marginRight: Spacing.sm,
   },
   text: {
+    flex: 1,
     ...Typography.body,
     color: Colors.light.text,
   },

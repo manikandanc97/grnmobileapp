@@ -9,7 +9,8 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TrendingUp, TrendingDown, IndianRupee, FileText } from 'lucide-react-native';
 
 import { createCashTransaction, getTodayLocalDate, TransactionType } from '@/services/cashBook';
@@ -26,6 +27,7 @@ import { toast } from '@/lib/toast';
 
 export default function AddCashTransactionScreen() {
   const { siteId, siteName } = useLocalSearchParams<{ siteId: string; siteName?: string }>();
+  const insets = useSafeAreaInsets();
 
   const [transactionType, setTransactionType] = useState<TransactionType>('INWARD');
   const [date, setDate] = useState(getTodayLocalDate());
@@ -43,9 +45,26 @@ export default function AddCashTransactionScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const savingRef = useRef(false);
 
   const particularsRef = useRef<TextInput>(null);
   const amountRef = useRef<TextInput>(null);
+
+  const resetForm = useCallback(() => {
+    setTransactionType('INWARD');
+    setDate(getTodayLocalDate());
+    setParticulars('');
+    setAmountStr('');
+    setErrors({});
+    setSaveError(null);
+  }, []);
+
+  // Ensure opening Add Transaction always displays clean defaults, even if the tab/stack screen stayed mounted
+  useFocusEffect(
+    useCallback(() => {
+      resetForm();
+    }, [resetForm])
+  );
 
   const validate = (): boolean => {
     const newErrors: Record<string, string> = {};
@@ -66,11 +85,13 @@ export default function AddCashTransactionScreen() {
   };
 
   const handleSave = async () => {
-    if (saving || !validate()) return;
+    if (savingRef.current || saving || !validate()) return;
     if (!siteId) return;
 
     const amt = Number(amountStr.replace(/[₹,\s]/g, ''));
+    const trimmedParticulars = particulars.trim();
 
+    savingRef.current = true;
     setSaving(true);
     setSaveError(null);
 
@@ -79,17 +100,19 @@ export default function AddCashTransactionScreen() {
         site_id: siteId,
         transaction_type: transactionType,
         transaction_date: date,
-        particulars: particulars.trim(),
+        particulars: trimmedParticulars,
         amount: amt,
       });
       toast.success(
         isInward ? 'Inward Cash Recorded' : 'Outward Cash Recorded',
-        `₹${amt.toLocaleString('en-IN')} • ${particulars.trim()}`
+        `₹${amt.toLocaleString('en-IN')} • ${trimmedParticulars}`
       );
+      resetForm();
       router.back();
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to save transaction.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -108,10 +131,13 @@ export default function AddCashTransactionScreen() {
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, Spacing.lg) + Spacing.lg },
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >

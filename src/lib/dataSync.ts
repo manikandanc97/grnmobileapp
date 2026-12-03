@@ -97,6 +97,11 @@ class DataSyncEngine {
     if (event.entity !== 'dashboard' && event.action !== 'invalidate') {
       this.invalidate('dashboard');
     }
+
+    // Soft-deleting a site must also invalidate active-site-scoped expenses
+    if (event.entity === 'sites' && event.action === 'delete') {
+      this.invalidate('expenses');
+    }
   }
 
   /**

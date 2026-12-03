@@ -8,13 +8,34 @@ import { offlineQueue, generateUUID } from './offlineQueue';
 import { networkStatus } from './networkStatus';
 
 async function resolveUserId(userId?: string): Promise<string> {
-  if (userId) return userId;
   try {
     const { data } = await supabase.auth.getSession();
-    return data.session?.user?.id || '';
+    const sessionUserId = data.session?.user?.id || '';
+    if (userId && sessionUserId && userId !== sessionUserId) {
+      return '';
+    }
+    return sessionUserId || userId || '';
   } catch {
-    return '';
+    return userId || '';
   }
+}
+
+async function verifyAuthenticatedUser(userId?: string): Promise<string> {
+  let sessionUserId = '';
+  try {
+    const { data } = await supabase.auth.getSession();
+    sessionUserId = data.session?.user?.id || '';
+  } catch {
+    sessionUserId = '';
+  }
+  if (userId && sessionUserId && userId !== sessionUserId) {
+    throw new Error('Authentication mismatch: active session does not match user.');
+  }
+  const resolved = sessionUserId || userId || '';
+  if (!resolved) {
+    throw new Error('You must be signed in to manage cash transactions.');
+  }
+  return resolved;
 }
 
 export type CashTransactionRow = Database['public']['Tables']['site_cash_transactions']['Row'];
@@ -359,15 +380,11 @@ export async function createCashTransaction(
   params: Omit<CashTransactionInsert, 'owner_id' | 'id'>,
   userId?: string,
 ): Promise<CashTransactionRow> {
-  const currentUserId = await resolveUserId(userId);
+  const currentUserId = await verifyAuthenticatedUser(userId);
   const isConnected = networkStatus.getNetworkState().isConnected;
   const clientUUID = generateUUID();
 
   if (!isConnected) {
-    if (!currentUserId) {
-      throw new Error('You must be signed in to record cash transactions offline.');
-    }
-
     const localRecord: CashTransactionRow = {
       id: clientUUID,
       owner_id: currentUserId,
@@ -385,7 +402,7 @@ export async function createCashTransaction(
       entity_type: 'site_cash',
       entity_id: clientUUID,
       operation_type: 'create',
-      payload: params,
+      payload: { ...params, owner_id: currentUserId },
       parent_id: params.site_id,
     });
 
@@ -400,22 +417,57 @@ export async function createCashTransaction(
   }
 
   try {
-    const { data, error } = await supabase
+    // Verify site exists and belongs to the authenticated owner
+    const { data: siteRow, error: siteErr } = await supabase
+      .from('sites')
+      .select('id, owner_id, deleted_at')
+      .eq('id', params.site_id)
+      .eq('owner_id', currentUserId)
+      .maybeSingle();
+
+    if (siteErr) {
+      throw new Error(formatDatabaseError(siteErr, 'Failed to verify site ownership.'));
+    }
+    if (!siteRow || siteRow.deleted_at) {
+      throw new Error('Selected site was not found or does not belong to your account.');
+    }
+
+    const insertPayload: CashTransactionInsert = {
+      id: clientUUID,
+      owner_id: currentUserId,
+      ...params,
+    };
+
+    let { data, error } = await supabase
       .from('site_cash_transactions')
-      .upsert({ id: clientUUID, ...params }, { onConflict: 'id' })
+      .insert(insertPayload)
       .select()
       .single();
 
-    if (error) {
+    // Idempotent duplicate handling if the same clientUUID was already inserted
+    if (error?.code === '23505') {
+      const { data: existing, error: fetchErr } = await supabase
+        .from('site_cash_transactions')
+        .select('*')
+        .eq('id', clientUUID)
+        .eq('owner_id', currentUserId)
+        .maybeSingle();
+
+      if (fetchErr || !existing) {
+        throw new Error(formatDatabaseError(error, 'Failed to verify existing cash transaction.'));
+      }
+      data = existing;
+      error = null;
+    }
+
+    if (error || !data) {
       throw new Error(formatDatabaseError(error, 'Failed to add cash transaction.'));
     }
 
-    if (currentUserId) {
-      const cacheKey = `cash_tx_${params.site_id}_all_all_all`;
-      const cached = await offlineStorage.get<CashTransactionRow[]>(currentUserId, cacheKey);
-      const existing = (cached?.data ?? []).filter((t) => t.id !== data.id);
-      await offlineStorage.set(currentUserId, cacheKey, [data, ...existing]);
-    }
+    const cacheKey = `cash_tx_${params.site_id}_all_all_all`;
+    const cached = await offlineStorage.get<CashTransactionRow[]>(currentUserId, cacheKey);
+    const existing = (cached?.data ?? []).filter((t) => t.id !== data.id);
+    await offlineStorage.set(currentUserId, cacheKey, [data, ...existing]);
 
     dataSync.notify({ entity: 'site_cash', action: 'create', payload: data });
 
@@ -434,7 +486,7 @@ export async function createCashTransaction(
         entity_type: 'site_cash',
         entity_id: clientUUID,
         operation_type: 'create',
-        payload: params,
+        payload: { ...params, owner_id: currentUserId },
         parent_id: params.site_id,
       });
       const localRecord: CashTransactionRow = {
@@ -464,11 +516,10 @@ export async function updateCashTransaction(
   params: Pick<CashTransactionUpdate, 'transaction_type' | 'transaction_date' | 'particulars' | 'amount'>,
   userId?: string,
 ): Promise<CashTransactionRow> {
-  const currentUserId = await resolveUserId(userId);
+  const currentUserId = await verifyAuthenticatedUser(userId);
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (!isConnected) {
-    if (!currentUserId) throw new Error('Offline update requires active login.');
     await offlineQueue.enqueue({
       owner_id: currentUserId,
       entity_type: 'site_cash',
@@ -485,6 +536,7 @@ export async function updateCashTransaction(
       .from('site_cash_transactions')
       .update({ ...params, updated_at: new Date().toISOString() })
       .eq('id', id)
+      .eq('owner_id', currentUserId)
       .select()
       .single();
 
@@ -515,11 +567,10 @@ export async function updateCashTransaction(
  * Balance recalculates automatically on next query.
  */
 export async function deleteCashTransaction(id: string, userId?: string): Promise<void> {
-  const currentUserId = await resolveUserId(userId);
+  const currentUserId = await verifyAuthenticatedUser(userId);
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (!isConnected) {
-    if (!currentUserId) throw new Error('Offline delete requires active login.');
     await offlineQueue.enqueue({
       owner_id: currentUserId,
       entity_type: 'site_cash',
@@ -534,7 +585,8 @@ export async function deleteCashTransaction(id: string, userId?: string): Promis
   const { error } = await supabase
     .from('site_cash_transactions')
     .delete()
-    .eq('id', id);
+    .eq('id', id)
+    .eq('owner_id', currentUserId);
 
   if (error) {
     throw new Error(formatDatabaseError(error, 'Failed to delete cash transaction.'));

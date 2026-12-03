@@ -56,9 +56,14 @@ export default function ExpensesScreen() {
 }
 
 function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?: string; period?: string; status?: string }) {
-  const { sites } = useSites();
+  const { sites, loading: sitesLoading, error: sitesError } = useSites();
+  const activeSiteIds = useMemo(() => new Set(sites.map((s) => s.id)), [sites]);
   const [selectedSiteId, setSelectedSiteId] = useState<string>(initialSiteId || 'all');
-  const siteId = selectedSiteId === 'all' ? undefined : selectedSiteId;
+  const effectiveSelectedSiteId =
+    selectedSiteId !== 'all' && !initialSiteId && !sitesLoading && !sitesError && !activeSiteIds.has(selectedSiteId)
+      ? 'all'
+      : selectedSiteId;
+  const siteId = effectiveSelectedSiteId === 'all' ? undefined : effectiveSelectedSiteId;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'All' | ExpenseCategory>('All');
@@ -136,22 +141,25 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
     onRefresh,
   } = useExpenses(siteId);
 
-  // Map to ExpenseItem for the existing UI components
+  // Map to ExpenseItem for the existing UI components, excluding soft-deleted sites
   const mappedExpenses = useMemo<ExpenseItem[]>(() => {
-    return expenses.map((e) => ({
-      id: e.id,
-      title: e.title,
-      amount: e.amount || 0,
-      category: e.category as ExpenseCategory,
-      siteId: e.site_id,
-      siteName: getExpenseSiteName(e),
-      expenseDate: e.expense_date,
-      vendor: e.vendor ?? '',
-      paymentStatus: e.payment_status as PaymentStatus,
-      reference: e.reference ?? undefined,
-      notes: e.notes ?? undefined,
-    }));
-  }, [expenses]);
+    const shouldFilterBySites = !sitesLoading && !sitesError;
+    return expenses
+      .filter((e) => !shouldFilterBySites || activeSiteIds.has(e.site_id))
+      .map((e) => ({
+        id: e.id,
+        title: e.title,
+        amount: e.amount || 0,
+        category: e.category as ExpenseCategory,
+        siteId: e.site_id,
+        siteName: getExpenseSiteName(e),
+        expenseDate: e.expense_date,
+        vendor: e.vendor ?? '',
+        paymentStatus: e.payment_status as PaymentStatus,
+        reference: e.reference ?? undefined,
+        notes: e.notes ?? undefined,
+      }));
+  }, [expenses, sitesLoading, sitesError, activeSiteIds]);
 
   // Derived state (filtering)
   const filteredExpenses = useMemo(() => {
@@ -262,7 +270,7 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
         <View style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.sm }}>
           <SiteSelectorBar
             sites={sites}
-            selectedSiteId={selectedSiteId}
+            selectedSiteId={effectiveSelectedSiteId}
             onSelectSite={setSelectedSiteId}
             allowAll={true}
             allLabel="All Sites"

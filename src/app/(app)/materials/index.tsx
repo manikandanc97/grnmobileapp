@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -54,7 +54,7 @@ type MaterialTab = 'stock' | 'history';
 
 export default function MaterialsScreen() {
   const params = useLocalSearchParams<{ siteId?: string }>();
-  const { sites } = useSites();
+  const { sites, loading: sitesLoading } = useSites();
   const [userSiteId, setUserSiteId] = useState<string>('');
   const selectedSiteId = useMemo(() => {
     if (userSiteId) return userSiteId;
@@ -69,20 +69,38 @@ export default function MaterialsScreen() {
   const [activeCategory, setActiveCategory] = useState<string>('All');
   const allCategories = useMemo(() => ['All', ...categories], [categories]);
 
-  const { materials, loading, refreshing, error, isOffline, isCached, lastUpdated, onRefresh, refetch } =
-    useMaterials(selectedSiteId || undefined);
+  const { materials, loading: materialsLoading, refreshing, error, isOffline, isCached, lastUpdated, onRefresh, refetch } =
+    useMaterials(selectedSiteId || undefined, { enabled: Boolean(selectedSiteId) });
+  const loading = (!selectedSiteId && sitesLoading) || materialsLoading;
 
   const [movements, setMovements] = useState<MaterialMovementRow[]>([]);
+  const movementsRequestIdRef = useRef(0);
+  const activeMovementSiteRef = useRef(selectedSiteId);
+
   const loadMovements = useCallback(async () => {
-    if (!selectedSiteId) return;
-    const mv = await getMaterialMovements(selectedSiteId);
+    const targetSiteId = selectedSiteId;
+    if (!targetSiteId) {
+      setMovements([]);
+      return;
+    }
+    const myRequestId = ++movementsRequestIdRef.current;
+    const mv = await getMaterialMovements(targetSiteId);
+    if (
+      movementsRequestIdRef.current !== myRequestId ||
+      activeMovementSiteRef.current !== targetSiteId
+    ) {
+      return;
+    }
     setMovements(mv);
   }, [selectedSiteId]);
 
   useEffect(() => {
+    activeMovementSiteRef.current = selectedSiteId;
+    movementsRequestIdRef.current += 1;
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMovements([]);
     void loadMovements();
-  }, [loadMovements]);
+  }, [selectedSiteId, loadMovements]);
 
   const handleRefreshAll = async () => {
     await Promise.all([onRefresh(), loadMovements()]);

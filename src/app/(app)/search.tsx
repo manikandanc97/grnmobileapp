@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -14,9 +14,12 @@ import { SearchBar } from '@/components/ui/SearchBar';
 import { Money } from '@/components/ui/Money';
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ErrorState } from '@/components/ui/ErrorState';
 import { supabase } from '@/lib/supabase';
 import { getMaterialMovements, computeSiteStockSummary, transformMaterialRow } from '@/services/materials';
 import { formatCurrency } from '@/lib/finance';
+import { buildPostgrestIlikeOrFilter } from '@/lib/searchFilter';
+import { parseAppError } from '@/lib/errorHandler';
 import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
 
 type SearchTab = 'purchase' | 'stock' | 'expense';
@@ -41,7 +44,9 @@ export default function SmartSearchScreen() {
   const [activeTab, setActiveTab] = useState<SearchTab>('purchase');
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const searchRequestIdRef = useRef(0);
 
   // 300ms debounce
   useEffect(() => {
@@ -53,7 +58,9 @@ export default function SmartSearchScreen() {
   }, [query]);
 
   const runSearch = useCallback(async () => {
+    const myRequestId = ++searchRequestIdRef.current;
     setLoading(true);
+    setSearchError(null);
     try {
       const q = debouncedQuery;
       if (activeTab === 'purchase') {
@@ -63,11 +70,13 @@ export default function SmartSearchScreen() {
           .is('deleted_at', null)
           .order('created_at', { ascending: false })
           .limit(limit);
-        if (q) {
-          req = req.or(`name.ilike.%${q}%,supplier.ilike.%${q}%,category.ilike.%${q}%`);
+        const orFilter = buildPostgrestIlikeOrFilter(['name', 'supplier', 'category'], q);
+        if (orFilter) {
+          req = req.or(orFilter);
         }
         const { data, error } = await req;
         if (error) throw error;
+        if (searchRequestIdRef.current !== myRequestId) return;
         const mapped: SearchResultItem[] = (data || []).map((row) => {
           const item = transformMaterialRow(row as any);
           return {
@@ -89,11 +98,13 @@ export default function SmartSearchScreen() {
           .select('*, sites(name)')
           .is('deleted_at', null)
           .limit(200);
-        if (q) {
-          req = req.or(`name.ilike.%${q}%,category.ilike.%${q}%`);
+        const orFilter = buildPostgrestIlikeOrFilter(['name', 'category'], q);
+        if (orFilter) {
+          req = req.or(orFilter);
         }
         const [matRes, movements] = await Promise.all([req, getMaterialMovements()]);
         if (matRes.error) throw matRes.error;
+        if (searchRequestIdRef.current !== myRequestId) return;
         const items = (matRes.data || []).map((row) => transformMaterialRow(row as any));
         const stock = computeSiteStockSummary(items, movements);
         const mapped: SearchResultItem[] = stock.slice(0, limit).map((s) => ({
@@ -115,11 +126,13 @@ export default function SmartSearchScreen() {
           .is('deleted_at', null)
           .order('expense_date', { ascending: false })
           .limit(limit);
-        if (q) {
-          req = req.or(`title.ilike.%${q}%,category.ilike.%${q}%,vendor.ilike.%${q}%,notes.ilike.%${q}%`);
+        const orFilter = buildPostgrestIlikeOrFilter(['title', 'category', 'vendor', 'notes'], q);
+        if (orFilter) {
+          req = req.or(orFilter);
         }
         const { data, error } = await req;
         if (error) throw error;
+        if (searchRequestIdRef.current !== myRequestId) return;
         const mapped: SearchResultItem[] = (data || []).map((e: any) => {
           const siteName = Array.isArray(e.sites) ? e.sites[0]?.name : e.sites?.name;
           return {
@@ -136,10 +149,14 @@ export default function SmartSearchScreen() {
         });
         setResults(mapped);
       }
-    } catch {
+    } catch (err) {
+      if (searchRequestIdRef.current !== myRequestId) return;
       setResults([]);
+      setSearchError(parseAppError(err, 'Unable to complete search. Please try again.').message);
     } finally {
-      setLoading(false);
+      if (searchRequestIdRef.current === myRequestId) {
+        setLoading(false);
+      }
     }
   }, [debouncedQuery, activeTab, limit]);
 
@@ -202,6 +219,12 @@ export default function SmartSearchScreen() {
           <LoadingSkeleton type="card" height={86} />
           <LoadingSkeleton type="card" height={86} />
         </View>
+      ) : searchError ? (
+        <ErrorState
+          title="Search failed"
+          message={searchError}
+          onRetry={() => void runSearch()}
+        />
       ) : (
         <FlatList
           data={results}

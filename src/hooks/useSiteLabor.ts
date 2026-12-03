@@ -12,20 +12,13 @@ import { dataSync } from '@/lib/dataSync';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from './useNetworkStatus';
 import { parseAppError } from '@/lib/errorHandler';
-
-function getTodayStr() {
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
+import { getTodayLocalDateStr } from '@/lib/dateUtils';
 
 export function useSiteLabor(siteId: string | undefined, initialDateStr?: string) {
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
-  const [selectedDate, setSelectedDate] = useState(initialDateStr || getTodayStr());
+  const [selectedDate, setSelectedDate] = useState(initialDateStr || getTodayLocalDateStr());
   const [labor, setLabor] = useState<SiteLaborDailyRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,7 +9,8 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TrendingUp, TrendingDown, IndianRupee, FileText } from 'lucide-react-native';
 
 import {
@@ -31,6 +32,7 @@ import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/const
 
 export default function EditCashTransactionScreen() {
   const { id } = useLocalSearchParams<{ id: string; siteId: string }>();
+  const insets = useSafeAreaInsets();
 
   const [transactionType, setTransactionType] = useState<TransactionType>('INWARD');
   const [date, setDate] = useState('');
@@ -42,6 +44,7 @@ export default function EditCashTransactionScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const savingRef = useRef(false);
 
   const amountRef = useRef<TextInput>(null);
 
@@ -53,27 +56,39 @@ export default function EditCashTransactionScreen() {
     setDate(`${y}-${mo}-${day}`);
   }, []);
 
-  // Load existing transaction
-  useEffect(() => {
-    if (!id) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setInitialLoading(true);
-    getCashTransactionById(id)
-      .then((txn) => {
-        if (!txn) {
-          setLoadError('Transaction not found.');
-          return;
-        }
-        setTransactionType(txn.transaction_type);
-        setDate(txn.transaction_date);
-        setParticulars(txn.particulars);
-        setAmountStr(String(txn.amount));
-      })
-      .catch((err) => {
-        setLoadError(err instanceof Error ? err.message : 'Failed to load transaction.');
-      })
-      .finally(() => setInitialLoading(false));
-  }, [id]);
+  // Load existing transaction whenever edit screen is focused
+  useFocusEffect(
+    useCallback(() => {
+      if (!id) return;
+      let isActive = true;
+      setInitialLoading(true);
+      setLoadError(null);
+      setErrors({});
+      setSaveError(null);
+      getCashTransactionById(id)
+        .then((txn) => {
+          if (!isActive) return;
+          if (!txn) {
+            setLoadError('Transaction not found.');
+            return;
+          }
+          setTransactionType(txn.transaction_type);
+          setDate(txn.transaction_date);
+          setParticulars(txn.particulars);
+          setAmountStr(String(txn.amount));
+        })
+        .catch((err) => {
+          if (!isActive) return;
+          setLoadError(err instanceof Error ? err.message : 'Failed to load transaction.');
+        })
+        .finally(() => {
+          if (isActive) setInitialLoading(false);
+        });
+      return () => {
+        isActive = false;
+      };
+    }, [id])
+  );
 
   const validate = (): boolean => {
     const newErrors: Record<string, string> = {};
@@ -92,8 +107,9 @@ export default function EditCashTransactionScreen() {
   };
 
   const handleSave = async () => {
-    if (saving || !validate() || !id) return;
+    if (savingRef.current || saving || !validate() || !id) return;
     const amt = Number(amountStr.replace(/[₹,\s]/g, ''));
+    savingRef.current = true;
     setSaving(true);
     setSaveError(null);
     try {
@@ -107,6 +123,7 @@ export default function EditCashTransactionScreen() {
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to update transaction.');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -144,10 +161,13 @@ export default function EditCashTransactionScreen() {
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom, Spacing.lg) + Spacing.lg },
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
@@ -158,6 +178,8 @@ export default function EditCashTransactionScreen() {
               <Pressable
                 style={[styles.typeBtn, isInward && styles.typeBtnInwardActive]}
                 onPress={() => setTransactionType('INWARD')}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: isInward }}
               >
                 <TrendingUp
                   size={IconSizes.md}
@@ -175,6 +197,8 @@ export default function EditCashTransactionScreen() {
               <Pressable
                 style={[styles.typeBtn, !isInward && styles.typeBtnOutwardActive]}
                 onPress={() => setTransactionType('OUTWARD')}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: !isInward }}
               >
                 <TrendingDown
                   size={IconSizes.md}

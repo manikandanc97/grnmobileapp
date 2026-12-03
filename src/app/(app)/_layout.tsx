@@ -9,6 +9,7 @@ import {
   Building2,
   BarChart3,
   Settings,
+  LucideIcon,
 } from 'lucide-react-native';
 import { useAuth } from '@/providers/AuthProvider';
 import { DrawerProvider } from '@/providers/DrawerProvider';
@@ -16,7 +17,7 @@ import { StartupScreen } from '@/components/brand/StartupScreen';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-function TabIcon({ focused, IconComponent }: { focused: boolean; IconComponent: any }) {
+function TabIcon({ focused, IconComponent }: { focused: boolean; IconComponent: LucideIcon }) {
   return (
     <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
       <IconComponent

@@ -60,7 +60,7 @@ export function SelectField({
       >
         <View style={styles.leftGroup}>
           {leftIcon && <View style={styles.leftIconContainer}>{leftIcon}</View>}
-          <Text style={[styles.text, !selectedOption && styles.placeholderText]}>
+          <Text style={[styles.text, !selectedOption && styles.placeholderText]} numberOfLines={1}>
             {selectedOption ? selectedOption.label : placeholder}
           </Text>
         </View>
@@ -109,7 +109,13 @@ export function SelectField({
                     ) : null}
                   </View>
                   {onDeleteOption && (
-                    <Pressable onPress={() => onDeleteOption(item.value)} style={styles.deleteBtn}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete ${item.label}`}
+                      hitSlop={8}
+                      onPress={() => onDeleteOption(item.value)}
+                      style={styles.deleteBtn}
+                    >
                       <Trash2 size={IconSizes.md} color={Colors.light.error} />
                     </Pressable>
                   )}
@@ -159,6 +165,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
+    minWidth: 0,
   },
   leftIconContainer: {
     marginRight: Spacing.sm,

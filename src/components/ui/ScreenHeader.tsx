@@ -1,5 +1,5 @@
 import { View, Text, StyleSheet, Pressable, StyleProp, ViewStyle, useWindowDimensions } from 'react-native';
-import { ArrowLeft, Menu } from 'lucide-react-native';
+import { ArrowLeft, Menu, Search } from 'lucide-react-native';
 import { useRouter, usePathname } from 'expo-router';
 import { useDrawer } from '@/providers/DrawerProvider';
 import { navigateBack } from '@/lib/navigationHistory';
@@ -42,7 +42,7 @@ export function ScreenHeader({
             onPress={() => (onBack ? onBack() : navigateBack(router, pathname))}
             style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
           >
-            <ArrowLeft size={20} color={Colors.light.brand} strokeWidth={1.8} />
+            <ArrowLeft size={20} color={Colors.light.brand} strokeWidth={2} />
           </Pressable>
         ) : (
           <View style={styles.rail} />
@@ -58,6 +58,16 @@ export function ScreenHeader({
           )}
         </View>
         {!compact && actionButton && <View style={styles.action}>{actionButton}</View>}
+        {showSearch && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Smart Search"
+            onPress={() => router.push('/(app)/search' as never)}
+            style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
+          >
+            <Search size={20} color={Colors.light.brand} strokeWidth={2} />
+          </Pressable>
+        )}
         {showMenu && (
           <Pressable
             accessibilityRole="button"

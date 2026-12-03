@@ -148,7 +148,7 @@ export default function ProfileScreen() {
         onRequestClose={() => !isSavingName && setShowNameEditor(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalRoot}
         >
           <Pressable

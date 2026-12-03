@@ -1,14 +1,13 @@
-import React, { lazy, Suspense, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { useLocalSearchParams } from 'expo-router';
 import { useSites } from '@/hooks/useSites';
-
-const ExpenseForm = lazy(() => import('@/components/forms/ExpenseForm').then(m => ({ default: m.ExpenseForm })));
+import { ExpenseForm } from '@/components/forms/ExpenseForm';
 
 export default function AddExpenseScreen() {
   const { siteId, date } = useLocalSearchParams<{ siteId?: string; date?: string }>();
-  const { sites } = useSites();
+  const { sites, loading: sitesLoading } = useSites();
 
   const resolvedSiteId = useMemo(() => {
     if (siteId) return siteId;
@@ -16,7 +15,15 @@ export default function AddExpenseScreen() {
     return active?.id || sites[0]?.id || '';
   }, [siteId, sites]);
 
-  if (!resolvedSiteId) {
+  const initialData = useMemo(
+    () => ({
+      site_id: resolvedSiteId,
+      ...(date ? { expense_date: date } : {}),
+    }),
+    [resolvedSiteId, date],
+  );
+
+  if (!resolvedSiteId && sitesLoading) {
     return (
       <View style={styles.loader}>
         <LoadingSkeleton type="card" height={300} />
@@ -24,17 +31,7 @@ export default function AddExpenseScreen() {
     );
   }
 
-  return (
-    <Suspense fallback={<View style={styles.loader}><LoadingSkeleton type="card" height={300} /></View>}>
-      <ExpenseForm
-        mode="create"
-        initialData={{
-          site_id: resolvedSiteId,
-          ...(date ? { expense_date: date } : {}),
-        }}
-      />
-    </Suspense>
-  );
+  return <ExpenseForm mode="create" initialData={initialData} />;
 }
 
 const styles = StyleSheet.create({

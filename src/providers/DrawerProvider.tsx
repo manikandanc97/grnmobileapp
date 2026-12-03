@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import {
   Modal,
   View,
@@ -146,8 +146,13 @@ export function DrawerProvider({ children }: { children: React.ReactNode }) {
     return item.matchPrefixes.some((prefix) => pathname.startsWith(prefix));
   };
 
+  const drawerValue = useMemo(
+    () => ({ isOpen, openDrawer, closeDrawer }),
+    [isOpen, openDrawer, closeDrawer],
+  );
+
   return (
-    <DrawerContext.Provider value={{ isOpen, openDrawer, closeDrawer }}>
+    <DrawerContext.Provider value={drawerValue}>
       {children}
       <Modal
         visible={isOpen}

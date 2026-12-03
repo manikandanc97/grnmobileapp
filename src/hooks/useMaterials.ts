@@ -18,7 +18,12 @@ export interface UseMaterialsResult {
   onRefresh: () => Promise<void>;
 }
 
-export function useMaterials(siteId?: string): UseMaterialsResult {
+export interface UseMaterialsOptions {
+  enabled?: boolean;
+}
+
+export function useMaterials(siteId?: string, options?: UseMaterialsOptions): UseMaterialsResult {
+  const enabled = options?.enabled ?? true;
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
@@ -29,13 +34,24 @@ export function useMaterials(siteId?: string): UseMaterialsResult {
   const [isCached, setIsCached] = useState<boolean>(false);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
-  const isFetchingRef = useRef(false);
+  const requestIdRef = useRef(0);
+  const activeSiteIdRef = useRef<string | undefined>(siteId);
   const isMountedRef = useRef(true);
 
   const loadData = useCallback(
     async (isRefresh = false, isSilent = false) => {
-      if (isFetchingRef.current) return;
-      isFetchingRef.current = true;
+      if (!enabled) {
+        if (isMountedRef.current) {
+          setMaterials([]);
+          setError(null);
+          setLoading(false);
+          setRefreshing(false);
+        }
+        return;
+      }
+
+      const myRequestId = ++requestIdRef.current;
+      const targetSiteId = siteId;
 
       if (isRefresh) {
         setRefreshing(true);
@@ -45,39 +61,66 @@ export function useMaterials(siteId?: string): UseMaterialsResult {
       setError(null);
 
       try {
-        const res = await getMaterialsWithCache(siteId, userId);
-        if (isMountedRef.current) {
-          setMaterials(res.data);
-          setIsCached(res.isCached);
-          setLastUpdated(res.cachedAt);
-          dataSync.markClean('materials');
+        const res = await getMaterialsWithCache(targetSiteId, userId);
+        if (
+          !isMountedRef.current ||
+          requestIdRef.current !== myRequestId ||
+          activeSiteIdRef.current !== targetSiteId
+        ) {
+          return;
         }
+        setMaterials(res.data);
+        setIsCached(res.isCached);
+        setLastUpdated(res.cachedAt);
+        dataSync.markClean('materials');
       } catch (err) {
-        if (isMountedRef.current) {
+        if (
+          isMountedRef.current &&
+          requestIdRef.current === myRequestId &&
+          activeSiteIdRef.current === targetSiteId
+        ) {
           const message = err instanceof Error ? err.message : 'Unable to load materials.';
           setError(message);
         }
       } finally {
-        if (isMountedRef.current) {
+        if (
+          isMountedRef.current &&
+          requestIdRef.current === myRequestId &&
+          activeSiteIdRef.current === targetSiteId
+        ) {
           setLoading(false);
           setRefreshing(false);
         }
-        isFetchingRef.current = false;
       }
     },
-    [siteId, userId],
+    [siteId, userId, enabled],
   );
 
-  // Initial load — single authoritative fetch path
+  // Initial load & site switch — single authoritative fetch path with stale-response protection
   useEffect(() => {
     isMountedRef.current = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadData();
+    activeSiteIdRef.current = siteId;
+    requestIdRef.current += 1;
+
+    if (!enabled) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setMaterials([]);
+      setError(null);
+      setIsCached(false);
+      setLastUpdated(null);
+      setLoading(false);
+      setRefreshing(false);
+      return () => {
+        isMountedRef.current = false;
+      };
+    }
+
+    setMaterials([]);
+    void loadData();
     return () => {
       isMountedRef.current = false;
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [siteId]);
+  }, [siteId, userId, enabled, loadData]);
 
 
   // Live synchronization subscription

@@ -38,11 +38,11 @@ export function SearchBar({
         <Pressable
           onPress={onClear}
           style={styles.clearBtn}
-          hitSlop={8}
+          hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Clear search"
         >
-          <X size={14} color={Colors.light.textSecondary} />
+          <X size={14} color={Colors.light.textSecondary} strokeWidth={2.2} />
         </Pressable>
       )}
     </View>
@@ -58,24 +58,24 @@ const styles = StyleSheet.create({
     borderColor: Colors.light.border,
     borderRadius: Radius.lg,
     paddingHorizontal: Spacing.md,
-    height: 46,
+    minHeight: 48,
   },
   icon: {
     marginRight: Spacing.sm,
   },
   input: {
     flex: 1,
-    height: '100%',
+    minHeight: 46,
     ...Typography.body,
     fontSize: 14,
     color: Colors.light.text,
     paddingVertical: 0,
   },
   clearBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.borderStrong,
+    width: 28,
+    height: 28,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.light.border,
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: Spacing.xs,

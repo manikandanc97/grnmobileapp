@@ -25,6 +25,7 @@ import {
 import { useMasterData } from '@/hooks/useMasterData';
 import { MaterialItem, MaterialCategory, MaterialUnit, MaterialStatus } from '@/types/dashboard';
 import { calculateMaterialCost } from '@/lib/finance';
+import { parseSafeDate } from '@/lib/dateUtils';
 
 import { Money } from '@/components/ui/Money';
 
@@ -40,6 +41,13 @@ import { Button } from '@/components/ui/Button';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { toast } from '@/lib/toast';
+
+function formatLocalYmd(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 const MATERIAL_STATUSES: MaterialStatus[] = [
   'Available',
@@ -113,6 +121,14 @@ export function MaterialForm({
   const usedInputRef = useRef<TextInput>(null);
   const supplierInputRef = useRef<TextInput>(null);
   const notesInputRef = useRef<TextInput>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (initialData?.site_id) {
@@ -142,6 +158,10 @@ export function MaterialForm({
             setUsed(String(data.used ?? 0));
             setReceived(String(data.received ?? data.quantity));
             setUnitPrice(String(data.unitPrice ?? 0));
+            const parsedDate = parseSafeDate(data.purchaseDate ?? data.createdAt);
+            if (parsedDate) setPurchaseDate(parsedDate);
+            if (data.supplier) setSupplier(data.supplier);
+            if (data.remarks) setNotes(data.remarks);
           }
         } catch (err) {
           console.error('[MaterialForm] Load error:', err);
@@ -211,7 +231,7 @@ export function MaterialForm({
           total_cost: calculateMaterialCost(qtyNum, priceNum),
           supplier: supplier.trim() || undefined,
           remarks: notes.trim() || undefined,
-          purchase_date: purchaseDate ? purchaseDate.toISOString().split('T')[0] : undefined,
+          purchase_date: purchaseDate ? formatLocalYmd(purchaseDate) : undefined,
         });
       } else {
         const payload: CreateMaterialParams = {
@@ -227,11 +247,13 @@ export function MaterialForm({
           total_cost: calculateMaterialCost(qtyNum, priceNum),
           supplier: supplier.trim() || undefined,
           remarks: notes.trim() || undefined,
-          purchase_date: purchaseDate ? purchaseDate.toISOString().split('T')[0] : undefined,
+          purchase_date: purchaseDate ? formatLocalYmd(purchaseDate) : undefined,
           created_at: purchaseDate ? purchaseDate.toISOString() : undefined,
         };
         result = await createMaterial(payload);
       }
+
+      if (!isMountedRef.current) return;
 
       Keyboard.dismiss();
       setIsSaving(false);
@@ -245,6 +267,7 @@ export function MaterialForm({
         onSuccess(result);
       }
     } catch (err) {
+      if (!isMountedRef.current) return;
       const msg =
         err instanceof Error
           ? err.message

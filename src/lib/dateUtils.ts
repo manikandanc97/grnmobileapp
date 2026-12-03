@@ -53,12 +53,12 @@ export const parseSafeDate = (dateStr?: string | null): Date | null => {
   if (!trimmed) return null;
 
   try {
-    // If format starts with YYYY-MM-DD
-    const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (match) {
-      const year = parseInt(match[1], 10);
-      const month = parseInt(match[2], 10) - 1;
-      const day = parseInt(match[3], 10);
+    // If format is strictly YYYY-MM-DD, treat as a local calendar date
+    const exactMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (exactMatch) {
+      const year = parseInt(exactMatch[1], 10);
+      const month = parseInt(exactMatch[2], 10) - 1;
+      const day = parseInt(exactMatch[3], 10);
       return new Date(year, month, day, 0, 0, 0, 0);
     }
     const parsed = parseISO(trimmed);
@@ -96,11 +96,19 @@ export const isDateWithinInterval = (
 export const normalizeExpenseDateStr = (dateStr?: string | null): string | null => {
   if (!dateStr || typeof dateStr !== 'string') return null;
   const trimmed = dateStr.trim();
-  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (match) return `${match[1]}-${match[2]}-${match[3]}`;
-  const parsed = parseSafeDate(trimmed);
-  if (!parsed) return null;
-  return formatInTimeZone(parsed, TIMEZONE, 'yyyy-MM-dd');
+  if (!trimmed) return null;
+  // Only treat exact YYYY-MM-DD as a pure calendar date; full ISO timestamps must be converted to local timezone
+  const exactMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (exactMatch) return `${exactMatch[1]}-${exactMatch[2]}-${exactMatch[3]}`;
+  const parsed = parseISO(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    return formatInTimeZone(parsed, TIMEZONE, 'yyyy-MM-dd');
+  }
+  const fallback = new Date(trimmed);
+  if (!isNaN(fallback.getTime())) {
+    return formatInTimeZone(fallback, TIMEZONE, 'yyyy-MM-dd');
+  }
+  return null;
 };
 
 /**
@@ -186,4 +194,58 @@ export const isDateInCustomRange = (
   const nextDay = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate() + 1);
   const exclusiveEndStr = `${nextDay.getFullYear()}-${String(nextDay.getMonth() + 1).padStart(2, '0')}-${String(nextDay.getDate()).padStart(2, '0')}`;
   return norm >= startStr && norm < exclusiveEndStr;
+};
+
+/**
+ * Formats a Date object as local YYYY-MM-DD.
+ */
+export const formatLocalDateStr = (d: Date): string => {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+/**
+ * Returns today's local date as YYYY-MM-DD.
+ */
+export const getTodayLocalDateStr = (): string => formatLocalDateStr(new Date());
+
+/**
+ * Returns yesterday's local date as YYYY-MM-DD.
+ */
+export const getYesterdayLocalDateStr = (): string => {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return formatLocalDateStr(d);
+};
+
+/**
+ * Formats a YYYY-MM-DD string as human-readable e.g. "03 Dec 2026".
+ */
+export const formatDateHuman = (dateStr: string): string => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return dateStr;
+  const dateObj = new Date(y, m - 1, d);
+  return dateObj.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
+/**
+ * Formats a YYYY-MM-DD string with Today / Yesterday prefix when applicable.
+ */
+export const formatDateDisplay = (dateStr: string): string => {
+  if (dateStr === getTodayLocalDateStr()) return `Today • ${formatDateHuman(dateStr)}`;
+  if (dateStr === getYesterdayLocalDateStr()) return `Yesterday • ${formatDateHuman(dateStr)}`;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return dateStr;
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
 };

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, useRef } from 'react';
 import { AppState, StyleSheet, View, Text } from 'react-native';
 import { useAuth } from './AuthProvider';
 import { appLockService, AutoLockTimeout, getTimeoutMs } from '@/services/appLock';
@@ -41,7 +41,7 @@ export const AppLockProvider = ({ children }: { children: React.ReactNode }) => 
     appLockService.getSettings().then(setSettings);
   }, []);
 
-  const updateSettings = async (newSettings: Partial<typeof settings>) => {
+  const updateSettings = useCallback(async (newSettings: Partial<typeof settings>) => {
     if (newSettings.enabled !== undefined) {
       await appLockService.setEnabled(newSettings.enabled);
     }
@@ -52,9 +52,9 @@ export const AppLockProvider = ({ children }: { children: React.ReactNode }) => 
       await appLockService.setTimeout(newSettings.timeout);
     }
     setSettings(prev => ({ ...prev, ...newSettings }));
-  };
+  }, []);
 
-  const requestUnlock = async () => {
+  const requestUnlock = useCallback(async () => {
     if (!settings.biometric) {
       setIsLocked(false);
       return true;
@@ -65,12 +65,12 @@ export const AppLockProvider = ({ children }: { children: React.ReactNode }) => 
       return true;
     }
     return false;
-  };
+  }, [settings.biometric]);
 
   useEffect(() => {
     if (!session || !settings.enabled) {
-      setTimeout(() => setIsLocked(false), 0);
-      return;
+      const timer = setTimeout(() => setIsLocked(false), 0);
+      return () => clearTimeout(timer);
     }
 
     const subscription = AppState.addEventListener('change', nextAppState => {
@@ -100,12 +100,18 @@ export const AppLockProvider = ({ children }: { children: React.ReactNode }) => 
 
   useEffect(() => {
     if (!session) {
-       setTimeout(() => setIsLocked(false), 0);
+      const timer = setTimeout(() => setIsLocked(false), 0);
+      return () => clearTimeout(timer);
     }
   }, [session]);
 
+  const contextValue = useMemo(
+    () => ({ isLocked, settings, updateSettings, requestUnlock }),
+    [isLocked, settings, updateSettings, requestUnlock],
+  );
+
   return (
-    <AppLockContext.Provider value={{ isLocked, settings, updateSettings, requestUnlock }}>
+    <AppLockContext.Provider value={contextValue}>
       {children}
       {isLocked && session && (
         <LockScreen onUnlock={requestUnlock} />

@@ -113,6 +113,7 @@ class OfflineSyncEngine {
           expenses: 2,
           site_labor: 2,
           site_cash: 2,
+          notifications: 3,
         };
         const orderA = orderMap[a.entity_type] || 3;
         const orderB = orderMap[b.entity_type] || 3;
@@ -173,6 +174,7 @@ class OfflineSyncEngine {
         dataSync.invalidate('expenses');
         dataSync.invalidate('site_labor');
         dataSync.invalidate('site_cash');
+        dataSync.invalidate('notifications');
       }
     } finally {
       this.isSyncing = false;
@@ -191,6 +193,9 @@ class OfflineSyncEngine {
    * Execute an individual operation against Supabase idempotently
    */
   private async executeOperation(op: QueuedOperation, userId: string): Promise<void> {
+    if (op.owner_id !== userId) {
+      throw new Error('Cross-account offline sync blocked: operation owner does not match active session.');
+    }
     const { entity_type, operation_type, entity_id, payload } = op;
 
     switch (entity_type) {
@@ -355,14 +360,30 @@ class OfflineSyncEngine {
         if (operation_type === 'create') {
           const insertPayload = {
             id: entity_id,
-            owner_id: userId,
             ...payload,
+            owner_id: userId,
           };
-          const { data, error } = await supabase
+          let { data, error } = await supabase
             .from('site_cash_transactions')
-            .upsert(insertPayload, { onConflict: 'id' })
+            .insert(insertPayload)
             .select()
             .single();
+
+          if (error?.code === '23505') {
+            const { data: existing, error: fetchError } = await supabase
+              .from('site_cash_transactions')
+              .select('*')
+              .eq('id', entity_id)
+              .eq('owner_id', userId)
+              .maybeSingle();
+            if (fetchError) throw fetchError;
+            if (!existing || existing.owner_id !== userId) {
+              throw new Error('Cash transaction duplicate conflict: ownership verification failed.');
+            }
+            data = existing;
+            error = null;
+          }
+
           if (error) throw error;
           dataSync.notify({ entity: 'site_cash', action: 'create', payload: data });
         } else if (operation_type === 'update') {
@@ -370,6 +391,7 @@ class OfflineSyncEngine {
             .from('site_cash_transactions')
             .update({ ...payload, updated_at: new Date().toISOString() })
             .eq('id', entity_id)
+            .eq('owner_id', userId)
             .select()
             .single();
           if (error) throw error;
@@ -378,9 +400,50 @@ class OfflineSyncEngine {
           const { error } = await supabase
             .from('site_cash_transactions')
             .delete()
-            .eq('id', entity_id);
+            .eq('id', entity_id)
+            .eq('owner_id', userId);
           if (error) throw error;
           dataSync.notify({ entity: 'site_cash', action: 'delete', payload: { id: entity_id } });
+        }
+        break;
+      }
+
+      case 'notifications': {
+        if (operation_type === 'create') {
+          const insertPayload = {
+            id: entity_id,
+            ...payload,
+            user_id: userId,
+          };
+          let { data, error } = await supabase
+            .from('notifications')
+            .insert(insertPayload)
+            .select()
+            .single();
+
+          if (error?.code === '23505') {
+            const { data: existing, error: fetchError } = await supabase
+              .from('notifications')
+              .select('*')
+              .eq('id', entity_id)
+              .eq('user_id', userId)
+              .maybeSingle();
+
+            if (fetchError) throw fetchError;
+            if (
+              !existing ||
+              existing.user_id !== userId ||
+              (insertPayload.title !== undefined && existing.title !== insertPayload.title) ||
+              (insertPayload.type !== undefined && existing.type !== insertPayload.type)
+            ) {
+              throw new Error('Notification duplicate conflict: existing record does not match expected owner or identity.');
+            }
+            data = existing;
+            error = null;
+          }
+
+          if (error || !data) throw error || new Error('Notification sync failed.');
+          dataSync.notify({ entity: 'notifications', action: 'create', payload: data });
         }
         break;
       }

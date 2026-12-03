@@ -23,12 +23,7 @@ import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { useSites } from '@/hooks/useSites';
 import { supabase } from '@/lib/supabase';
-import {
-  LABOR_TRADES,
-  calculateRecordLaborCost,
-  calculateRecordLaborCount,
-  calculateTradeCost,
-} from '@/lib/laborShifts';
+import { calculateRecordLaborCount } from '@/lib/laborShifts';
 import {
   getMaterials,
   getMaterialMovements,
@@ -38,13 +33,23 @@ import { getExpenses, ExpenseWithSite } from '@/services/expenses';
 import { SiteLaborDailyRow, MaterialMovementRow } from '@/types/database';
 import { MaterialItem } from '@/types/dashboard';
 import { formatCurrency } from '@/lib/finance';
-import { exportHtmlAsPdf, exportRowsAsCsv, escapeHtml } from '@/lib/exportUtils';
+import { formatLocalDateStr } from '@/lib/dateUtils';
+import {
+  PeriodFilter,
+  computeReportDateRange,
+  isMaterialInReportRange,
+  isDateStrInRange,
+  aggregateSiteCostSummary,
+  aggregateLabourByTrade,
+  aggregateExpensesByCategory,
+  buildCostReportPdfHtml,
+} from '@/lib/reportsCalculations';
+import { exportHtmlAsPdf, exportRowsAsCsv } from '@/lib/exportUtils';
 import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
 import { Colors, Spacing, Typography, Radius, Shadows, TouchTargets } from '@/constants/theme';
 
 type ReportTab = 'site' | 'material' | 'labour' | 'expense';
-type PeriodFilter = 'daily' | 'weekly' | 'monthly' | 'custom';
 
 const PERIOD_OPTIONS: { key: PeriodFilter; label: string }[] = [
   { key: 'daily', label: 'Daily' },
@@ -52,22 +57,6 @@ const PERIOD_OPTIONS: { key: PeriodFilter; label: string }[] = [
   { key: 'monthly', label: 'Monthly' },
   { key: 'custom', label: 'Custom' },
 ];
-
-const CHART_COLORS = [
-  Colors.light.brand,
-  Colors.light.accent,
-  Colors.light.success,
-  Colors.light.brandSecondary,
-  Colors.light.warning,
-  Colors.light.textSecondary,
-];
-
-function toYmd(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
 
 export default function ReportsScreen() {
   const params = useLocalSearchParams<{ siteId?: string }>();
@@ -85,26 +74,15 @@ export default function ReportsScreen() {
   const [customStart, setCustomStart] = useState<string>(() => {
     const d = new Date();
     d.setDate(1);
-    return toYmd(d);
+    return formatLocalDateStr(d);
   });
-  const [customEnd, setCustomEnd] = useState<string>(() => toYmd(new Date()));
+  const [customEnd, setCustomEnd] = useState<string>(() => formatLocalDateStr(new Date()));
   const [pickingDateFor, setPickingDateFor] = useState<'start' | 'end' | null>(null);
 
-  const dateRange = useMemo(() => {
-    const now = new Date();
-    const end = toYmd(now);
-    if (period === 'daily') return { start: end, end };
-    if (period === 'weekly') {
-      const s = new Date(now);
-      const day = s.getDay();
-      s.setDate(s.getDate() - (day === 0 ? 6 : day - 1));
-      return { start: toYmd(s), end };
-    }
-    if (period === 'monthly') {
-      return { start: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`, end };
-    }
-    return { start: customStart <= customEnd ? customStart : customEnd, end: customEnd >= customStart ? customEnd : customStart };
-  }, [period, customStart, customEnd]);
+  const dateRange = useMemo(
+    () => computeReportDateRange(period, customStart, customEnd),
+    [period, customStart, customEnd]
+  );
 
   const [laborRows, setLaborRows] = useState<SiteLaborDailyRow[]>([]);
   const [materials, setMaterials] = useState<MaterialItem[]>([]);
@@ -129,35 +107,41 @@ export default function ReportsScreen() {
         .order('work_date', { ascending: false });
       if (siteFilter) laborQ = laborQ.eq('site_id', siteFilter);
 
-      const [laborRes, mats, mvs, exps] = await Promise.all([
+      const [laborRes, mats, mvs, exps, activeSitesRes] = await Promise.all([
         laborQ,
         getMaterials(siteFilter),
         getMaterialMovements(siteFilter),
         getExpenses(siteFilter),
+        siteFilter
+          ? Promise.resolve({ data: [{ id: siteFilter }], error: null })
+          : supabase.from('sites').select('id').is('deleted_at', null),
       ]);
 
       if (laborRes.error) throw laborRes.error;
+      if (activeSitesRes.error) throw activeSitesRes.error;
 
-      setLaborRows(laborRes.data || []);
+      const activeSiteIds = new Set((activeSitesRes.data || []).map((s: { id: string }) => s.id));
+
+      setLaborRows((laborRes.data || []).filter((l) => activeSiteIds.has(l.site_id)));
       setMaterials(
-        mats.filter((m) => {
-          const dStr = m.purchaseDate || (m.createdAt ? m.createdAt.split('T')[0] : '');
-          if (!dStr) return true;
-          return dStr >= dateRange.start && dStr <= dateRange.end;
-        })
+        mats.filter((m) => activeSiteIds.has(m.siteId) && isMaterialInReportRange(m, dateRange))
       );
       setMovements(
-        mvs.filter((mv) => mv.movement_date >= dateRange.start && mv.movement_date <= dateRange.end)
+        mvs.filter(
+          (mv) => activeSiteIds.has(mv.site_id) && isDateStrInRange(mv.movement_date, dateRange)
+        )
       );
       setExpenses(
-        exps.filter((e) => e.expense_date >= dateRange.start && e.expense_date <= dateRange.end)
+        exps.filter(
+          (e) => activeSiteIds.has(e.site_id) && isDateStrInRange(e.expense_date, dateRange)
+        )
       );
     } catch (err) {
       setError(parseAppError(err, 'Failed to load report data.').message);
     } finally {
       setLoading(false);
     }
-  }, [selectedSiteId, dateRange.start, dateRange.end]);
+  }, [selectedSiteId, dateRange]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -170,40 +154,10 @@ export default function ReportsScreen() {
     setRefreshing(false);
   };
 
-  // Site-wise Aggregation
-  const siteSummary = useMemo(() => {
-    const map = new Map<string, { siteId: string; name: string; labor: number; material: number; expense: number; total: number }>();
-    sites.forEach((s) => {
-      if (selectedSiteId === 'all' || s.id === selectedSiteId) {
-        map.set(s.id, { siteId: s.id, name: s.name, labor: 0, material: 0, expense: 0, total: 0 });
-      }
-    });
-
-    laborRows.forEach((r) => {
-      const entry = map.get(r.site_id);
-      if (entry) {
-        const c = calculateRecordLaborCost(r);
-        entry.labor += c;
-        entry.total += c;
-      }
-    });
-    materials.forEach((m) => {
-      const entry = map.get(m.siteId);
-      if (entry) {
-        entry.material += m.totalCost;
-        entry.total += m.totalCost;
-      }
-    });
-    expenses.forEach((e) => {
-      const entry = map.get(e.site_id);
-      if (entry) {
-        entry.expense += Number(e.amount || 0);
-        entry.total += Number(e.amount || 0);
-      }
-    });
-
-    return Array.from(map.values()).sort((a, b) => b.total - a.total);
-  }, [sites, selectedSiteId, laborRows, materials, expenses]);
+  const siteSummary = useMemo(
+    () => aggregateSiteCostSummary({ sites, selectedSiteId, laborRows, materials, expenses }),
+    [sites, selectedSiteId, laborRows, materials, expenses]
+  );
 
   const totals = useMemo(() => {
     const labor = siteSummary.reduce((s, i) => s + i.labor, 0);
@@ -212,91 +166,30 @@ export default function ReportsScreen() {
     return { labor, material, expense, total: labor + material + expense };
   }, [siteSummary]);
 
-  // Labour Trade Aggregation
-  const labourByTrade = useMemo(() => {
-    return LABOR_TRADES.map((t, idx) => {
-      const cost = laborRows.reduce((sum, r) => sum + calculateTradeCost(r, t.key), 0);
-      return {
-        key: t.key,
-        label: t.label,
-        value: Math.round((cost + Number.EPSILON) * 100) / 100,
-        color: CHART_COLORS[idx % CHART_COLORS.length],
-        formattedValue: formatCurrency(cost),
-      };
-    }).filter((x) => x.value > 0);
-  }, [laborRows]);
+  const labourByTrade = useMemo(() => aggregateLabourByTrade(laborRows), [laborRows]);
 
   const totalWorkerDays = useMemo(
     () => laborRows.reduce((sum, r) => sum + calculateRecordLaborCount(r), 0),
     [laborRows]
   );
 
-  // Material Stock & Purchase Aggregation
   const materialStock = useMemo(
     () => computeSiteStockSummary(materials, movements),
     [materials, movements]
   );
 
-  // Expense Category Aggregation
-  const expenseByCategory = useMemo(() => {
-    const map = new Map<string, { label: string; value: number; paid: number; pending: number }>();
-    expenses.forEach((e) => {
-      const cat = e.category || 'Other';
-      const cur = map.get(cat) || { label: cat, value: 0, paid: 0, pending: 0 };
-      const amt = Number(e.amount || 0);
-      cur.value += amt;
-      if (e.payment_status === 'Pending') cur.pending += amt;
-      else cur.paid += amt;
-      map.set(cat, cur);
-    });
-    return Array.from(map.values())
-      .sort((a, b) => b.value - a.value)
-      .map((item, idx) => ({
-        ...item,
-        color: CHART_COLORS[idx % CHART_COLORS.length],
-        formattedValue: formatCurrency(item.value),
-      }));
-  }, [expenses]);
+  const expenseByCategory = useMemo(() => aggregateExpensesByCategory(expenses), [expenses]);
 
   const handleExportPdf = async () => {
     if (exporting) return;
     setExporting(true);
     try {
-      const siteRowsHtml = siteSummary
-        .map(
-          (s) => `<tr>
-            <td>${escapeHtml(s.name)}</td>
-            <td style="text-align:right;">${escapeHtml(formatCurrency(s.labor))}</td>
-            <td style="text-align:right;">${escapeHtml(formatCurrency(s.material))}</td>
-            <td style="text-align:right;">${escapeHtml(formatCurrency(s.expense))}</td>
-            <td style="text-align:right;font-weight:bold;">${escapeHtml(formatCurrency(s.total))}</td>
-          </tr>`
-        )
-        .join('');
-
-      const html = `
-        <html>
-          <head>
-            <style>
-              body { font-family: sans-serif; padding: 20px; color: #173C43; }
-              h1 { color: #07566A; margin-bottom: 4px; }
-              .meta { color: #607376; font-size: 13px; margin-bottom: 16px; }
-              table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12px; }
-              th, td { border: 1px solid #DFE7E3; padding: 8px; }
-              th { background: #07566A; color: #FFFFFF; text-align: left; }
-            </style>
-          </head>
-          <body>
-            <h1>GRN Construction — Project Cost Report</h1>
-            <div class="meta">Period: ${escapeHtml(dateRange.start)} to ${escapeHtml(dateRange.end)}</div>
-            <table>
-              <thead><tr><th>Site</th><th>Labour</th><th>Materials</th><th>Expenses</th><th>Total</th></tr></thead>
-              <tbody>${siteRowsHtml}</tbody>
-            </table>
-            <p><strong>Grand Total:</strong> ${escapeHtml(formatCurrency(totals.total))} (Worker-Days: ${totalWorkerDays})</p>
-          </body>
-        </html>
-      `;
+      const html = buildCostReportPdfHtml({
+        siteSummary,
+        dateRange,
+        grandTotal: totals.total,
+        totalWorkerDays,
+      });
       await exportHtmlAsPdf(html, `GRN_Report_${dateRange.start}_${dateRange.end}`);
     } catch (err) {
       toast.error('Export Failed', parseAppError(err, 'Could not export PDF.').message);

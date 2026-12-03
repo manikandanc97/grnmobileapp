@@ -2,6 +2,24 @@ import { supabase } from '@/lib/supabase';
 import { Database, NotificationRow } from '@/types/database';
 import { formatDatabaseError } from './sites';
 import { dataSync } from '@/lib/dataSync';
+import { offlineQueue, generateUUID } from './offlineQueue';
+import { networkStatus } from './networkStatus';
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isValidUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_PATTERN.test(value.trim());
+}
+
+async function resolveVerifiedUserId(): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    return isValidUuid(uid) ? uid.trim() : null;
+  } catch {
+    return null;
+  }
+}
 
 export type NotificationType = 'material' | 'attendance' | 'expense' | 'system' | 'progress';
 
@@ -123,12 +141,58 @@ export async function createNotification(
   params: CreateNotificationParams
 ): Promise<NotificationRow | null> {
   try {
+    const verifiedUserId = await resolveVerifiedUserId();
+    if (!verifiedUserId) {
+      return null;
+    }
+
+    if (params.user_id !== undefined && params.user_id !== null) {
+      if (!isValidUuid(params.user_id) || params.user_id.trim().toLowerCase() !== verifiedUserId.toLowerCase()) {
+        return null;
+      }
+    }
+
+    const cleanTitle = params.title.trim();
+    const cleanMessage = params.message.trim();
+    const cleanSiteId = params.site_id || null;
+
+    if (!networkStatus.getNetworkState().isConnected) {
+      const offlineId = generateUUID();
+      const offlineRow: NotificationRow = {
+        id: offlineId,
+        title: cleanTitle,
+        message: cleanMessage,
+        type: params.type,
+        site_id: cleanSiteId,
+        user_id: verifiedUserId,
+        read: false,
+        created_at: new Date().toISOString(),
+      };
+      await offlineQueue.enqueue({
+        owner_id: verifiedUserId,
+        entity_type: 'notifications',
+        entity_id: offlineId,
+        operation_type: 'create',
+        parent_id: cleanSiteId || undefined,
+        payload: {
+          title: cleanTitle,
+          message: cleanMessage,
+          type: params.type,
+          site_id: cleanSiteId,
+          user_id: verifiedUserId,
+          read: false,
+        },
+      });
+      dataSync.notify({ entity: 'notifications', action: 'create', payload: offlineRow });
+      return offlineRow;
+    }
+
     const payload: NotificationInsert = {
-      title: params.title.trim(),
-      message: params.message.trim(),
+      title: cleanTitle,
+      message: cleanMessage,
       type: params.type,
-      site_id: params.site_id || null,
-      user_id: params.user_id || null,
+      site_id: cleanSiteId,
+      user_id: verifiedUserId,
       read: false,
     };
 
@@ -140,19 +204,43 @@ export async function createNotification(
 
     if (error) {
       console.warn('[notifications] Failed to insert notification in Supabase:', error.message);
-      // Construct a local fallback row for client-side feedback even if network/offline
-      const fallbackRow: NotificationRow = {
-        id: `local-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-        title: params.title,
-        message: params.message,
+      const isNetwork =
+        error.message?.includes('Network request failed') ||
+        error.message?.includes('Failed to fetch') ||
+        error.message?.includes('timeout');
+
+      if (!isNetwork) {
+        return null;
+      }
+
+      const offlineId = generateUUID();
+      const offlineRow: NotificationRow = {
+        id: offlineId,
+        title: cleanTitle,
+        message: cleanMessage,
         type: params.type,
-        site_id: params.site_id || null,
-        user_id: params.user_id || null,
+        site_id: cleanSiteId,
+        user_id: verifiedUserId,
         read: false,
         created_at: new Date().toISOString(),
       };
-      dataSync.notify({ entity: 'notifications', action: 'create', payload: fallbackRow });
-      return fallbackRow;
+      await offlineQueue.enqueue({
+        owner_id: verifiedUserId,
+        entity_type: 'notifications',
+        entity_id: offlineId,
+        operation_type: 'create',
+        parent_id: cleanSiteId || undefined,
+        payload: {
+          title: cleanTitle,
+          message: cleanMessage,
+          type: params.type,
+          site_id: cleanSiteId,
+          user_id: verifiedUserId,
+          read: false,
+        },
+      });
+      dataSync.notify({ entity: 'notifications', action: 'create', payload: offlineRow });
+      return offlineRow;
     }
 
     dataSync.notify({ entity: 'notifications', action: 'create', payload: data });

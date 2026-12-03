@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import { Database } from '@/types/database';
+import { Database, SiteRow } from '@/types/database';
 import { formatDatabaseError } from './sites';
 import { dataSync } from '@/lib/dataSync';
 import { createNotification } from './notifications';
@@ -51,8 +51,26 @@ export interface ExpensesFetchResult {
   cachedAt: string | null;
 }
 
+async function filterCachedExpensesByActiveSites(
+  userId: string,
+  items: ExpenseWithSite[],
+): Promise<ExpenseWithSite[]> {
+  try {
+    const sitesCached = await offlineStorage.get<SiteRow[]>(userId, 'sites_list');
+    if (!sitesCached || !Array.isArray(sitesCached.data)) {
+      return items;
+    }
+    const activeSiteIds = new Set(
+      sitesCached.data.filter((s) => !s.deleted_at).map((s) => s.id),
+    );
+    return items.filter((e) => activeSiteIds.has(e.site_id));
+  } catch {
+    return items;
+  }
+}
+
 /**
- * Fetch all expenses with offline cache fallback
+ * Fetch all expenses with offline cache fallback, scoped to non-deleted sites.
  */
 export async function getExpensesWithCache(siteId?: string, userId?: string): Promise<ExpensesFetchResult> {
   const currentUserId = await resolveUserId(userId);
@@ -65,11 +83,13 @@ export async function getExpensesWithCache(siteId?: string, userId?: string): Pr
         .from('expenses')
         .select(`
           *,
-          sites (
-            name
+          sites!inner (
+            name,
+            deleted_at
           )
         `)
         .is('deleted_at', null)
+        .is('sites.deleted_at', null)
         .order('expense_date', { ascending: false });
 
       if (siteId) {
@@ -91,7 +111,8 @@ export async function getExpensesWithCache(siteId?: string, userId?: string): Pr
       if (currentUserId) {
         const cached = await offlineStorage.get<ExpenseWithSite[]>(currentUserId, cacheKey);
         if (cached && cached.data) {
-          return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
+          const scoped = await filterCachedExpensesByActiveSites(currentUserId, cached.data);
+          return { data: scoped, isCached: true, cachedAt: cached.cachedAt };
         }
       }
       throw new Error(formatDatabaseError(err, 'Failed to fetch expenses.'));
@@ -102,7 +123,8 @@ export async function getExpensesWithCache(siteId?: string, userId?: string): Pr
   if (currentUserId) {
     const cached = await offlineStorage.get<ExpenseWithSite[]>(currentUserId, cacheKey);
     if (cached && cached.data) {
-      return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
+      const scoped = await filterCachedExpensesByActiveSites(currentUserId, cached.data);
+      return { data: scoped, isCached: true, cachedAt: cached.cachedAt };
     }
   }
 

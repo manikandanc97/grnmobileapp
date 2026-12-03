@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export type EntityType = 'sites' | 'materials' | 'expenses' | 'site_labor' | 'site_cash';
+export type EntityType = 'sites' | 'materials' | 'expenses' | 'site_labor' | 'site_cash' | 'notifications';
 export type OperationType = 'create' | 'update' | 'delete';
 export type OperationStatus = 'pending' | 'syncing' | 'failed';
 

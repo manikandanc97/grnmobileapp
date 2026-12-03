@@ -11,15 +11,29 @@ export interface OfflineIndicatorProps {
   style?: any;
 }
 
-function formatRelativeTime(isoString?: string | null): string {
-  if (!isoString) return 'Previously saved';
+export function formatCacheTime(isoString?: string | null): string | null {
+  if (!isoString || typeof isoString !== 'string') return null;
+  const trimmed = isoString.trim();
+  if (!trimmed) return null;
   try {
-    const date = new Date(isoString);
-    if (isNaN(date.getTime())) return 'Previously saved';
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const date = new Date(trimmed);
+    if (isNaN(date.getTime())) return null;
+    const hours24 = date.getHours();
+    const minutes = String(date.getMinutes()).padStart(2, '0');
+    const period = hours24 >= 12 ? 'PM' : 'AM';
+    const hours12 = hours24 % 12 || 12;
+    return `${hours12}:${minutes} ${period}`;
   } catch {
-    return 'Previously saved';
+    return null;
   }
+}
+
+export function formatOfflineIndicatorText(lastUpdated?: string | null): string {
+  const formattedTime = formatCacheTime(lastUpdated);
+  if (formattedTime) {
+    return `Offline • Saved at ${formattedTime}`;
+  }
+  return 'Offline • Showing saved data';
 }
 
 export function OfflineIndicator({
@@ -35,7 +49,7 @@ export function OfflineIndicator({
       <View style={styles.left}>
         <CloudOff size={14} color={Colors.light.warning} />
         <Text style={styles.text}>
-          Offline • Saved at {formatRelativeTime(lastUpdated)}
+          {formatOfflineIndicatorText(lastUpdated)}
         </Text>
       </View>
       {handleAction && (
@@ -84,13 +98,15 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: Colors.light.warning, // Amber 800
     fontWeight: '600',
+    flexShrink: 1,
   },
   refreshButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingVertical: 2,
-    paddingHorizontal: 6,
+    minHeight: 32,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
     borderRadius: Radius.sm,
     backgroundColor: Colors.light.accentBg,
   },

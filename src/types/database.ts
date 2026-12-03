@@ -396,7 +396,7 @@ export type Database = {
       notifications: {
         Row: {
           id: string;
-          user_id: string | null;
+          user_id: string;
           site_id: string | null;
           title: string;
           message: string;
@@ -416,7 +416,7 @@ export type Database = {
         };
         Update: {
           id?: string;
-          user_id?: string | null;
+          user_id?: string;
           site_id?: string | null;
           title?: string;
           message?: string;

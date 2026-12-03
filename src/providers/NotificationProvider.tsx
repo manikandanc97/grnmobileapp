@@ -43,12 +43,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [stateUserId, setStateUserId] = useState<string | undefined>(currentUserId);
+  const [loading, setLoading] = useState<boolean>(Boolean(currentUserId));
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [activeBanner, setActiveBanner] = useState<NotificationItem | null>(null);
 
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isFetchingRef = useRef(false);
+  const requestIdRef = useRef(0);
+  const activeUserIdRef = useRef<string | undefined>(currentUserId);
 
   // Trigger temporary popup banner
   const triggerBanner = useCallback((item: NotificationItem) => {
@@ -70,58 +72,114 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     setActiveBanner(null);
   }, []);
 
-  // Fetch notifications
-  const loadNotifications = useCallback(async (isRefresh = false) => {
-    if (isFetchingRef.current) return;
-    isFetchingRef.current = true;
+  // Fetch notifications scoped to the current authenticated user
+  const loadNotifications = useCallback(
+    async (isRefresh = false, targetUserId: string | undefined = currentUserId) => {
+      if (!targetUserId) {
+        setNotifications([]);
+        setUnreadCount(0);
+        setStateUserId(undefined);
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
 
-    if (isRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
+      const myRequestId = ++requestIdRef.current;
 
-    try {
-      const [items, count] = await Promise.all([
-        getNotifications(50),
-        getUnreadNotificationsCount(),
-      ]);
-      setNotifications(items);
-      setUnreadCount(count);
-      dataSync.markClean('notifications');
-    } catch (err) {
-      console.warn('[NotificationProvider] Failed to load notifications:', err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-      isFetchingRef.current = false;
-    }
-  }, []);
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
 
-  // Initial load
+      try {
+        const [items, count] = await Promise.all([
+          getNotifications(50),
+          getUnreadNotificationsCount(),
+        ]);
+
+        // Discard stale responses if user changed or a newer request started
+        if (
+          requestIdRef.current !== myRequestId ||
+          activeUserIdRef.current !== targetUserId
+        ) {
+          return;
+        }
+
+        const scopedItems = items.filter((item) => item.user_id === targetUserId);
+        setNotifications(scopedItems);
+        setUnreadCount(count);
+        setStateUserId(targetUserId);
+        dataSync.markClean('notifications');
+      } catch (err) {
+        if (
+          requestIdRef.current === myRequestId &&
+          activeUserIdRef.current === targetUserId
+        ) {
+          console.warn('[NotificationProvider] Failed to load notifications:', err);
+        }
+      } finally {
+        if (
+          requestIdRef.current === myRequestId &&
+          activeUserIdRef.current === targetUserId
+        ) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [currentUserId]
+  );
+
+  // Immediately clear previous-account state and reload when authenticated user changes or signs out
   useEffect(() => {
+    activeUserIdRef.current = currentUserId;
+    requestIdRef.current += 1;
+
+    if (bannerTimerRef.current) {
+      clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
+
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadNotifications();
-  }, [loadNotifications]);
+    setNotifications([]);
+    setUnreadCount(0);
+    setActiveBanner(null);
+    setStateUserId(currentUserId);
+    setRefreshing(false);
 
-  // Realtime Supabase Channel Subscription
+    if (!currentUserId) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    void loadNotifications(false, currentUserId);
+  }, [currentUserId, loadNotifications]);
+
+  // Realtime Supabase Channel Subscription (strictly isolated to currentUserId)
   useEffect(() => {
+    if (!currentUserId) {
+      return;
+    }
+
     const channel = supabase
-      .channel('public:notifications')
+      .channel(`public:notifications:${currentUserId}`)
       .on(
         'postgres_changes',
         {
           event: '*',
           schema: 'public',
           table: 'notifications',
+          filter: `user_id=eq.${currentUserId}`,
         },
         (payload: any) => {
+          if (activeUserIdRef.current !== currentUserId) return;
           const { eventType, new: newRecord, old: oldRecord } = payload;
 
           if (eventType === 'INSERT') {
             const row = newRecord as NotificationItem;
-            // Check if notification is directed to this user or broadcast
-            if (!row.user_id || row.user_id === currentUserId) {
+            if (row.user_id === currentUserId) {
               setNotifications((prev) => {
                 if (prev.some((n) => n.id === row.id)) return prev;
                 return [row, ...prev];
@@ -131,33 +189,26 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
             }
           } else if (eventType === 'UPDATE') {
             const row = newRecord as NotificationItem;
-            setNotifications((prev) =>
-              prev.map((n) => (n.id === row.id ? { ...n, ...row } : n))
-            );
-            // Recalculate unread count
-            setNotifications((currentList) => {
-              const unread = currentList.filter((n) => !n.read).length;
-              setUnreadCount(unread);
-              return currentList;
-            });
+            if (row.user_id === currentUserId) {
+              setNotifications((prev) => {
+                const next = prev.map((n) => (n.id === row.id ? { ...n, ...row } : n));
+                setUnreadCount(next.filter((n) => !n.read).length);
+                return next;
+              });
+            }
           } else if (eventType === 'DELETE') {
             const id = oldRecord?.id;
             if (id) {
-              setNotifications((prev) => prev.filter((n) => n.id !== id));
-              setNotifications((currentList) => {
-                const unread = currentList.filter((n) => !n.read).length;
-                setUnreadCount(unread);
-                return currentList;
+              setNotifications((prev) => {
+                const next = prev.filter((n) => n.id !== id);
+                setUnreadCount(next.filter((n) => !n.read).length);
+                return next;
               });
             }
           }
         }
       )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          // Channel active
-        }
-      });
+      .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
@@ -166,9 +217,16 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   // In-app DataSync Event Bus Subscription (client-side zero-latency fallback)
   useEffect(() => {
+    if (!currentUserId) {
+      return;
+    }
+
     const unsubscribe = dataSync.subscribe('notifications', (event) => {
+      if (activeUserIdRef.current !== currentUserId) return;
+
       if (event.action === 'create') {
         const item = event.payload as NotificationItem;
+        if (item.user_id && item.user_id !== currentUserId) return;
         setNotifications((prev) => {
           if (prev.some((n) => n.id === item.id)) return prev;
           return [item, ...prev];
@@ -177,27 +235,26 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         triggerBanner(item);
       } else if (event.action === 'update') {
         const item = event.payload as NotificationItem;
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === item.id ? { ...n, ...item } : n))
-        );
-        setNotifications((currentList) => {
-          setUnreadCount(currentList.filter((n) => !n.read).length);
-          return currentList;
+        if (item.user_id && item.user_id !== currentUserId) return;
+        setNotifications((prev) => {
+          const next = prev.map((n) => (n.id === item.id ? { ...n, ...item } : n));
+          setUnreadCount(next.filter((n) => !n.read).length);
+          return next;
         });
       } else if (event.action === 'delete') {
         const { id } = event.payload as { id: string };
-        setNotifications((prev) => prev.filter((n) => n.id !== id));
-        setNotifications((currentList) => {
-          setUnreadCount(currentList.filter((n) => !n.read).length);
-          return currentList;
+        setNotifications((prev) => {
+          const next = prev.filter((n) => n.id !== id);
+          setUnreadCount(next.filter((n) => !n.read).length);
+          return next;
         });
       } else if (event.action === 'invalidate') {
-        loadNotifications(true);
+        void loadNotifications(true, currentUserId);
       }
     });
 
     return unsubscribe;
-  }, [triggerBanner, loadNotifications]);
+  }, [currentUserId, triggerBanner, loadNotifications]);
 
   // Mark single as read
   const markAsRead = useCallback(async (id: string) => {
@@ -257,14 +314,16 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const isOwnerAligned = Boolean(currentUserId && stateUserId === currentUserId);
+
   return (
     <NotificationContext.Provider
       value={{
-        notifications,
-        unreadCount,
+        notifications: isOwnerAligned ? notifications : [],
+        unreadCount: isOwnerAligned ? unreadCount : 0,
         loading,
         refreshing,
-        activeBanner,
+        activeBanner: isOwnerAligned ? activeBanner : null,
         dismissBanner,
         markAsRead,
         markAllAsRead,
