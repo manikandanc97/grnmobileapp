@@ -17,7 +17,7 @@ import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
 import { SiteSpendingChart } from '@/components/sites/SiteSpendingChart';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Money } from '@/components/ui/Money';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { SiteSpendingChartSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { Button } from '@/components/ui/Button';
 import { UiStyles } from '@/constants/uiStyles';
 import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
@@ -193,7 +193,7 @@ export function SiteOverviewTab({
               </View>
             </View>
             {budgetLoading ? (
-              <LoadingSkeleton type="card" height={148} />
+              <SiteSpendingChartSkeleton />
             ) : (
               <SiteSpendingChart
                 materialCost={budgetSummary.materialCost}

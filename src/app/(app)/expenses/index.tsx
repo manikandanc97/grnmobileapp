@@ -25,7 +25,7 @@ import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { SearchBar } from '@/components/ui/SearchBar';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { ExpensesListSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
@@ -295,13 +295,8 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
         )}
       </View>
 
-      {loading && !refreshing ? (
-        <View style={styles.loadingContainer}>
-          <LoadingSkeleton type="card" height={140} />
-          <LoadingSkeleton type="card" height={160} />
-          <LoadingSkeleton type="card" height={160} />
-          <LoadingSkeleton type="card" height={160} />
-        </View>
+      {loading && !refreshing && expenses.length === 0 ? (
+        <ExpensesListSkeleton count={4} />
       ) : error && expenses.length === 0 ? (
         (() => {
           const parsed = parseAppError(error);

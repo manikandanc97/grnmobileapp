@@ -12,7 +12,7 @@ import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SearchBar } from '@/components/ui/SearchBar';
 import { Money } from '@/components/ui/Money';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { SearchResultsSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { supabase } from '@/lib/supabase';
@@ -217,11 +217,7 @@ export default function SmartSearchScreen() {
       </View>
 
       {loading && results.length === 0 ? (
-        <View style={styles.loadingWrap}>
-          <LoadingSkeleton type="card" height={86} />
-          <LoadingSkeleton type="card" height={86} />
-          <LoadingSkeleton type="card" height={86} />
-        </View>
+        <SearchResultsSkeleton count={4} />
       ) : searchError ? (
         <ErrorState
           title="Search failed"
@@ -240,6 +236,7 @@ export default function SmartSearchScreen() {
             if (results.length >= limit) setLimit((l) => l + PAGE_SIZE);
           }}
           onEndReachedThreshold={0.4}
+          ListFooterComponent={loading && results.length > 0 ? <SearchResultsSkeleton count={2} /> : null}
           renderItem={({ item }) => (
             <Pressable
               onPress={() => handlePressResult(item)}

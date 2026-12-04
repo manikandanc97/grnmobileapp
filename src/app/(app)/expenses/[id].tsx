@@ -15,7 +15,7 @@ import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Money } from '@/components/ui/Money';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { ExpenseDetailsSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 
 import { parseSafeDate, formatDate as formatLibDate } from '@/lib/dateUtils';
@@ -79,14 +79,11 @@ export default function ExpenseDetailScreen() {
     );
   }
 
-  if (loading) {
+  if (loading && !expense) {
     return (
       <ScreenWrapper>
         <ScreenHeader title="Expense Details" showBack={true} />
-        <View style={styles.loadingContainer}>
-          <LoadingSkeleton type="card" height={200} />
-          <LoadingSkeleton type="card" height={300} />
-        </View>
+        <ExpenseDetailsSkeleton />
       </ScreenWrapper>
     );
   }

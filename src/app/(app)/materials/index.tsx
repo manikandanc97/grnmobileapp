@@ -41,7 +41,7 @@ import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { Money } from '@/components/ui/Money';
 import { Button } from '@/components/ui/Button';
 import { SearchBar } from '@/components/ui/SearchBar';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { MaterialsListSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
@@ -269,11 +269,8 @@ export default function MaterialsScreen() {
         />
       )}
 
-      {loading && !refreshing ? (
-        <View style={styles.loadingWrap}>
-          <LoadingSkeleton type="card" height={100} />
-          <LoadingSkeleton type="card" height={100} />
-        </View>
+      {loading && !refreshing && materials.length === 0 ? (
+        <MaterialsListSkeleton tab={activeTab} count={4} />
       ) : error && materials.length === 0 ? (
         (() => {
           const parsed = parseAppError(error);

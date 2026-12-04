@@ -9,7 +9,6 @@ import {
   Pressable,
   TextInput,
   Keyboard,
-  ActivityIndicator,
 } from 'react-native';
 import { router } from 'expo-router';
 import { IndianRupee, User, Check, Building2 } from 'lucide-react-native';
@@ -27,6 +26,7 @@ import {
 
 // Shared UI Architecture
 import { FormScreen } from '@/components/ui/FormScreen';
+import { ExpenseFormSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { OptionalDetails } from '@/components/ui/OptionalDetails';
 import { FormField } from '@/components/ui/FormField';
 import { TextField } from '@/components/ui/TextField';
@@ -321,13 +321,10 @@ export function ExpenseForm({
     return (
       <FormScreen
         title="Edit Expense"
-        subtitle="Loading expense details..."
+        subtitle="Update the expense details."
         showBack
       >
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={Colors.light.brand} />
-          <Text style={styles.loadingText}>Loading expense information...</Text>
-        </View>
+        <ExpenseFormSkeleton />
       </FormScreen>
     );
   }

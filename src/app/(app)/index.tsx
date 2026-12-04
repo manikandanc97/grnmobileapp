@@ -14,7 +14,7 @@ import { SiteItem } from '@/types/dashboard';
 import { useSites } from '@/hooks/useSites';
 import { useDashboard } from '@/hooks/useDashboard';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { DashboardSkeleton, ActiveSitesSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
@@ -89,22 +89,8 @@ export default function HomeDashboardScreen() {
             />
           }
         >
-          <OverviewSection
-            metricsData={metrics}
-            period={period}
-            onPeriodChange={setPeriod}
-            onCardPress={handleCardPress}
-            onViewAllOverview={() => router.push('/(app)/reports' as never)}
-          />
-
           {(loading || sitesLoading) && !refreshing && !metrics ? (
-            <View style={styles.loadingContainer}>
-              <View style={styles.loadingGrid}>
-                <LoadingSkeleton type="card" height={100} width="48%" />
-                <LoadingSkeleton type="card" height={100} width="48%" />
-              </View>
-              <LoadingSkeleton type="card" height={180} />
-            </View>
+            <DashboardSkeleton />
           ) : error && !metrics ? (
             (() => {
               const parsed = parseAppError(error);
@@ -124,6 +110,14 @@ export default function HomeDashboardScreen() {
             })()
           ) : (
             <>
+              <OverviewSection
+                metricsData={metrics}
+                period={period}
+                onPeriodChange={setPeriod}
+                onCardPress={handleCardPress}
+                onViewAllOverview={() => router.push('/(app)/reports' as never)}
+              />
+
               {isCached && (
                 <OfflineIndicator
                   lastUpdated={lastUpdated}
@@ -132,7 +126,9 @@ export default function HomeDashboardScreen() {
                 />
               )}
 
-              {sitesError && sites.length === 0 ? (
+              {sitesLoading && sites.length === 0 && !refreshing ? (
+                <ActiveSitesSkeleton count={2} />
+              ) : sitesError && sites.length === 0 ? (
                 <View style={styles.errorContainer}>
                   <ErrorState
                     title="Unable to load sites"

@@ -24,7 +24,7 @@ import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { SitesListSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { parseAppError } from '@/lib/errorHandler';
@@ -152,12 +152,8 @@ export default function SitesListScreen() {
         </Pressable>
       </View>
 
-      {loading && !refreshing ? (
-        <View style={styles.loadingContainer}>
-          <LoadingSkeleton type="card" height={92} />
-          <LoadingSkeleton type="card" height={92} />
-          <LoadingSkeleton type="card" height={92} />
-        </View>
+      {loading && !refreshing && sites.length === 0 ? (
+        <SitesListSkeleton count={4} />
       ) : error && sites.length === 0 ? (
         (() => {
           const parsed = parseAppError(error);

@@ -6,6 +6,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRow';
+import { ProfileSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { SignOutConfirmDialog } from '@/components/auth/SignOutConfirmDialog';
 import { TextField } from '@/components/ui/TextField';
 import { Button } from '@/components/ui/Button';
@@ -14,7 +15,7 @@ import { toast } from '@/lib/toast';
 import { Colors, Spacing, Typography, Radius, IconSizes, Shadows } from '@/constants/theme';
 
 export default function ProfileScreen() {
-  const { session, signOut } = useAuth();
+  const { session, loading: authLoading, signOut } = useAuth();
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [showNameEditor, setShowNameEditor] = useState(false);
@@ -80,35 +81,41 @@ export default function ProfileScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Main Avatar Section */}
-        <View style={styles.avatarSection}>
-          <View style={styles.mainAvatar}>
-            <Text style={styles.mainAvatarText}>{initials}</Text>
-          </View>
-          <Text style={styles.mainName}>{displayName}</Text>
-          <Text style={styles.mainEmail}>{email}</Text>
-          <View style={styles.providerBadge}>
-            <Text style={styles.providerText}>
-              {provider === 'google' ? 'Google Authenticated' : `${provider} Authenticated`}
-            </Text>
-          </View>
-        </View>
+        {authLoading && !user ? (
+          <ProfileSkeleton />
+        ) : (
+          <>
+            {/* Main Avatar Section */}
+            <View style={styles.avatarSection}>
+              <View style={styles.mainAvatar}>
+                <Text style={styles.mainAvatarText}>{initials}</Text>
+              </View>
+              <Text style={styles.mainName}>{displayName}</Text>
+              <Text style={styles.mainEmail}>{email}</Text>
+              <View style={styles.providerBadge}>
+                <Text style={styles.providerText}>
+                  {provider === 'google' ? 'Google Authenticated' : `${provider} Authenticated`}
+                </Text>
+              </View>
+            </View>
 
-        <SettingsGroup title="Account">
-          <SettingsRow
-            icon={<User size={IconSizes.sm} color={Colors.light.textSecondary} />}
-            title="Full Name"
-            value={displayName}
-            onPress={openNameEditor}
-          />
-          <SettingsRow
-            icon={<Mail size={IconSizes.sm} color={Colors.light.textSecondary} />}
-            title="Email"
-            value={email}
-            showChevron={false}
-            hideDivider
-          />
-        </SettingsGroup>
+            <SettingsGroup title="Account">
+              <SettingsRow
+                icon={<User size={IconSizes.sm} color={Colors.light.textSecondary} />}
+                title="Full Name"
+                value={displayName}
+                onPress={openNameEditor}
+              />
+              <SettingsRow
+                icon={<Mail size={IconSizes.sm} color={Colors.light.textSecondary} />}
+                title="Email"
+                value={email}
+                showChevron={false}
+                hideDivider
+              />
+            </SettingsGroup>
+          </>
+        )}
 
         <SettingsGroup title="App">
           <SettingsRow

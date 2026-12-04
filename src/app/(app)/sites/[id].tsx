@@ -43,7 +43,9 @@ import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { EntityActionMenu } from '@/components/actions/EntityActionMenu';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import {
+  SiteDetailsSkeleton,
+} from '@/components/skeletons/DetailAndFormSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
@@ -65,8 +67,8 @@ export default function SiteDetailsScreen() {
   const { site, loading, error, isOffline, isCached, lastUpdated, refetch: refetchSite } = useSiteDetails(id);
   const { materials, loading: materialsLoading, refetch: refetchMaterials } = useMaterials(id);
   const { budgetSummary, loading: budgetLoading, refetch: refetchBudget } = useSiteBudget(id);
-  const { expenses: siteExpenses, refetch: refetchExpenses } = useExpenses(id);
-  const { transactions: cashTransactions, summary: cashSummary } = useCashBook(id);
+  const { expenses: siteExpenses, loading: expensesLoading, refetch: refetchExpenses } = useExpenses(id);
+  const { transactions: cashTransactions, summary: cashSummary, loading: cashLoading } = useCashBook(id);
   const {
     labor,
     loading: laborLoading,
@@ -210,18 +212,33 @@ export default function SiteDetailsScreen() {
     );
   }
 
-  if (loading) {
+  const renderTabBar = () => (
+    <View style={styles.siteTabBar}>
+      {SITE_TABS.map((tab) => {
+        const isActive = activeTab === tab.key || (tab.key === 'labor' && activeTab === 'rates');
+        return (
+          <Pressable
+            key={tab.key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: isActive }}
+            onPress={() => setActiveTab(tab.key)}
+            style={[styles.siteTabItem, isActive && styles.siteTabItemActive]}
+          >
+            <Text style={[styles.siteTabText, isActive && styles.siteTabTextActive]}>{tab.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
+  if (loading && !site) {
     return (
       <ScreenWrapper>
-        <ScreenHeader title="Loading..." showBack onBack={handleBack} />
-        <View style={styles.loadingContainer}>
-          <LoadingSkeleton type="card" height={100} />
-          <LoadingSkeleton type="card" height={160} />
-          <View style={styles.flexRow}>
-            <LoadingSkeleton type="card" height={120} width="48%" />
-            <LoadingSkeleton type="card" height={120} width="48%" />
-          </View>
-        </View>
+        <ScreenHeader title="Site Details" subtitle="Loading project..." showBack onBack={handleBack} />
+        {renderTabBar()}
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+          <SiteDetailsSkeleton activeTab={activeTab} materialSubTab={materialSubTab} />
+        </ScrollView>
       </ScreenWrapper>
     );
   }
@@ -294,22 +311,7 @@ export default function SiteDetailsScreen() {
         />
       )}
 
-      <View style={styles.siteTabBar}>
-        {SITE_TABS.map((tab) => {
-          const isActive = activeTab === tab.key || (tab.key === 'labor' && activeTab === 'rates');
-          return (
-            <Pressable
-              key={tab.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: isActive }}
-              onPress={() => setActiveTab(tab.key)}
-              style={[styles.siteTabItem, isActive && styles.siteTabItemActive]}
-            >
-              <Text style={[styles.siteTabText, isActive && styles.siteTabTextActive]}>{tab.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      {renderTabBar()}
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         {activeTab === 'rates' && (
@@ -371,6 +373,7 @@ export default function SiteDetailsScreen() {
             labor={labor}
             cachedRecentRates={labourState.cachedRecentRates}
             materials={materials}
+            loading={laborLoading && materialsLoading && materials.length === 0 && !labor}
             onOpenRatesModal={labourState.handleOpenRatesModal}
           />
         )}
@@ -385,6 +388,11 @@ export default function SiteDetailsScreen() {
             siteExpenses={siteExpenses}
             totalSiteExpenses={totalSiteExpenses}
             pendingSiteExpenses={pendingSiteExpenses}
+            loading={
+              (budgetLoading && !budgetSummary) ||
+              (cashLoading && cashTransactions.length === 0 && !cashSummary) ||
+              (expensesLoading && siteExpenses.length === 0)
+            }
             onOpenAddExpense={opsModals.handleOpenAddExpenseModal}
             onOpenEditExpense={opsModals.handleOpenEditExpenseModal}
           />
@@ -530,15 +538,6 @@ export default function SiteDetailsScreen() {
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: {
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  flexRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: Spacing.md,
-  },
   errorContainer: {
     flex: 1,
     padding: Spacing.xl,

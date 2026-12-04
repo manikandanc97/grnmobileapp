@@ -20,7 +20,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SearchBar } from '@/components/ui/SearchBar';
 import { Button } from '@/components/ui/Button';
 import { DateField } from '@/components/ui/DateField';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { CashBookSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
@@ -215,12 +215,7 @@ export default function CashBookScreen() {
     return (
       <ScreenWrapper>
         <ScreenHeader title="Cash Book" subtitle={displaySiteName} showBack />
-        <View style={styles.content}>
-          <LoadingSkeleton type="card" height={160} />
-          <LoadingSkeleton type="card" height={90} />
-          <LoadingSkeleton type="card" height={90} />
-          <LoadingSkeleton type="card" height={90} />
-        </View>
+        <CashBookSkeleton count={4} />
       </ScreenWrapper>
     );
   }

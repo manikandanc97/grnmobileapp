@@ -19,7 +19,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
 import { DonutChart } from '@/components/ui/DonutChart';
 import { Button } from '@/components/ui/Button';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { ReportsSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { useSites } from '@/hooks/useSites';
 import { getSites } from '@/services/sites';
@@ -304,10 +304,7 @@ export default function ReportsScreen() {
       </View>
 
       {loading && !refreshing ? (
-        <View style={styles.loadingWrap}>
-          <LoadingSkeleton type="card" height={180} />
-          <LoadingSkeleton type="card" height={140} />
-        </View>
+        <ReportsSkeleton tab={activeTab} />
       ) : error ? (
         <ErrorState title="Unable to load reports" message={error} onRetry={fetchReportData} />
       ) : (

@@ -7,7 +7,6 @@ import {
   ScrollView,
   Pressable,
   RefreshControl,
-  ActivityIndicator,
   BackHandler,
 } from 'react-native';
 import { useRouter, usePathname, useFocusEffect } from 'expo-router';
@@ -26,6 +25,7 @@ import { formatDistanceToNow, isValid, parseISO } from 'date-fns';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { NotificationsSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
 import { useNotifications } from '@/hooks/useNotifications';
 import { NotificationType, NotificationItem } from '@/services/notifications';
@@ -239,10 +239,7 @@ export default function NotificationsScreen() {
         }
       >
         {loading && notifications.length === 0 ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={Colors.light.primary} />
-            <Text style={styles.loadingText}>Loading notifications...</Text>
-          </View>
+          <NotificationsSkeleton count={5} />
         ) : filteredNotifications.length === 0 ? (
           <EmptyState
             icon={<Bell size={48} color={Colors.light.textMuted} />}

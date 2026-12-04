@@ -9,7 +9,6 @@ import {
   Pressable,
   TextInput,
   Keyboard,
-  ActivityIndicator,
   Alert,
 } from 'react-native';
 import { router } from 'expo-router';
@@ -31,6 +30,7 @@ import { Money } from '@/components/ui/Money';
 
 // Shared UI Architecture
 import { FormScreen } from '@/components/ui/FormScreen';
+import { MaterialFormSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { OptionalDetails } from '@/components/ui/OptionalDetails';
 import { FormField } from '@/components/ui/FormField';
 import { TextField } from '@/components/ui/TextField';
@@ -426,13 +426,10 @@ export function MaterialForm({
     return (
       <FormScreen
         title="Edit Material"
-        subtitle="Loading material details..."
+        subtitle="Update the stock or purchase details."
         showBack
       >
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={Colors.light.brand} />
-          <Text style={styles.loadingText}>Loading material details...</Text>
-        </View>
+        <MaterialFormSkeleton />
       </FormScreen>
     );
   }

@@ -18,7 +18,7 @@ import {
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { WeeklySalarySkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { Button } from '@/components/ui/Button';
 import { useSites } from '@/hooks/useSites';
@@ -228,10 +228,7 @@ export default function WeeklySalaryScreen() {
       </View>
 
       {loading && !refreshing ? (
-        <View style={styles.loadingWrap}>
-          <LoadingSkeleton type="card" height={220} />
-          <LoadingSkeleton type="card" height={140} />
-        </View>
+        <WeeklySalarySkeleton />
       ) : error ? (
         <ErrorState title="Unable to load weekly report" message={error} onRetry={fetchWeekData} />
       ) : (

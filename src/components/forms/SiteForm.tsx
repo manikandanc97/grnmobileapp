@@ -36,6 +36,7 @@ import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 
 // Shared UI Architecture
 import { FormScreen } from '@/components/ui/FormScreen';
+import { SiteFormSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { FormField } from '@/components/ui/FormField';
 import { TextField } from '@/components/ui/TextField';
 import { DateField } from '@/components/ui/DateField';
@@ -368,13 +369,10 @@ export function SiteForm({
     return (
       <FormScreen
         title="Edit Site"
-        subtitle="Loading site information..."
+        subtitle="Update your site details."
         showBack
       >
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={Colors.light.brand} />
-          <Text style={styles.loadingText}>Loading site details...</Text>
-        </View>
+        <SiteFormSkeleton />
       </FormScreen>
     );
   }

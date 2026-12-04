@@ -25,7 +25,7 @@ import { FormField } from '@/components/ui/FormField';
 import { Button } from '@/components/ui/Button';
 import { DateField } from '@/components/ui/DateField';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { CashBookFormSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 
 import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
@@ -162,13 +162,8 @@ export default function EditCashTransactionScreen() {
   if (initialLoading) {
     return (
       <ScreenWrapper>
-        <ScreenHeader title="Edit Transaction" showBack />
-        <View style={styles.content}>
-          <LoadingSkeleton type="card" height={100} />
-          <LoadingSkeleton type="card" height={56} />
-          <LoadingSkeleton type="card" height={80} />
-          <LoadingSkeleton type="card" height={56} />
-        </View>
+        <ScreenHeader title="Edit Transaction" subtitle="Cash Book" showBack />
+        <CashBookFormSkeleton />
       </ScreenWrapper>
     );
   }

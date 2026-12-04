@@ -14,7 +14,7 @@ import { getRecordRoleShifts, getLaborShiftSummary } from '@/lib/laborShifts';
 import { getTodayLocalDateStr, formatDateHuman } from '@/lib/dateUtils';
 import { SiteLaborDailyRow } from '@/types/database';
 import { Money } from '@/components/ui/Money';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { SiteLabourTabSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { Button } from '@/components/ui/Button';
 import { UiStyles } from '@/constants/uiStyles';
 import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
@@ -71,8 +71,8 @@ export function SiteLabourTab({
         </Pressable>
       </View>
 
-      {laborLoading ? (
-        <LoadingSkeleton type="card" height={200} />
+      {laborLoading && !labor ? (
+        <SiteLabourTabSkeleton />
       ) : (
         <>
           <View style={styles.labourTableCard}>

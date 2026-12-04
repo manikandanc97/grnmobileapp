@@ -1,9 +1,9 @@
 import React, { useMemo } from 'react';
-import { View, StyleSheet } from 'react-native';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { useLocalSearchParams } from 'expo-router';
 import { useSites } from '@/hooks/useSites';
 import { MaterialForm } from '@/components/forms/MaterialForm';
+import { FormScreen } from '@/components/ui/FormScreen';
+import { MaterialFormSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { parseSafeDate } from '@/lib/dateUtils';
 
 export default function AddMaterialScreen() {
@@ -31,9 +31,9 @@ export default function AddMaterialScreen() {
 
   if (!resolvedSiteId && sitesLoading) {
     return (
-      <View style={styles.loader}>
-        <LoadingSkeleton type="card" height={300} />
-      </View>
+      <FormScreen title="Add Material" subtitle="Choose a site and enter the material quantity." showBack>
+        <MaterialFormSkeleton />
+      </FormScreen>
     );
   }
 
@@ -44,7 +44,3 @@ export default function AddMaterialScreen() {
     />
   );
 }
-
-const styles = StyleSheet.create({
-  loader: { flex: 1, padding: 24, paddingTop: 100 },
-});

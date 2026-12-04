@@ -28,7 +28,7 @@ import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Money } from '@/components/ui/Money';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { MaterialDetailsSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 
 import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
@@ -84,15 +84,11 @@ export default function MaterialDetailsScreen() {
     );
   }
 
-  if (loading) {
+  if (loading && !material) {
     return (
       <ScreenWrapper>
-        <ScreenHeader title="Loading..." showBack />
-        <View style={styles.loadingContainer}>
-          <LoadingSkeleton type="card" height={100} />
-          <LoadingSkeleton type="card" height={160} />
-          <LoadingSkeleton type="card" height={140} />
-        </View>
+        <ScreenHeader title="Material Details" showBack />
+        <MaterialDetailsSkeleton />
       </ScreenWrapper>
     );
   }

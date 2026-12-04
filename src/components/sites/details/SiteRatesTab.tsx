@@ -7,12 +7,14 @@ import { SiteLaborDailyRow } from '@/types/database';
 import { Button } from '@/components/ui/Button';
 import { UiStyles } from '@/constants/uiStyles';
 import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
+import { SiteRatesTabSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 
 interface SiteRatesTabProps {
   siteName: string;
   labor: SiteLaborDailyRow | null | undefined;
   cachedRecentRates: any | null;
   materials: MaterialItem[];
+  loading?: boolean;
   onOpenRatesModal: () => void;
 }
 
@@ -21,8 +23,12 @@ export function SiteRatesTab({
   labor,
   cachedRecentRates,
   materials,
+  loading,
   onOpenRatesModal,
 }: SiteRatesTabProps) {
+  if (loading) {
+    return <SiteRatesTabSkeleton />;
+  }
   return (
     <View style={styles.tabContent}>
       <View style={styles.subHeaderCard}>

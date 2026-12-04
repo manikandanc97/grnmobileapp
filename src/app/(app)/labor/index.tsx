@@ -10,7 +10,7 @@ import { LabourTopControls } from '@/components/labor/LabourTopControls';
 import { LabourModeToggle, LabourLumpSumCard } from '@/components/labor/LabourLumpSumCard';
 import { LabourDailyFooter } from '@/components/labor/LabourDailyFooter';
 import { LabourDatePickerModal } from '@/components/labor/LabourDatePickerModal';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { DailyLabourSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { parseAppError } from '@/lib/errorHandler';
@@ -80,12 +80,8 @@ export default function LabourAttendanceScreen() {
         />
       )}
 
-      {sitesLoading || (form.laborLoading && !form.labor) ? (
-        <View style={styles.loadingWrap}>
-          <LoadingSkeleton type="card" height={110} />
-          <LoadingSkeleton type="card" height={110} />
-          <LoadingSkeleton type="card" height={110} />
-        </View>
+      {(sitesLoading && activeSites.length === 0) || (form.laborLoading && !form.labor) ? (
+        <DailyLabourSkeleton />
       ) : sitesError && sites.length === 0 ? (
         <ErrorState
           title="Unable to load sites"

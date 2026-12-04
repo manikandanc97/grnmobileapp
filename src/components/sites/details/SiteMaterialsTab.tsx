@@ -5,7 +5,7 @@ import { Package, ShoppingCart, Boxes, Pencil, Trash2, X } from 'lucide-react-na
 import { MaterialItem } from '@/types/dashboard';
 import { MaterialStockSummary } from '@/services/materials';
 import { Money } from '@/components/ui/Money';
-import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
+import { SiteMaterialsTabSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { Button } from '@/components/ui/Button';
 import { UiStyles } from '@/constants/uiStyles';
 import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
@@ -74,8 +74,8 @@ export function SiteMaterialsTab({
         </Pressable>
       </View>
 
-      {materialsLoading ? (
-        <LoadingSkeleton type="card" height={160} />
+      {materialsLoading && siteStockList.length === 0 && filteredMaterials.length === 0 ? (
+        <SiteMaterialsTabSkeleton subTab={materialSubTab} />
       ) : materialSubTab === 'stock' ? (
         siteStockList.length === 0 ? (
           <View style={styles.emptyCard}>

@@ -10,6 +10,7 @@ import { Money } from '@/components/ui/Money';
 import { Button } from '@/components/ui/Button';
 import { UiStyles } from '@/constants/uiStyles';
 import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
+import { SiteCostCashTabSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 
 interface SiteCostCashTabProps {
   siteId: string;
@@ -20,6 +21,7 @@ interface SiteCostCashTabProps {
   siteExpenses: ExpenseWithSite[];
   totalSiteExpenses: number;
   pendingSiteExpenses: number;
+  loading?: boolean;
   onOpenAddExpense: () => void;
   onOpenEditExpense: (exp: ExpenseWithSite) => void;
 }
@@ -33,9 +35,13 @@ export function SiteCostCashTab({
   siteExpenses,
   totalSiteExpenses,
   pendingSiteExpenses,
+  loading,
   onOpenAddExpense,
   onOpenEditExpense,
 }: SiteCostCashTabProps) {
+  if (loading) {
+    return <SiteCostCashTabSkeleton />;
+  }
   return (
     <View style={styles.tabContent}>
       {budgetSummary && (
