@@ -136,7 +136,11 @@ export function useSiteOperationsModals({
       Alert.alert('Validation Error', 'Please enter a valid quantity');
       return;
     }
-    const price = parseFloat(matUnitPrice) || 0;
+    const price = matUnitPrice.trim() ? parseFloat(matUnitPrice) : 0;
+    if (isNaN(price) || price < 0) {
+      Alert.alert('Validation Error', 'Unit price cannot be negative');
+      return;
+    }
     const total = qty * price;
 
     setIsSavingMaterial(true);

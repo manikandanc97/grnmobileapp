@@ -3,6 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { SiteItem } from '@/types/dashboard';
 import { SiteRow } from '@/types/database';
 import { getSitesWithCache, getSiteById, transformSiteRow } from '@/services/sites';
+import { offlineStorage } from '@/services/offlineStorage';
 import { dataSync } from '@/lib/dataSync';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from './useNetworkStatus';
@@ -25,16 +26,20 @@ export function useSites(): UseSitesResult {
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
-  const [sites, setSites] = useState<SiteItem[]>([]);
-  const [rawSites, setRawSites] = useState<SiteRow[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const initialMem = userId ? offlineStorage.getMemory<SiteRow[]>(userId, 'sites_list') : null;
+  const [sites, setSites] = useState<SiteItem[]>(() =>
+    initialMem?.data ? initialMem.data.map(transformSiteRow) : [],
+  );
+  const [rawSites, setRawSites] = useState<SiteRow[]>(initialMem?.data ?? []);
+  const [loading, setLoading] = useState<boolean>(!initialMem?.data);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [isCached, setIsCached] = useState<boolean>(false);
-  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [isCached, setIsCached] = useState<boolean>(Boolean(initialMem?.data));
+  const [lastUpdated, setLastUpdated] = useState<string | null>(initialMem?.cachedAt ?? null);
 
   const isFetchingRef = useRef(false);
   const isMountedRef = useRef(true);
+  const hasSitesRef = useRef(Boolean(initialMem?.data));
 
   const loadData = useCallback(async (isRefresh = false, isSilent = false) => {
     if (isFetchingRef.current) return;
@@ -42,16 +47,30 @@ export function useSites(): UseSitesResult {
 
     if (isRefresh) {
       setRefreshing(true);
-    } else if (!isSilent) {
-      setLoading(true);
+    } else if (!isSilent && !hasSitesRef.current) {
+      if (userId) {
+        const cached = await offlineStorage.get<SiteRow[]>(userId, 'sites_list');
+        if (cached?.data && isMountedRef.current) {
+          setRawSites(cached.data);
+          setSites(cached.data.map(transformSiteRow));
+          setIsCached(true);
+          setLastUpdated(cached.cachedAt);
+          setLoading(false);
+          hasSitesRef.current = true;
+        }
+      }
+      if (!hasSitesRef.current && isMountedRef.current) {
+        setLoading(true);
+      }
     }
     setError(null);
 
     try {
-      const res = await getSitesWithCache(userId);
+      const res = await getSitesWithCache(userId, isRefresh);
       if (isMountedRef.current) {
         setRawSites(res.data);
         setSites(res.data.map(transformSiteRow));
+        hasSitesRef.current = true;
         setIsCached(res.isCached);
         setLastUpdated(res.cachedAt);
         dataSync.markClean('sites');
@@ -172,21 +191,33 @@ export function useSiteDetails(id: string | undefined): UseSiteDetailsResult {
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
-  const [site, setSite] = useState<SiteItem | null>(null);
-  const [rawSite, setRawSite] = useState<SiteRow | null>(null);
-  const [loading, setLoading] = useState<boolean>(Boolean(id));
+  const initialMem = (() => {
+    if (!userId || !id) return null;
+    const direct = offlineStorage.getMemory<SiteRow>(userId, `site_${id}`);
+    if (direct?.data) return direct;
+    const list = offlineStorage.getMemory<SiteRow[]>(userId, 'sites_list');
+    const match = list?.data?.find((s) => s.id === id);
+    return match ? { data: match, cachedAt: list!.cachedAt, ownerId: userId } : null;
+  })();
+
+  const [site, setSite] = useState<SiteItem | null>(() =>
+    initialMem?.data ? transformSiteRow(initialMem.data) : null,
+  );
+  const [rawSite, setRawSite] = useState<SiteRow | null>(initialMem?.data ?? null);
+  const [loading, setLoading] = useState<boolean>(Boolean(id) && !initialMem?.data);
   const [error, setError] = useState<string | null>(id ? null : 'Invalid site ID provided.');
-  const [isCached, setIsCached] = useState<boolean>(false);
-  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [isCached, setIsCached] = useState<boolean>(Boolean(initialMem?.data));
+  const [lastUpdated, setLastUpdated] = useState<string | null>(initialMem?.cachedAt ?? null);
 
   const isFetchingRef = useRef(false);
   const isMountedRef = useRef(true);
+  const hasSiteRef = useRef(Boolean(initialMem?.data));
 
   const loadDetail = useCallback(async (targetId: string, isSilent = false) => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
 
-    if (!isSilent) {
+    if (!isSilent && !hasSiteRef.current) {
       setLoading(true);
     }
     setError(null);
@@ -197,10 +228,12 @@ export function useSiteDetails(id: string | undefined): UseSiteDetailsResult {
         if (!data) {
           setSite(null);
           setRawSite(null);
+          hasSiteRef.current = false;
           setError('Site not found.');
         } else {
           setRawSite(data);
           setSite(transformSiteRow(data));
+          hasSiteRef.current = true;
           setIsCached(!networkStatus.getNetworkState().isConnected);
           setLastUpdated(data.updated_at || data.created_at || null);
         }

@@ -1,9 +1,10 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { Session, User } from '@supabase/supabase-js';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { supabase } from '@/lib/supabase';
 import { dataSync } from '@/lib/dataSync';
+import { clearAllCachedSignedUrls } from '@/services/siteImages';
 
 type AuthContextType = {
   session: Session | null;
@@ -26,6 +27,8 @@ export const useAuth = () => useContext(AuthContext);
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const lastUserIdRef = useRef<string | null>(null);
+  const authEventReceivedRef = useRef(false);
 
   const signOut = useCallback(async () => {
     try {
@@ -39,15 +42,35 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setLoading(false);
-    });
+    let mounted = true;
+
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        if (!mounted || authEventReceivedRef.current) return;
+        lastUserIdRef.current = session?.user?.id ?? null;
+        setSession(session);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!mounted || authEventReceivedRef.current) return;
+        lastUserIdRef.current = null;
+        setSession(null);
+        setLoading(false);
+      });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
-        if (event === 'SIGNED_OUT') {
+        authEventReceivedRef.current = true;
+        const nextUserId = session?.user?.id ?? null;
+        const prevUserId = lastUserIdRef.current;
+
+        if (event === 'SIGNED_OUT' || (prevUserId && nextUserId && prevUserId !== nextUserId)) {
           dataSync.clearAll();
+          clearAllCachedSignedUrls();
+        }
+
+        if (event === 'SIGNED_OUT') {
           try {
             if (Platform.OS !== 'web') {
               await GoogleSignin.signOut();
@@ -56,12 +79,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             // ignore if not signed in or already cleared
           }
         }
-        setSession(session);
-        setLoading(false);
+
+        lastUserIdRef.current = nextUserId;
+        if (mounted) {
+          setSession(session);
+          setLoading(false);
+        }
       }
     );
 
-    return () => subscription.unsubscribe();
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const user = session?.user ?? null;

@@ -14,7 +14,7 @@ export interface ExpenseCardProps {
   onDelete?: () => void;
 }
 
-export function ExpenseCard({ expense, onPress, onEdit, onDelete }: ExpenseCardProps) {
+export const ExpenseCard = React.memo(function ExpenseCard({ expense, onPress, onEdit, onDelete }: ExpenseCardProps) {
   const formattedDate = React.useMemo(() => {
     if (!expense.expenseDate) return '';
     const [y, m, d] = expense.expenseDate.split('-');
@@ -67,7 +67,7 @@ export function ExpenseCard({ expense, onPress, onEdit, onDelete }: ExpenseCardP
       </View>
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

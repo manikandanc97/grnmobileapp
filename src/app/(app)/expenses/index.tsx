@@ -345,6 +345,9 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
             data={filteredExpenses}
             keyExtractor={(item) => item.id}
             renderItem={renderExpense}
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={7}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
             ListHeaderComponent={renderHeader}

@@ -15,7 +15,7 @@ interface SiteCardProps {
   onDelete?: (site: SiteItem) => void;
 }
 
-export function SiteCard({ site, onPress, onEdit, onDelete }: SiteCardProps) {
+export const SiteCard = React.memo(function SiteCard({ site, onPress, onEdit, onDelete }: SiteCardProps) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -66,7 +66,7 @@ export function SiteCard({ site, onPress, onEdit, onDelete }: SiteCardProps) {
       </View>
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

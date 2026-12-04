@@ -3,7 +3,9 @@ import { ActivityItem } from '@/types/dashboard';
 import { calculateRecordLaborCount, calculateRecordLaborCost } from '@/services/siteLabor';
 import { offlineStorage } from './offlineStorage';
 import { networkStatus } from './networkStatus';
-import { formatDatabaseError } from './sites';
+import { formatDatabaseError, getSitesWithCache } from './sites';
+import { dataSync } from '@/lib/dataSync';
+import { getWithShortTtl } from '@/lib/requestCache';
 
 export type DashboardPeriod = 'today' | 'week' | 'month' | 'all';
 
@@ -110,145 +112,154 @@ export function getPeriodRange(period: DashboardPeriod): { startDate: string | n
 
 export async function getDashboardMetricsWithCache(
   userId?: string,
-  period: DashboardPeriod = 'month'
+  period: DashboardPeriod = 'month',
+  forceRefresh = false,
 ): Promise<DashboardMetricsResult> {
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `dashboard_metrics_${period}`;
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
-    try {
-      const { startDate, endDate, todayStr } = getPeriodRange(period);
+    return getWithShortTtl(
+      currentUserId,
+      cacheKey,
+      8_000,
+      async () => {
+        try {
+          const { startDate, endDate, todayStr } = getPeriodRange(period);
 
-      let expensesQuery = supabase
-        .from('expenses')
-        .select('site_id, amount, expense_date')
-        .is('deleted_at', null);
-      if (startDate) expensesQuery = expensesQuery.gte('expense_date', startDate);
-      if (endDate) expensesQuery = expensesQuery.lte('expense_date', endDate);
+          let expensesQuery = supabase
+            .from('expenses')
+            .select('site_id, amount, expense_date')
+            .is('deleted_at', null);
+          if (startDate) expensesQuery = expensesQuery.gte('expense_date', startDate);
+          if (endDate) expensesQuery = expensesQuery.lte('expense_date', endDate);
 
-      let materialsQuery = supabase
-        .from('materials')
-        .select('site_id, total_cost, quantity, unit_price, purchase_date, created_at')
-        .is('deleted_at', null);
-      if (startDate && endDate) {
-        materialsQuery = materialsQuery.or(
-          `and(purchase_date.gte.${startDate},purchase_date.lte.${endDate}),and(purchase_date.is.null,created_at.gte.${startDate}T00:00:00+05:30,created_at.lte.${endDate}T23:59:59.999+05:30)`
-        );
-      } else {
-        if (startDate) materialsQuery = materialsQuery.gte('purchase_date', startDate);
-        if (endDate) materialsQuery = materialsQuery.lte('purchase_date', endDate);
-      }
+          let materialsQuery = supabase
+            .from('materials')
+            .select('site_id, total_cost, quantity, unit_price, purchase_date, created_at')
+            .is('deleted_at', null);
+          if (startDate && endDate) {
+            materialsQuery = materialsQuery.or(
+              `and(purchase_date.gte.${startDate},purchase_date.lte.${endDate}),and(purchase_date.is.null,created_at.gte.${startDate}T00:00:00+05:30,created_at.lte.${endDate}T23:59:59.999+05:30)`
+            );
+          } else {
+            if (startDate) materialsQuery = materialsQuery.gte('purchase_date', startDate);
+            if (endDate) materialsQuery = materialsQuery.lte('purchase_date', endDate);
+          }
 
-      let laborQuery = supabase.from('site_labor_daily').select('*');
-      if (startDate) laborQuery = laborQuery.gte('work_date', startDate);
-      if (endDate) laborQuery = laborQuery.lte('work_date', endDate);
+          let laborQuery = supabase.from('site_labor_daily').select('*');
+          if (startDate) laborQuery = laborQuery.gte('work_date', startDate);
+          if (endDate) laborQuery = laborQuery.lte('work_date', endDate);
 
-      const [
-        sitesResult,
-        expensesResult,
-        materialsResult,
-        laborResult,
-        todayLaborResult,
-      ] = await Promise.all([
-        supabase.from('sites').select('id, name, status').is('deleted_at', null),
-        expensesQuery,
-        materialsQuery,
-        laborQuery,
-        supabase.from('site_labor_daily').select('*').eq('work_date', todayStr),
-      ]);
+          const [
+            sitesResult,
+            expensesResult,
+            materialsResult,
+            laborResult,
+          ] = await Promise.all([
+            typeof getSitesWithCache === 'function'
+              ? getSitesWithCache(currentUserId, forceRefresh)
+              : supabase.from('sites').select('id, name, status').is('deleted_at', null).then((r) => {
+                  if (r.error) throw r.error;
+                  return { data: r.data || [], isCached: false, cachedAt: null };
+                }),
+            expensesQuery,
+            materialsQuery,
+            laborQuery,
+          ]);
 
-      if (sitesResult.error) throw sitesResult.error;
-      if (expensesResult.error) throw expensesResult.error;
-      if (materialsResult.error) throw materialsResult.error;
-      if (laborResult.error) throw laborResult.error;
-      if (todayLaborResult.error) throw todayLaborResult.error;
+          if (expensesResult.error) throw expensesResult.error;
+          if (materialsResult.error) throw materialsResult.error;
+          if (laborResult.error) throw laborResult.error;
 
-      const sitesList = sitesResult.data || [];
-      const totalProjects = sitesList.length;
-      const activeSites = sitesList.filter((s) => s.status !== 'Completed' && s.status !== 'On Hold').length;
+          const sitesList = sitesResult.data || [];
+          const totalProjects = sitesList.length;
+          const activeSites = sitesList.filter((s) => s.status !== 'Completed' && s.status !== 'On Hold').length;
 
-      const siteMap = new Map<string, SiteCostBreakdownItem>();
-      sitesList.forEach((s) => {
-        siteMap.set(s.id, {
-          siteId: s.id,
-          siteName: s.name,
-          laborCost: 0,
-          materialCost: 0,
-          expenseCost: 0,
-          totalCost: 0,
-        });
-      });
+          const siteMap = new Map<string, SiteCostBreakdownItem>();
+          sitesList.forEach((s) => {
+            siteMap.set(s.id, {
+              siteId: s.id,
+              siteName: s.name,
+              laborCost: 0,
+              materialCost: 0,
+              expenseCost: 0,
+              totalCost: 0,
+            });
+          });
 
-      const expensesCost = (expensesResult.data || []).reduce((sum, item) => {
-        const entry = siteMap.get(item.site_id);
-        if (!entry) return sum;
-        const amt = Number(item.amount) || 0;
-        entry.expenseCost += amt;
-        entry.totalCost += amt;
-        return sum + amt;
-      }, 0);
+          const expensesCost = (expensesResult.data || []).reduce((sum, item) => {
+            const entry = siteMap.get(item.site_id);
+            if (!entry) return sum;
+            const amt = Number(item.amount) || 0;
+            entry.expenseCost += amt;
+            entry.totalCost += amt;
+            return sum + amt;
+          }, 0);
 
-      const materialCost = (materialsResult.data || []).reduce((sum, item) => {
-        const entry = siteMap.get(item.site_id);
-        if (!entry) return sum;
-        if (!isMaterialInPeriod(item, startDate, endDate)) return sum;
-        const amt = Number(item.total_cost) || (Number(item.quantity) || 0) * (Number(item.unit_price) || 0);
-        entry.materialCost += amt;
-        entry.totalCost += amt;
-        return sum + amt;
-      }, 0);
+          const materialCost = (materialsResult.data || []).reduce((sum, item) => {
+            const entry = siteMap.get(item.site_id);
+            if (!entry) return sum;
+            if (!isMaterialInPeriod(item, startDate, endDate)) return sum;
+            const amt = Number(item.total_cost) || (Number(item.quantity) || 0) * (Number(item.unit_price) || 0);
+            entry.materialCost += amt;
+            entry.totalCost += amt;
+            return sum + amt;
+          }, 0);
 
-      let laborWorkerDays = 0;
-      const laborCost = (laborResult.data || []).reduce((sum, item) => {
-        const entry = siteMap.get(item.site_id);
-        if (!entry) return sum;
-        const count = calculateRecordLaborCount(item);
-        const cost = calculateRecordLaborCost(item);
-        laborWorkerDays += count;
-        entry.laborCost += cost;
-        entry.totalCost += cost;
-        return sum + cost;
-      }, 0);
+          let laborWorkerDays = 0;
+          let totalActiveLabor = 0;
+          const laborCost = (laborResult.data || []).reduce((sum, item) => {
+            const entry = siteMap.get(item.site_id);
+            if (!entry) return sum;
+            const count = calculateRecordLaborCount(item);
+            const cost = calculateRecordLaborCost(item);
+            laborWorkerDays += count;
+            if (item.work_date === todayStr) {
+              totalActiveLabor += count;
+            }
+            entry.laborCost += cost;
+            entry.totalCost += cost;
+            return sum + cost;
+          }, 0);
 
-      const totalActiveLabor = (todayLaborResult.data || []).reduce((sum, item) => {
-        if (!siteMap.has(item.site_id)) return sum;
-        return sum + calculateRecordLaborCount(item);
-      }, 0);
+          const siteBreakdown = Array.from(siteMap.values())
+            .filter((item) => item.totalCost > 0)
+            .sort((a, b) => b.totalCost - a.totalCost);
 
-      const siteBreakdown = Array.from(siteMap.values())
-        .filter((item) => item.totalCost > 0)
-        .sort((a, b) => b.totalCost - a.totalCost);
+          const metrics: DashboardMetrics = {
+            period,
+            activeSites,
+            totalProjects,
+            totalActiveLabor,
+            laborWorkerDays,
+            laborCost,
+            materialCost,
+            thisMonthExpenses: expensesCost,
+            siteBreakdown,
+          };
 
-      const metrics: DashboardMetrics = {
-        period,
-        activeSites,
-        totalProjects,
-        totalActiveLabor,
-        laborWorkerDays,
-        laborCost,
-        materialCost,
-        thisMonthExpenses: expensesCost,
-        siteBreakdown,
-      };
+          if (currentUserId) {
+            await offlineStorage.set(currentUserId, cacheKey, metrics);
+          }
 
-      if (currentUserId) {
-        await offlineStorage.set(currentUserId, cacheKey, metrics);
-      }
-
-      return { data: metrics, isCached: false, cachedAt: null };
-    } catch (err) {
-      if (__DEV__) {
-        console.warn('[dashboard] Remote metrics fetch failed, trying cache:', err);
-      }
-      if (currentUserId) {
-        const cached = await offlineStorage.get<DashboardMetrics>(currentUserId, cacheKey);
-        if (cached && cached.data) {
-          return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
+          return { data: metrics, isCached: false, cachedAt: null };
+        } catch (err) {
+          if (__DEV__) {
+            console.warn('[dashboard] Remote metrics fetch failed, trying cache:', err);
+          }
+          if (currentUserId) {
+            const cached = await offlineStorage.get<DashboardMetrics>(currentUserId, cacheKey);
+            if (cached && cached.data) {
+              return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
+            }
+          }
+          throw new Error(formatDatabaseError(err, 'Failed to fetch dashboard metrics.'));
         }
-      }
-      throw new Error(formatDatabaseError(err, 'Failed to fetch dashboard metrics.'));
-    }
+      },
+      forceRefresh || dataSync.isStale('dashboard'),
+    );
   }
 
   // Offline

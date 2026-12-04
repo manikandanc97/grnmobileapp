@@ -127,15 +127,30 @@ const MENU_ITEMS: MenuItem[] = [
 
 export function DrawerProvider({ children }: { children: React.ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
-  const router = useRouter();
-  const pathname = usePathname();
-  const insets = useSafeAreaInsets();
 
   const openDrawer = useCallback(() => setIsOpen(true), []);
   const closeDrawer = useCallback(() => setIsOpen(false), []);
 
+  const drawerValue = useMemo(
+    () => ({ isOpen, openDrawer, closeDrawer }),
+    [isOpen, openDrawer, closeDrawer],
+  );
+
+  return (
+    <DrawerContext.Provider value={drawerValue}>
+      {children}
+      {isOpen && <DrawerModal onClose={closeDrawer} />}
+    </DrawerContext.Provider>
+  );
+}
+
+function DrawerModal({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const insets = useSafeAreaInsets();
+
   const handleNavigate = (route: string) => {
-    setIsOpen(false);
+    onClose();
     router.push(route as never);
   };
 
@@ -146,102 +161,94 @@ export function DrawerProvider({ children }: { children: React.ReactNode }) {
     return item.matchPrefixes.some((prefix) => pathname.startsWith(prefix));
   };
 
-  const drawerValue = useMemo(
-    () => ({ isOpen, openDrawer, closeDrawer }),
-    [isOpen, openDrawer, closeDrawer],
-  );
-
   return (
-    <DrawerContext.Provider value={drawerValue}>
-      {children}
-      <Modal
-        visible={isOpen}
-        animationType="fade"
-        transparent
-        statusBarTranslucent
-        onRequestClose={closeDrawer}
-      >
-        <View style={styles.overlay}>
-          <View
-            style={[
-              styles.drawer,
-              {
-                paddingTop: Math.max(insets.top, 16),
-                paddingBottom: Math.max(insets.bottom, 16),
-              },
-            ]}
-          >
-            {/* Header */}
-            <View style={styles.header}>
-              <View style={styles.brandRow}>
-                <BrandMark size={38} />
-                <View style={styles.brandText}>
-                  <Text style={styles.brandTitle}>GRN CONSTRUCTION</Text>
-                  <Text style={styles.brandSubtitle}>Construction Management</Text>
-                </View>
+    <Modal
+      visible
+      animationType="fade"
+      transparent
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View style={styles.overlay}>
+        <View
+          style={[
+            styles.drawer,
+            {
+              paddingTop: Math.max(insets.top, 16),
+              paddingBottom: Math.max(insets.bottom, 16),
+            },
+          ]}
+        >
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={styles.brandRow}>
+              <BrandMark size={38} />
+              <View style={styles.brandText}>
+                <Text style={styles.brandTitle}>GRN CONSTRUCTION</Text>
+                <Text style={styles.brandSubtitle}>Construction Management</Text>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close menu"
-                onPress={closeDrawer}
-                style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
-              >
-                <X size={20} color={Colors.light.textSecondary} />
-              </Pressable>
             </View>
-
-            {/* Menu Items */}
-            <ScrollView
-              style={styles.scroll}
-              contentContainerStyle={styles.scrollContent}
-              showsVerticalScrollIndicator={false}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close menu"
+              onPress={onClose}
+              style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
             >
-              {MENU_ITEMS.map((item) => {
-                const active = isRouteActive(item);
-                const Icon = item.Icon;
-                return (
-                  <Pressable
-                    key={item.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${item.title}, ${item.subtitle}`}
-                    onPress={() => handleNavigate(item.route)}
-                    style={({ pressed }) => [
-                      styles.menuItem,
-                      active && styles.menuItemActive,
-                      pressed && styles.menuItemPressed,
-                    ]}
-                  >
-                    <View style={[styles.iconBox, active && styles.iconBoxActive]}>
-                      <Icon
-                        size={20}
-                        color={active ? Colors.light.onPrimary : Colors.light.brand}
-                        strokeWidth={active ? 2.2 : 1.8}
-                      />
-                    </View>
-                    <View style={styles.itemText}>
-                      <Text style={[styles.itemTitle, active && styles.itemTitleActive]}>
-                        {item.title}
-                      </Text>
-                      <Text style={styles.itemSubtitle}>{item.subtitle}</Text>
-                    </View>
-                    <ChevronRight
-                      size={16}
-                      color={active ? Colors.light.brand : Colors.light.textMuted}
-                    />
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+              <X size={20} color={Colors.light.textSecondary} />
+            </Pressable>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss navigation menu"
-            style={styles.backdrop}
-            onPress={closeDrawer}
-          />
+
+          {/* Menu Items */}
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {MENU_ITEMS.map((item) => {
+              const active = isRouteActive(item);
+              const Icon = item.Icon;
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.title}, ${item.subtitle}`}
+                  onPress={() => handleNavigate(item.route)}
+                  style={({ pressed }) => [
+                    styles.menuItem,
+                    active && styles.menuItemActive,
+                    pressed && styles.menuItemPressed,
+                  ]}
+                >
+                  <View style={[styles.iconBox, active && styles.iconBoxActive]}>
+                    <Icon
+                      size={20}
+                      color={active ? Colors.light.onPrimary : Colors.light.brand}
+                      strokeWidth={active ? 2.2 : 1.8}
+                    />
+                  </View>
+                  <View style={styles.itemText}>
+                    <Text style={[styles.itemTitle, active && styles.itemTitleActive]}>
+                      {item.title}
+                    </Text>
+                    <Text style={styles.itemSubtitle}>{item.subtitle}</Text>
+                  </View>
+                  <ChevronRight
+                    size={16}
+                    color={active ? Colors.light.brand : Colors.light.textMuted}
+                  />
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
-      </Modal>
-    </DrawerContext.Provider>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss navigation menu"
+          style={styles.backdrop}
+          onPress={onClose}
+        />
+      </View>
+    </Modal>
   );
 }
 

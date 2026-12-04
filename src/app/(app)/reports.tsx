@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/Button';
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { useSites } from '@/hooks/useSites';
+import { getSites } from '@/services/sites';
 import { supabase } from '@/lib/supabase';
 import { calculateRecordLaborCount } from '@/lib/laborShifts';
 import {
@@ -114,7 +115,7 @@ export default function ReportsScreen() {
         getExpenses(siteFilter),
         siteFilter
           ? Promise.resolve({ data: [{ id: siteFilter }], error: null })
-          : supabase.from('sites').select('id').is('deleted_at', null),
+          : getSites().then((list) => ({ data: list.map((s) => ({ id: s.id })), error: null })),
       ]);
 
       if (laborRes.error) throw laborRes.error;

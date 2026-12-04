@@ -7,6 +7,7 @@ export interface CachedRecord<T> {
 }
 
 const CACHE_KEY_PREFIX = '@grn_cache_';
+const memoryCache = new Map<string, CachedRecord<unknown>>();
 
 /**
  * Returns a secure, account-isolated storage key
@@ -28,6 +29,7 @@ export const offlineStorage = {
         ownerId: userId,
       };
       const storageKey = buildKey(userId, key);
+      memoryCache.set(storageKey, record);
       await AsyncStorage.setItem(storageKey, JSON.stringify(record));
     } catch (err) {
       if (__DEV__) {
@@ -37,11 +39,35 @@ export const offlineStorage = {
   },
 
   /**
+   * Synchronous L1 memory cache lookup with strict account boundary check.
+   */
+  getMemory<T>(userId: string, key: string): CachedRecord<T> | null {
+    if (!userId) return null;
+    const storageKey = buildKey(userId, key);
+    const mem = memoryCache.get(storageKey) as CachedRecord<T> | undefined;
+    if (!mem) return null;
+    if (mem.ownerId !== userId) {
+      memoryCache.delete(storageKey);
+      return null;
+    }
+    return mem;
+  },
+
+  /**
    * Retrieve cached data. Returns null if not found, invalid, or belonging to another user.
    */
   async get<T>(userId: string, key: string): Promise<CachedRecord<T> | null> {
     try {
       const storageKey = buildKey(userId, key);
+      const mem = memoryCache.get(storageKey) as CachedRecord<T> | undefined;
+      if (mem) {
+        if (mem.ownerId !== userId) {
+          memoryCache.delete(storageKey);
+          return null;
+        }
+        return mem;
+      }
+
       const raw = await AsyncStorage.getItem(storageKey);
       if (!raw) return null;
 
@@ -54,6 +80,7 @@ export const offlineStorage = {
         return null;
       }
 
+      memoryCache.set(storageKey, record);
       return record;
     } catch (err) {
       if (__DEV__) {
@@ -69,6 +96,7 @@ export const offlineStorage = {
   async remove(userId: string, key: string): Promise<void> {
     try {
       const storageKey = buildKey(userId, key);
+      memoryCache.delete(storageKey);
       await AsyncStorage.removeItem(storageKey);
     } catch (err) {
       if (__DEV__) {
@@ -78,12 +106,24 @@ export const offlineStorage = {
   },
 
   /**
+   * Clear in-memory L1 cache (e.g. on logout or account switch).
+   */
+  clearMemory(): void {
+    memoryCache.clear();
+  },
+
+  /**
    * Purge all cached data associated with a specific user (e.g. upon user request or data reset)
    */
   async clearUser(userId: string): Promise<void> {
     try {
-      const allKeys = await AsyncStorage.getAllKeys();
       const userPrefix = `${CACHE_KEY_PREFIX}${userId}_`;
+      for (const k of memoryCache.keys()) {
+        if (k.startsWith(userPrefix)) {
+          memoryCache.delete(k);
+        }
+      }
+      const allKeys = await AsyncStorage.getAllKeys();
       const userKeys = allKeys.filter((k) => k.startsWith(userPrefix));
       if (userKeys.length > 0) {
         await AsyncStorage.multiRemove(userKeys);

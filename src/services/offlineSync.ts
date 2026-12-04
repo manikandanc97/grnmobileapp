@@ -17,6 +17,7 @@ class OfflineSyncEngine {
   private isSyncing = false;
   private listeners: Set<SyncStateListener> = new Set();
   private autoSyncBound = false;
+  private autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     this.setupAutoSync();
@@ -54,8 +55,12 @@ class OfflineSyncEngine {
 
     networkStatus.subscribe((state) => {
       if (state.isConnected && state.status === 'connected') {
-        // Debounce slightly to ensure connection is steady
-        setTimeout(() => {
+        // Debounce slightly to ensure connection is steady and coalesce rapid reconnect events
+        if (this.autoSyncTimer) {
+          clearTimeout(this.autoSyncTimer);
+        }
+        this.autoSyncTimer = setTimeout(() => {
+          this.autoSyncTimer = null;
           this.syncPendingOperations();
         }, 1500);
       }

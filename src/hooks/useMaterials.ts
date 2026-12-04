@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { MaterialItem } from '@/types/dashboard';
-import { getMaterialsWithCache, getMaterialById } from '@/services/materials';
+import { getMaterialsWithCache, getMaterialById, transformMaterialRow } from '@/services/materials';
+import { offlineStorage } from '@/services/offlineStorage';
 import { dataSync } from '@/lib/dataSync';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from './useNetworkStatus';
@@ -56,12 +57,30 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
       if (isRefresh) {
         setRefreshing(true);
       } else if (!isSilent) {
-        setLoading(true);
+        let showedCache = false;
+        if (userId) {
+          const cached = await offlineStorage.get<any[]>(userId, `materials_${targetSiteId || 'all'}`);
+          if (
+            cached?.data &&
+            isMountedRef.current &&
+            requestIdRef.current === myRequestId &&
+            activeSiteIdRef.current === targetSiteId
+          ) {
+            setMaterials(cached.data.map(transformMaterialRow));
+            setIsCached(true);
+            setLastUpdated(cached.cachedAt);
+            setLoading(false);
+            showedCache = true;
+          }
+        }
+        if (!showedCache && isMountedRef.current && requestIdRef.current === myRequestId) {
+          setLoading(true);
+        }
       }
       setError(null);
 
       try {
-        const res = await getMaterialsWithCache(targetSiteId, userId);
+        const res = await getMaterialsWithCache(targetSiteId, userId, isRefresh);
         if (
           !isMountedRef.current ||
           requestIdRef.current !== myRequestId ||

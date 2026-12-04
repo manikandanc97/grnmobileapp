@@ -8,6 +8,7 @@ import {
   getCashTransactionsWithCache,
   getCashBookSummaryWithCache,
   getCashBookPeriodSummary,
+  computeCashBookSummaryFromRows,
   computeRunningBalance,
 } from '@/services/cashBook';
 import { dataSync } from '@/lib/dataSync';
@@ -79,20 +80,29 @@ export function useCashBook(
       try {
         const fromDate = filters?.fromDate;
         const toDate = filters?.toDate;
+        const hasFilters = Boolean(
+          fromDate || toDate || filters?.searchQuery?.trim() || filters?.transactionType
+        );
 
-        const [txRes, summaryRes] = await Promise.all([
-          getCashTransactionsWithCache(
-            siteId,
-            {
-              fromDate,
-              toDate,
-              searchQuery: filters?.searchQuery,
-              transactionType: filters?.transactionType,
-            },
-            userId,
-          ),
-          getCashBookSummaryWithCache(siteId, userId),
-        ]);
+        const txRes = await getCashTransactionsWithCache(
+          siteId,
+          {
+            fromDate,
+            toDate,
+            searchQuery: filters?.searchQuery,
+            transactionType: filters?.transactionType,
+          },
+          userId,
+          isRefresh,
+        );
+
+        const summaryRes = hasFilters
+          ? await getCashBookSummaryWithCache(siteId, userId, isRefresh)
+          : {
+              data: computeCashBookSummaryFromRows(txRes.data),
+              isCached: txRes.isCached,
+              cachedAt: txRes.cachedAt,
+            };
 
         let rawPeriod: CashBookPeriodSummary | null = null;
         if (fromDate && toDate) {

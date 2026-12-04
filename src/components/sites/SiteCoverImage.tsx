@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, StyleSheet, ActivityIndicator, StyleProp, ImageStyle, ViewStyle } from 'react-native';
 import { Image, ImageContentFit } from 'expo-image';
-import { getSiteCoverImageUrl } from '@/services/siteImages';
+import { getSiteCoverImageUrl, getCachedSiteCoverImageUrl } from '@/services/siteImages';
 import { Colors } from '@/constants/theme';
 
 interface SiteCoverImageProps {
@@ -25,9 +25,10 @@ export function SiteCoverImage({
 }: SiteCoverImageProps) {
   const [signedState, setSignedState] = useState<{ path: string; url: string | null } | null>(null);
   const retriedForPathRef = useRef<string | null>(null);
+  const memUrl = coverImagePath && !localUri ? getCachedSiteCoverImageUrl(coverImagePath) : null;
 
   useEffect(() => {
-    if (localUri || !coverImagePath) return;
+    if (localUri || !coverImagePath || memUrl) return;
 
     let cancelled = false;
     getSiteCoverImageUrl(coverImagePath)
@@ -45,11 +46,11 @@ export function SiteCoverImage({
     return () => {
       cancelled = true;
     };
-  }, [coverImagePath, localUri]);
+  }, [coverImagePath, localUri, memUrl]);
 
   const signedUrl =
-    coverImagePath && signedState?.path === coverImagePath ? signedState.url : null;
-  const loading = Boolean(coverImagePath && !localUri && signedState?.path !== coverImagePath);
+    memUrl || (coverImagePath && signedState?.path === coverImagePath ? signedState.url : null);
+  const loading = Boolean(coverImagePath && !localUri && !memUrl && signedState?.path !== coverImagePath);
   const effectiveUri = localUri || signedUrl || fallbackUrl || null;
 
   if (!effectiveUri && !loading) {
@@ -61,10 +62,11 @@ export function SiteCoverImage({
       {effectiveUri && (
         <Image
           source={{ uri: effectiveUri }}
+          recyclingKey={coverImagePath || fallbackUrl || undefined}
           style={[styles.fill, style]}
           contentFit={contentFit}
           cachePolicy="memory-disk"
-          transition={180}
+          transition={120}
           onError={() => {
             if (!localUri && coverImagePath && retriedForPathRef.current !== coverImagePath) {
               retriedForPathRef.current = coverImagePath;

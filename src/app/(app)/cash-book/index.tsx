@@ -12,7 +12,7 @@ import { Plus, BookOpen, TrendingUp, TrendingDown, X } from 'lucide-react-native
 
 import { useCashBook, CashTransactionWithBalance } from '@/hooks/useCashBook';
 import { deleteCashTransaction } from '@/services/cashBook';
-import { useSiteDetails, useSites } from '@/hooks/useSites';
+import { useSites } from '@/hooks/useSites';
 import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
 
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
@@ -49,8 +49,11 @@ export default function CashBookScreen() {
   }, [userSiteId, params.siteId, sites]);
 
   const siteId = selectedSiteId;
-  const { site } = useSiteDetails(siteId);
-  const displaySiteName = params.siteName || site?.name || 'Site';
+  const selectedSite = useMemo(
+    () => sites.find((s) => s.id === siteId),
+    [sites, siteId],
+  );
+  const displaySiteName = params.siteName || selectedSite?.name || 'Site';
 
   // Filter state — stored as YYYY-MM-DD strings internally
   const [searchQuery, setSearchQuery] = useState('');
@@ -282,6 +285,9 @@ export default function CashBookScreen() {
         data={transactions}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
+        initialNumToRender={12}
+        maxToRenderPerBatch={12}
+        windowSize={7}
         ListHeaderComponent={ListHeader}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}

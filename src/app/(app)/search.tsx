@@ -66,8 +66,9 @@ export default function SmartSearchScreen() {
       if (activeTab === 'purchase') {
         let req = supabase
           .from('materials')
-          .select('*, sites(name)')
+          .select('*, sites!inner(name, deleted_at)')
           .is('deleted_at', null)
+          .is('sites.deleted_at', null)
           .order('created_at', { ascending: false })
           .limit(limit);
         const orFilter = buildPostgrestIlikeOrFilter(['name', 'supplier', 'category'], q);
@@ -95,8 +96,9 @@ export default function SmartSearchScreen() {
       } else if (activeTab === 'stock') {
         let req = supabase
           .from('materials')
-          .select('*, sites(name)')
+          .select('*, sites!inner(name, deleted_at)')
           .is('deleted_at', null)
+          .is('sites.deleted_at', null)
           .limit(200);
         const orFilter = buildPostgrestIlikeOrFilter(['name', 'category'], q);
         if (orFilter) {
@@ -122,8 +124,9 @@ export default function SmartSearchScreen() {
       } else {
         let req = supabase
           .from('expenses')
-          .select('*, sites(name)')
+          .select('*, sites!inner(name, deleted_at)')
           .is('deleted_at', null)
+          .is('sites.deleted_at', null)
           .order('expense_date', { ascending: false })
           .limit(limit);
         const orFilter = buildPostgrestIlikeOrFilter(['title', 'category', 'vendor', 'notes'], q);
@@ -229,6 +232,9 @@ export default function SmartSearchScreen() {
         <FlatList
           data={results}
           keyExtractor={(item) => item.id}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={7}
           contentContainerStyle={styles.listContent}
           onEndReached={() => {
             if (results.length >= limit) setLimit((l) => l + PAGE_SIZE);

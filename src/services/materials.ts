@@ -1,8 +1,9 @@
 import { supabase } from '@/lib/supabase';
-import { Database, MaterialRow, MaterialMovementRow } from '@/types/database';
+import { Database, MaterialRow, MaterialMovementRow, SiteRow } from '@/types/database';
 import { formatDatabaseError } from './sites';
 import { MaterialItem, MaterialCategory, MaterialUnit, MaterialStatus } from '@/types/dashboard';
 import { dataSync } from '@/lib/dataSync';
+import { getWithShortTtl } from '@/lib/requestCache';
 import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
@@ -75,59 +76,92 @@ export interface MaterialsFetchResult {
   cachedAt: string | null;
 }
 
-export async function getMaterialsWithCache(siteId?: string, userId?: string): Promise<MaterialsFetchResult> {
+async function filterCachedMaterialsByActiveSites(
+  userId: string,
+  items: any[],
+): Promise<any[]> {
+  try {
+    const sitesCached = await offlineStorage.get<SiteRow[]>(userId, 'sites_list');
+    if (!sitesCached || !Array.isArray(sitesCached.data)) {
+      return items;
+    }
+    const activeSiteIds = new Set(
+      sitesCached.data.filter((s) => !s.deleted_at).map((s) => s.id),
+    );
+    return items.filter((m) => activeSiteIds.has(m.site_id));
+  } catch {
+    return items;
+  }
+}
+
+export async function getMaterialsWithCache(
+  siteId?: string,
+  userId?: string,
+  forceRefresh = false,
+): Promise<MaterialsFetchResult> {
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `materials_${siteId || 'all'}`;
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
-    try {
-      let query = supabase
-        .from('materials')
-        .select('*, sites(name)')
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false });
+    return getWithShortTtl(
+      currentUserId,
+      cacheKey,
+      10_000,
+      async () => {
+        try {
+          let query = supabase
+            .from('materials')
+            .select('*, sites!inner(name, deleted_at)')
+            .is('deleted_at', null)
+            .is('sites.deleted_at', null)
+            .order('created_at', { ascending: false });
 
-      if (siteId) {
-        query = query.eq('site_id', siteId);
-      }
+          if (siteId) {
+            query = query.eq('site_id', siteId);
+          }
 
-      const { data, error } = await query;
-      if (error || !data) throw error || new Error('Failed to save material.');
+          const { data, error } = await query;
+          if (error || !data) throw error || new Error('Failed to fetch materials.');
 
-      const rawItems = (data || []) as any[];
-      if (currentUserId) {
-        await offlineStorage.set(currentUserId, cacheKey, rawItems);
-      }
-      return {
-        data: rawItems.map(transformMaterialRow),
-        isCached: false,
-        cachedAt: null,
-      };
-    } catch (err) {
-      if (__DEV__) {
-        console.warn('[materials] Remote fetch failed, trying cache:', err);
-      }
-      if (currentUserId) {
-        const cached = await offlineStorage.get<any[]>(currentUserId, cacheKey);
-        if (cached && cached.data) {
+          const rawItems = (data || []) as any[];
+          if (currentUserId) {
+            await offlineStorage.set(currentUserId, cacheKey, rawItems);
+          }
           return {
-            data: cached.data.map(transformMaterialRow),
-            isCached: true,
-            cachedAt: cached.cachedAt,
+            data: rawItems.map(transformMaterialRow),
+            isCached: false,
+            cachedAt: null,
           };
+        } catch (err) {
+          if (__DEV__) {
+            console.warn('[materials] Remote fetch failed, trying cache:', err);
+          }
+          if (currentUserId) {
+            const cached = await offlineStorage.get<any[]>(currentUserId, cacheKey);
+            if (cached && cached.data) {
+              const scoped = await filterCachedMaterialsByActiveSites(currentUserId, cached.data);
+              return {
+                data: scoped.map(transformMaterialRow),
+                isCached: true,
+                cachedAt: cached.cachedAt,
+              };
+            }
+          }
+          throw new Error(formatDatabaseError(err, 'Failed to fetch materials from database.'));
         }
-      }
-      throw new Error(formatDatabaseError(err, 'Failed to fetch materials from database.'));
-    }
+      },
+      forceRefresh || dataSync.isStale('materials'),
+    );
   }
 
   // Offline
   if (currentUserId) {
     const cached = await offlineStorage.get<any[]>(currentUserId, cacheKey);
     if (cached && cached.data) {
+      const scoped = await filterCachedMaterialsByActiveSites(currentUserId, cached.data);
       return {
-        data: cached.data.map(transformMaterialRow),
+        data: scoped.map(transformMaterialRow),
         isCached: true,
         cachedAt: cached.cachedAt,
       };
@@ -150,12 +184,13 @@ export async function getMaterialById(id: string, userId?: string): Promise<Mate
     try {
       const { data, error } = await supabase
         .from('materials')
-        .select('*, sites(name)')
+        .select('*, sites!inner(name, deleted_at)')
         .eq('id', id)
         .is('deleted_at', null)
+        .is('sites.deleted_at', null)
         .maybeSingle();
 
-      if (error || !data) throw error || new Error('Failed to save material.');
+      if (error) throw error;
       if (!data) return null;
 
       if (currentUserId) {
@@ -304,6 +339,12 @@ export async function createMaterial(params: CreateMaterialParams, userId?: stri
       });
 
       const transformed = transformMaterialRow(optimisticRow);
+
+      const cacheKey = `materials_${params.site_id}`;
+      const cached = await offlineStorage.get<any[]>(currentUserId, cacheKey);
+      const list = cached?.data || [];
+      await offlineStorage.set(currentUserId, cacheKey, [optimisticRow, ...list]);
+
       dataSync.notify({ entity: 'materials', action: 'create', payload: transformed });
       return transformed;
     }
@@ -424,26 +465,55 @@ export interface MaterialStockSummary {
   totalPurchaseCost: number;
 }
 
-export async function getMaterialMovements(siteId?: string): Promise<MaterialMovementRow[]> {
-  if (!networkStatus.getNetworkState().isConnected) return [];
-  try {
-    let query = supabase
-      .from('material_movements')
-      .select('*')
-      .order('movement_date', { ascending: false });
-    if (siteId) query = query.eq('site_id', siteId);
-    const { data, error } = await query;
-    if (error) {
-      // Gracefully return empty if migration 014 not yet applied
-      if (String(error.code || '') === '42P01' || String(error.message || '').includes('does not exist')) {
-        return [];
-      }
-      throw error;
+export async function getMaterialMovements(
+  siteId?: string,
+  userId?: string,
+  forceRefresh = false,
+): Promise<MaterialMovementRow[]> {
+  const currentUserId = await resolveUserId(userId);
+  const cacheKey = `material_movements_${siteId || 'all'}`;
+  if (!networkStatus.getNetworkState().isConnected) {
+    if (currentUserId) {
+      const cached = await offlineStorage.get<MaterialMovementRow[]>(currentUserId, cacheKey);
+      if (cached && cached.data) return cached.data;
     }
-    return data || [];
-  } catch {
     return [];
   }
+
+  return getWithShortTtl(
+    currentUserId,
+    cacheKey,
+    10_000,
+    async () => {
+      try {
+        let query = supabase
+          .from('material_movements')
+          .select('*')
+          .order('movement_date', { ascending: false });
+        if (siteId) query = query.eq('site_id', siteId);
+        const { data, error } = await query;
+        if (error) {
+          // Gracefully return empty if migration 014 not yet applied
+          if (String(error.code || '') === '42P01' || String(error.message || '').includes('does not exist')) {
+            return [];
+          }
+          throw error;
+        }
+        const rows = data || [];
+        if (currentUserId) {
+          await offlineStorage.set(currentUserId, cacheKey, rows);
+        }
+        return rows;
+      } catch {
+        if (currentUserId) {
+          const cached = await offlineStorage.get<MaterialMovementRow[]>(currentUserId, cacheKey);
+          if (cached && cached.data) return cached.data;
+        }
+        return [];
+      }
+    },
+    forceRefresh || dataSync.isStale('materials'),
+  );
 }
 
 export async function recordMaterialMovement(params: {

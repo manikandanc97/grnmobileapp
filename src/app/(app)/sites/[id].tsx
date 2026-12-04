@@ -16,6 +16,7 @@ import { useSiteActions } from '@/hooks/useSiteActions';
 import { getMaterialMovements, computeSiteStockSummary } from '@/services/materials';
 import { MaterialMovementRow } from '@/types/database';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
+import { dataSync } from '@/lib/dataSync';
 import { navigateBack } from '@/lib/navigationHistory';
 import { parseAppError } from '@/lib/errorHandler';
 import {
@@ -85,8 +86,14 @@ export default function SiteDetailsScreen() {
 
   useEffect(() => {
     if (!id) return;
-    getMaterialMovements(id).then(setMaterialMovements).catch(() => {});
-  }, [id, materials]);
+    let active = true;
+    const loadMovements = (force = false) => {
+      getMaterialMovements(id, undefined, force).then((rows) => { if (active) setMaterialMovements(rows); }).catch(() => {});
+    };
+    loadMovements(false);
+    const unsub = dataSync.subscribe('materials', () => loadMovements(true));
+    return () => { active = false; unsub(); };
+  }, [id]);
 
   const siteStockList = useMemo(
     () => computeSiteStockSummary(materials, materialMovements),

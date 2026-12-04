@@ -299,6 +299,9 @@ export default function MaterialsScreen() {
         <FlatList
           data={stockList}
           keyExtractor={(item) => item.key}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={7}
           contentContainerStyle={styles.listContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefreshAll} />}
           renderItem={({ item }) => (
@@ -348,6 +351,9 @@ export default function MaterialsScreen() {
         <FlatList
           data={filteredPurchases}
           keyExtractor={(item) => item.id}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={7}
           contentContainerStyle={styles.listContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefreshAll} />}
           renderItem={({ item }) => (

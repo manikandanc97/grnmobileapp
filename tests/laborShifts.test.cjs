@@ -94,6 +94,7 @@ function mockService({ connected = true, error = null, previous = null } = {}) {
     './offlineQueue': { offlineQueue: { enqueue: async item => queued.push(item) } },
     './networkStatus': { networkStatus: { getNetworkState: () => ({ isConnected: connected }) } },
     '@/lib/dataSync': { dataSync: { notify: () => {} } },
+    '@/lib/requestCache': loadTs('src/lib/requestCache.ts'),
   });
   return { service, writes, queued, cached };
 }

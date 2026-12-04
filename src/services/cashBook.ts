@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { Database } from '@/types/database';
 import { formatDatabaseError } from './sites';
 import { dataSync } from '@/lib/dataSync';
+import { getWithShortTtl } from '@/lib/requestCache';
 import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
@@ -102,6 +103,26 @@ export function formatDisplayDate(dateStr: string): string {
   });
 }
 
+export function computeCashBookSummaryFromRows(
+  rows: Pick<CashTransactionRow, 'transaction_type' | 'amount'>[],
+): CashBookSummary {
+  let totalInward = 0;
+  let totalOutward = 0;
+  for (const row of rows) {
+    const amt = Number(row.amount) || 0;
+    if (row.transaction_type === 'INWARD') {
+      totalInward += amt;
+    } else if (row.transaction_type === 'OUTWARD') {
+      totalOutward += amt;
+    }
+  }
+  return {
+    totalInward,
+    totalOutward,
+    cashOnHand: totalInward - totalOutward,
+  };
+}
+
 /**
  * Fetch all non-deleted cash transactions for a site with offline caching
  */
@@ -114,35 +135,52 @@ export async function getCashTransactionsWithCache(
     transactionType?: TransactionType;
   },
   userId?: string,
+  forceRefresh = false,
 ): Promise<CashTransactionsFetchResult> {
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `cash_tx_${siteId}_${options?.fromDate || 'all'}_${options?.toDate || 'all'}_${options?.transactionType || 'all'}`;
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
-    try {
-      const data = await getCashTransactions(siteId, options);
-      if (currentUserId && !options?.searchQuery) {
-        await offlineStorage.set(currentUserId, cacheKey, data);
-      }
-      return { data, isCached: false, cachedAt: null };
-    } catch (err) {
-      if (__DEV__) {
-        console.warn('[cashBook] Remote fetch failed, trying cache:', err);
-      }
-      if (currentUserId) {
-        const cached = await offlineStorage.get<CashTransactionRow[]>(currentUserId, cacheKey);
-        if (cached && cached.data) {
-          let filtered = cached.data;
-          if (options?.searchQuery?.trim()) {
-            const q = options.searchQuery.trim().toLowerCase();
-            filtered = filtered.filter((t) => t.particulars.toLowerCase().includes(q));
+    const ttlKey = `${cacheKey}_${options?.searchQuery || ''}`;
+    return getWithShortTtl(
+      currentUserId,
+      ttlKey,
+      10_000,
+      async () => {
+        try {
+          const data = await getCashTransactions(siteId, options);
+          if (currentUserId && !options?.searchQuery) {
+            await offlineStorage.set(currentUserId, cacheKey, data);
+            if (!options?.fromDate && !options?.toDate && !options?.transactionType) {
+              await offlineStorage.set(
+                currentUserId,
+                `cash_summary_${siteId}`,
+                computeCashBookSummaryFromRows(data),
+              );
+            }
           }
-          return { data: filtered, isCached: true, cachedAt: cached.cachedAt };
+          return { data, isCached: false, cachedAt: null };
+        } catch (err) {
+          if (__DEV__) {
+            console.warn('[cashBook] Remote fetch failed, trying cache:', err);
+          }
+          if (currentUserId) {
+            const cached = await offlineStorage.get<CashTransactionRow[]>(currentUserId, cacheKey);
+            if (cached && cached.data) {
+              let filtered = cached.data;
+              if (options?.searchQuery?.trim()) {
+                const q = options.searchQuery.trim().toLowerCase();
+                filtered = filtered.filter((t) => t.particulars.toLowerCase().includes(q));
+              }
+              return { data: filtered, isCached: true, cachedAt: cached.cachedAt };
+            }
+          }
+          throw new Error(formatDatabaseError(err, 'Failed to fetch cash transactions.'));
         }
-      }
-      throw new Error(formatDatabaseError(err, 'Failed to fetch cash transactions.'));
-    }
+      },
+      forceRefresh || dataSync.isStale('site_cash'),
+    );
   }
 
   // Offline
@@ -167,30 +205,39 @@ export async function getCashTransactionsWithCache(
 export async function getCashBookSummaryWithCache(
   siteId: string,
   userId?: string,
+  forceRefresh = false,
 ): Promise<CashBookSummaryFetchResult> {
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `cash_summary_${siteId}`;
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
-    try {
-      const summary = await getCashBookSummary(siteId);
-      if (currentUserId) {
-        await offlineStorage.set(currentUserId, cacheKey, summary);
-      }
-      return { data: summary, isCached: false, cachedAt: null };
-    } catch (err) {
-      if (__DEV__) {
-        console.warn('[cashBook] Remote summary failed, trying cache:', err);
-      }
-      if (currentUserId) {
-        const cached = await offlineStorage.get<CashBookSummary>(currentUserId, cacheKey);
-        if (cached && cached.data) {
-          return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
+    return getWithShortTtl(
+      currentUserId,
+      cacheKey,
+      10_000,
+      async () => {
+        try {
+          const summary = await getCashBookSummary(siteId);
+          if (currentUserId) {
+            await offlineStorage.set(currentUserId, cacheKey, summary);
+          }
+          return { data: summary, isCached: false, cachedAt: null };
+        } catch (err) {
+          if (__DEV__) {
+            console.warn('[cashBook] Remote summary failed, trying cache:', err);
+          }
+          if (currentUserId) {
+            const cached = await offlineStorage.get<CashBookSummary>(currentUserId, cacheKey);
+            if (cached && cached.data) {
+              return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
+            }
+          }
+          throw new Error(formatDatabaseError(err, 'Failed to compute cash book summary.'));
         }
-      }
-      throw new Error(formatDatabaseError(err, 'Failed to compute cash book summary.'));
-    }
+      },
+      forceRefresh || dataSync.isStale('site_cash'),
+    );
   }
 
   // Offline

@@ -6,6 +6,7 @@ import { offlineQueue } from './offlineQueue';
 import { networkStatus } from './networkStatus';
 import { calculateRecordLaborCount, hasExtraLaborShifts, WORKER_ROLES } from '@/lib/laborShifts';
 import { dataSync } from '@/lib/dataSync';
+import { dedupeInFlight, getWithShortTtl } from '@/lib/requestCache';
 
 export {
   WORKER_ROLES,
@@ -50,53 +51,55 @@ export async function getSiteLaborByDate(
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
-    try {
-      const { data, error } = await supabase
-        .from('site_labor_daily')
-        .select('*')
-        .eq('site_id', siteId)
-        .eq('work_date', dateStr)
-        .single();
+    return dedupeInFlight(currentUserId, cacheKey, async () => {
+      try {
+        const { data, error } = await supabase
+          .from('site_labor_daily')
+          .select('*')
+          .eq('site_id', siteId)
+          .eq('work_date', dateStr)
+          .maybeSingle();
 
-      if (error) {
-        if (error.code === 'PGRST116') {
+        if (error) {
+          throw error;
+        }
+        if (!data) {
           // Record doesn't exist on server. Return local draft if user edited offline, else null
           return (localData as SiteLaborDailyRow) || null;
         }
-        throw error;
-      }
 
-      if (data && currentUserId) {
-        await offlineStorage.set(currentUserId, cacheKey, data);
-      }
+        if (currentUserId) {
+          await offlineStorage.set(currentUserId, cacheKey, data);
+        }
 
-      return {
-        ...localData,
-        ...data,
-        painter_count: data.painter_count ?? localData?.painter_count ?? 0,
-        painter_rate: data.painter_rate ?? localData?.painter_rate ?? 0,
-        carpenter_count: data.carpenter_count ?? localData?.carpenter_count ?? 0,
-        carpenter_rate: data.carpenter_rate ?? localData?.carpenter_rate ?? 0,
-        plumber_count: data.plumber_count ?? localData?.plumber_count ?? 0,
-        plumber_rate: data.plumber_rate ?? localData?.plumber_rate ?? 0,
-        electrician_count: data.electrician_count ?? localData?.electrician_count ?? 0,
-        electrician_rate: data.electrician_rate ?? localData?.electrician_rate ?? 0,
-        bar_bender_count: data.bar_bender_count ?? localData?.bar_bender_count ?? 0,
-        bar_bender_rate: data.bar_bender_rate ?? localData?.bar_bender_rate ?? 0,
-        welder_count: data.welder_count ?? localData?.welder_count ?? 0,
-        welder_rate: data.welder_rate ?? localData?.welder_rate ?? 0,
-        flooring_count: data.flooring_count ?? localData?.flooring_count ?? 0,
-        flooring_rate: data.flooring_rate ?? localData?.flooring_rate ?? 0,
-      };
-    } catch (err: any) {
-      if (__DEV__) {
-        console.warn('[siteLabor] Error fetching from remote, checking cache:', err);
+        return {
+          ...localData,
+          ...data,
+          painter_count: data.painter_count ?? localData?.painter_count ?? 0,
+          painter_rate: data.painter_rate ?? localData?.painter_rate ?? 0,
+          carpenter_count: data.carpenter_count ?? localData?.carpenter_count ?? 0,
+          carpenter_rate: data.carpenter_rate ?? localData?.carpenter_rate ?? 0,
+          plumber_count: data.plumber_count ?? localData?.plumber_count ?? 0,
+          plumber_rate: data.plumber_rate ?? localData?.plumber_rate ?? 0,
+          electrician_count: data.electrician_count ?? localData?.electrician_count ?? 0,
+          electrician_rate: data.electrician_rate ?? localData?.electrician_rate ?? 0,
+          bar_bender_count: data.bar_bender_count ?? localData?.bar_bender_count ?? 0,
+          bar_bender_rate: data.bar_bender_rate ?? localData?.bar_bender_rate ?? 0,
+          welder_count: data.welder_count ?? localData?.welder_count ?? 0,
+          welder_rate: data.welder_rate ?? localData?.welder_rate ?? 0,
+          flooring_count: data.flooring_count ?? localData?.flooring_count ?? 0,
+          flooring_rate: data.flooring_rate ?? localData?.flooring_rate ?? 0,
+        };
+      } catch (err: any) {
+        if (__DEV__) {
+          console.warn('[siteLabor] Error fetching from remote, checking cache:', err);
+        }
+        if (localData) {
+          return localData as SiteLaborDailyRow;
+        }
+        throw err;
       }
-      if (localData) {
-        return localData as SiteLaborDailyRow;
-      }
-      throw err;
-    }
+    });
   }
 
   // Offline: return local data
@@ -117,38 +120,47 @@ export async function getSiteLaborHistory(
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
-    try {
-      let query = supabase
-        .from('site_labor_daily')
-        .select('*')
-        .eq('site_id', siteId)
-        .order('work_date', { ascending: false });
-        
-      if (fromDate) {
-        query = query.gte('work_date', fromDate);
-      }
-      if (toDate) {
-        query = query.lte('work_date', toDate);
-      }
+    const ttlKey = `site_labor_history_${siteId}_${fromDate || 'all'}_${toDate || 'all'}`;
+    return getWithShortTtl(
+      currentUserId,
+      ttlKey,
+      10_000,
+      async () => {
+        try {
+          let query = supabase
+            .from('site_labor_daily')
+            .select('*')
+            .eq('site_id', siteId)
+            .order('work_date', { ascending: false });
 
-      const { data, error } = await query;
-      if (error) throw error;
+          if (fromDate) {
+            query = query.gte('work_date', fromDate);
+          }
+          if (toDate) {
+            query = query.lte('work_date', toDate);
+          }
 
-      const historyData = data || [];
-      if (currentUserId && !fromDate && !toDate) {
-        await offlineStorage.set(currentUserId, cacheKey, historyData);
-      }
-      return historyData;
-    } catch (err) {
-      if (__DEV__) {
-        console.warn('[siteLabor] Error fetching history, trying cache:', err);
-      }
-      if (currentUserId) {
-        const cached = await offlineStorage.get<SiteLaborDailyRow[]>(currentUserId, cacheKey);
-        if (cached && cached.data) return cached.data;
-      }
-      throw err;
-    }
+          const { data, error } = await query;
+          if (error) throw error;
+
+          const historyData = data || [];
+          if (currentUserId && !fromDate && !toDate) {
+            await offlineStorage.set(currentUserId, cacheKey, historyData);
+          }
+          return historyData;
+        } catch (err) {
+          if (__DEV__) {
+            console.warn('[siteLabor] Error fetching history, trying cache:', err);
+          }
+          if (currentUserId) {
+            const cached = await offlineStorage.get<SiteLaborDailyRow[]>(currentUserId, cacheKey);
+            if (cached && cached.data) return cached.data;
+          }
+          throw err;
+        }
+      },
+      dataSync.isStale('site_labor'),
+    );
   }
 
   // Offline

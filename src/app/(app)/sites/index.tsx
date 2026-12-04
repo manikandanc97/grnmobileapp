@@ -182,6 +182,9 @@ export default function SitesListScreen() {
           <FlatList
             data={filteredSites}
             keyExtractor={(item) => item.id}
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={7}
             renderItem={({ item }) => (
               <SiteCard
                 site={item}

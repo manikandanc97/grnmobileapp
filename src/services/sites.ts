@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { Database, SiteRow } from '@/types/database';
 import { SiteItem, SiteStatus, SiteType } from '@/types/dashboard';
 import { dataSync } from '@/lib/dataSync';
+import { getWithShortTtl } from '@/lib/requestCache';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
 import { networkStatus } from './networkStatus';
@@ -119,38 +120,46 @@ export interface SitesFetchResult {
 /**
  * Fetch all active (non-deleted) sites with offline cache fallback
  */
-export async function getSitesWithCache(userId?: string): Promise<SitesFetchResult> {
+export async function getSitesWithCache(userId?: string, forceRefresh = false): Promise<SitesFetchResult> {
   const currentUserId = await resolveCurrentUserId(userId);
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
-    try {
-      const { data, error } = await supabase
-        .from('sites')
-        .select('*')
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false });
+    return getWithShortTtl(
+      currentUserId,
+      'sites_list',
+      10_000,
+      async () => {
+        try {
+          const { data, error } = await supabase
+            .from('sites')
+            .select('*')
+            .is('deleted_at', null)
+            .order('created_at', { ascending: false });
 
-      if (error) throw error;
+          if (error) throw error;
 
-      const sitesData = data ?? [];
-      if (currentUserId) {
-        await offlineStorage.set(currentUserId, 'sites_list', sitesData);
-      }
-      return { data: sitesData, isCached: false, cachedAt: null };
-    } catch (err) {
-      if (__DEV__) {
-        console.warn('[sites] Remote fetch failed, checking cache:', err);
-      }
-      // If network fails, attempt cache fallback
-      if (currentUserId) {
-        const cached = await offlineStorage.get<SiteRow[]>(currentUserId, 'sites_list');
-        if (cached && cached.data) {
-          return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
+          const sitesData = data ?? [];
+          if (currentUserId) {
+            await offlineStorage.set(currentUserId, 'sites_list', sitesData);
+          }
+          return { data: sitesData, isCached: false, cachedAt: null };
+        } catch (err) {
+          if (__DEV__) {
+            console.warn('[sites] Remote fetch failed, checking cache:', err);
+          }
+          // If network fails, attempt cache fallback
+          if (currentUserId) {
+            const cached = await offlineStorage.get<SiteRow[]>(currentUserId, 'sites_list');
+            if (cached && cached.data) {
+              return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
+            }
+          }
+          throw new Error(formatDatabaseError(err, 'Failed to fetch sites from database.'));
         }
-      }
-      throw new Error(formatDatabaseError(err, 'Failed to fetch sites from database.'));
-    }
+      },
+      forceRefresh || dataSync.isStale('sites'),
+    );
   }
 
   // Currently offline
@@ -175,31 +184,39 @@ export async function getSites(userId?: string): Promise<SiteRow[]> {
 /**
  * Fetch a single active site by UUID with offline cache fallback
  */
-export async function getSiteById(id: string, userId?: string): Promise<SiteRow | null> {
+export async function getSiteById(id: string, userId?: string, forceRefresh = false): Promise<SiteRow | null> {
   const currentUserId = await resolveCurrentUserId(userId);
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
-    try {
-      const { data, error } = await supabase
-        .from('sites')
-        .select('*')
-        .eq('id', id)
-        .is('deleted_at', null)
-        .maybeSingle();
+    return getWithShortTtl(
+      currentUserId,
+      `site_${id}`,
+      10_000,
+      async () => {
+        try {
+          const { data, error } = await supabase
+            .from('sites')
+            .select('*')
+            .eq('id', id)
+            .is('deleted_at', null)
+            .maybeSingle();
 
-      if (error) throw error;
-      if (data && currentUserId) {
-        await offlineStorage.set(currentUserId, `site_${id}`, data);
-      }
-      return data;
-    } catch (err) {
-      if (currentUserId) {
-        const cached = await offlineStorage.get<SiteRow>(currentUserId, `site_${id}`);
-        if (cached) return cached.data;
-      }
-      throw new Error(formatDatabaseError(err, 'Failed to fetch site details.'));
-    }
+          if (error) throw error;
+          if (data && currentUserId) {
+            await offlineStorage.set(currentUserId, `site_${id}`, data);
+          }
+          return data;
+        } catch (err) {
+          if (currentUserId) {
+            const cached = await offlineStorage.get<SiteRow>(currentUserId, `site_${id}`);
+            if (cached) return cached.data;
+          }
+          throw new Error(formatDatabaseError(err, 'Failed to fetch site details.'));
+        }
+      },
+      forceRefresh || dataSync.isStale('sites'),
+    );
   }
 
   // Offline

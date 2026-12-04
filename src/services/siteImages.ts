@@ -2,6 +2,8 @@ import { supabase } from '@/lib/supabase';
 import { generateUUID } from '@/services/offlineQueue';
 import { networkStatus } from '@/services/networkStatus';
 import { dataSync } from '@/lib/dataSync';
+import { offlineStorage } from '@/services/offlineStorage';
+import { dedupeInFlight } from '@/lib/requestCache';
 
 export const SITE_IMAGES_BUCKET = 'site-images';
 const MAX_DIMENSION = 1280;
@@ -17,6 +19,50 @@ interface CachedSignedUrl {
 
 const signedUrlCache = new Map<string, CachedSignedUrl>();
 const inFlightUploads = new Set<string>();
+const SIGNED_URL_STORAGE_KEY = 'site_signed_urls';
+let hydratedUserId: string | null = null;
+
+function extractOwnerPrefix(coverImagePath: string): string {
+  const slash = coverImagePath.indexOf('/');
+  return slash > 0 ? coverImagePath.slice(0, slash) : '';
+}
+
+export function getCachedSiteCoverImageUrl(coverImagePath?: string | null): string | null {
+  if (!coverImagePath) return null;
+  const cached = signedUrlCache.get(coverImagePath);
+  if (cached && cached.expiresAt - REFRESH_MARGIN_MS > Date.now()) {
+    return cached.url;
+  }
+  return null;
+}
+
+async function hydrateSignedUrlCache(ownerId: string): Promise<void> {
+  if (!ownerId || hydratedUserId === ownerId) return;
+  hydratedUserId = ownerId;
+  const record = await offlineStorage.get<Record<string, CachedSignedUrl>>(
+    ownerId,
+    SIGNED_URL_STORAGE_KEY,
+  );
+  if (!record?.data) return;
+  const now = Date.now();
+  for (const [path, entry] of Object.entries(record.data)) {
+    if (entry?.url && entry.expiresAt - REFRESH_MARGIN_MS > now && !signedUrlCache.has(path)) {
+      signedUrlCache.set(path, entry);
+    }
+  }
+}
+
+async function persistSignedUrlCache(ownerId: string): Promise<void> {
+  if (!ownerId) return;
+  const now = Date.now();
+  const payload: Record<string, CachedSignedUrl> = {};
+  for (const [path, entry] of signedUrlCache.entries()) {
+    if (path.startsWith(`${ownerId}/`) && entry.expiresAt > now) {
+      payload[path] = entry;
+    }
+  }
+  await offlineStorage.set(ownerId, SIGNED_URL_STORAGE_KEY, payload);
+}
 
 export interface PreparedSiteImage {
   uri: string;
@@ -221,6 +267,11 @@ export async function getSiteCoverImageUrl(
 ): Promise<string | null> {
   if (!coverImagePath) return null;
 
+  const ownerId = extractOwnerPrefix(coverImagePath);
+  if (ownerId && hydratedUserId !== ownerId) {
+    await hydrateSignedUrlCache(ownerId);
+  }
+
   const now = Date.now();
   const cached = signedUrlCache.get(coverImagePath);
   if (!forceRefresh && cached && cached.expiresAt - REFRESH_MARGIN_MS > now) {
@@ -231,24 +282,35 @@ export async function getSiteCoverImageUrl(
     return cached?.url || null;
   }
 
-  const { data, error } = await supabase.storage
-    .from(SITE_IMAGES_BUCKET)
-    .createSignedUrl(coverImagePath, SIGNED_URL_TTL_SECONDS);
+  return dedupeInFlight(ownerId || 'anon', `signed_url_${coverImagePath}`, async () => {
+    const { data, error } = await supabase.storage
+      .from(SITE_IMAGES_BUCKET)
+      .createSignedUrl(coverImagePath, SIGNED_URL_TTL_SECONDS);
 
-  if (error || !data?.signedUrl) {
-    return cached?.url || null;
-  }
+    if (error || !data?.signedUrl) {
+      return cached?.url || null;
+    }
 
-  signedUrlCache.set(coverImagePath, {
-    url: data.signedUrl,
-    expiresAt: now + SIGNED_URL_TTL_SECONDS * 1000,
+    signedUrlCache.set(coverImagePath, {
+      url: data.signedUrl,
+      expiresAt: Date.now() + SIGNED_URL_TTL_SECONDS * 1000,
+    });
+
+    if (ownerId) {
+      void persistSignedUrlCache(ownerId);
+    }
+
+    return data.signedUrl;
   });
-
-  return data.signedUrl;
 }
 
 export function clearCachedSignedUrl(coverImagePath?: string | null): void {
   if (coverImagePath) {
     signedUrlCache.delete(coverImagePath);
   }
+}
+
+export function clearAllCachedSignedUrls(): void {
+  signedUrlCache.clear();
+  hydratedUserId = null;
 }

@@ -4,6 +4,7 @@ import React, {
   useEffect,
   useState,
   useCallback,
+  useMemo,
   useRef,
   ReactNode,
 } from 'react';
@@ -93,10 +94,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const [items, count] = await Promise.all([
-          getNotifications(50),
-          getUnreadNotificationsCount(),
-        ]);
+        const items = await getNotifications(50);
 
         // Discard stale responses if user changed or a newer request started
         if (
@@ -107,6 +105,19 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         }
 
         const scopedItems = items.filter((item) => item.user_id === targetUserId);
+        // Only query exact count if the 50-row page is full; otherwise we already have all rows.
+        const count =
+          items.length >= 50
+            ? await getUnreadNotificationsCount()
+            : scopedItems.filter((item) => !item.read).length;
+
+        if (
+          requestIdRef.current !== myRequestId ||
+          activeUserIdRef.current !== targetUserId
+        ) {
+          return;
+        }
+
         setNotifications(scopedItems);
         setUnreadCount(count);
         setStateUserId(targetUserId);
@@ -316,22 +327,38 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const isOwnerAligned = Boolean(currentUserId && stateUserId === currentUserId);
 
+  const contextValue = useMemo<NotificationContextType>(
+    () => ({
+      notifications: isOwnerAligned ? notifications : [],
+      unreadCount: isOwnerAligned ? unreadCount : 0,
+      loading,
+      refreshing,
+      activeBanner: isOwnerAligned ? activeBanner : null,
+      dismissBanner,
+      markAsRead,
+      markAllAsRead,
+      deleteNotification,
+      refetch,
+      sendNotification,
+    }),
+    [
+      isOwnerAligned,
+      notifications,
+      unreadCount,
+      loading,
+      refreshing,
+      activeBanner,
+      dismissBanner,
+      markAsRead,
+      markAllAsRead,
+      deleteNotification,
+      refetch,
+      sendNotification,
+    ],
+  );
+
   return (
-    <NotificationContext.Provider
-      value={{
-        notifications: isOwnerAligned ? notifications : [],
-        unreadCount: isOwnerAligned ? unreadCount : 0,
-        loading,
-        refreshing,
-        activeBanner: isOwnerAligned ? activeBanner : null,
-        dismissBanner,
-        markAsRead,
-        markAllAsRead,
-        deleteNotification,
-        refetch,
-        sendNotification,
-      }}
-    >
+    <NotificationContext.Provider value={contextValue}>
       {children}
     </NotificationContext.Provider>
   );

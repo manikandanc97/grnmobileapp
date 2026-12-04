@@ -67,6 +67,10 @@ export const AppLockProvider = ({ children }: { children: React.ReactNode }) => 
     return false;
   }, [settings.biometric]);
 
+  const markUnlocked = useCallback(() => {
+    setIsLocked(false);
+  }, []);
+
   useEffect(() => {
     if (!session || !settings.enabled) {
       const timer = setTimeout(() => setIsLocked(false), 0);
@@ -114,17 +118,21 @@ export const AppLockProvider = ({ children }: { children: React.ReactNode }) => 
     <AppLockContext.Provider value={contextValue}>
       {children}
       {isLocked && session && (
-        <LockScreen onUnlock={requestUnlock} />
+        <LockScreen biometricEnabled={settings.biometric} onUnlock={markUnlocked} />
       )}
     </AppLockContext.Provider>
   );
 };
 
-const LockScreen = ({ onUnlock }: { onUnlock: () => void }) => {
+const LockScreen = ({ biometricEnabled, onUnlock }: { biometricEnabled: boolean; onUnlock: () => void }) => {
   const [errorMsg, setErrorMsg] = useState('');
 
   const handleUnlock = async () => {
     setErrorMsg('');
+    if (!biometricEnabled) {
+      onUnlock();
+      return;
+    }
     const result = await appLockService.authenticate();
     if (result.success) {
       onUnlock();

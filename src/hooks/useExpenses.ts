@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { ExpenseWithSite, getExpensesWithCache, getExpenseById } from '@/services/expenses';
+import { offlineStorage } from '@/services/offlineStorage';
 import { dataSync } from '@/lib/dataSync';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from './useNetworkStatus';
@@ -39,12 +40,25 @@ export function useExpenses(siteId?: string): UseExpensesResult {
       if (isRefresh) {
         setRefreshing(true);
       } else if (!isSilent) {
-        setLoading(true);
+        let showedCache = false;
+        if (userId) {
+          const cached = await offlineStorage.get<ExpenseWithSite[]>(userId, `expenses_${siteId || 'all'}`);
+          if (cached?.data && isMountedRef.current) {
+            setExpenses(cached.data);
+            setIsCached(true);
+            setLastUpdated(cached.cachedAt);
+            setLoading(false);
+            showedCache = true;
+          }
+        }
+        if (!showedCache && isMountedRef.current) {
+          setLoading(true);
+        }
       }
       setError(null);
 
       try {
-        const res = await getExpensesWithCache(siteId, userId);
+        const res = await getExpensesWithCache(siteId, userId, isRefresh);
         if (isMountedRef.current) {
           setExpenses(res.data);
           setIsCached(res.isCached);

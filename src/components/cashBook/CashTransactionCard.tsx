@@ -14,7 +14,7 @@ export interface CashTransactionCardProps {
   onPress?: () => void;
 }
 
-export function CashTransactionCard({
+export const CashTransactionCard = React.memo(function CashTransactionCard({
   transaction,
   showRunningBalance = true,
   onEdit,
@@ -85,7 +85,7 @@ export function CashTransactionCard({
       </View>
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { Database, SiteRow } from '@/types/database';
 import { formatDatabaseError } from './sites';
 import { dataSync } from '@/lib/dataSync';
+import { getWithShortTtl } from '@/lib/requestCache';
 import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
@@ -72,51 +73,63 @@ async function filterCachedExpensesByActiveSites(
 /**
  * Fetch all expenses with offline cache fallback, scoped to non-deleted sites.
  */
-export async function getExpensesWithCache(siteId?: string, userId?: string): Promise<ExpensesFetchResult> {
+export async function getExpensesWithCache(
+  siteId?: string,
+  userId?: string,
+  forceRefresh = false,
+): Promise<ExpensesFetchResult> {
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `expenses_${siteId || 'all'}`;
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
-    try {
-      let query = supabase
-        .from('expenses')
-        .select(`
-          *,
-          sites!inner (
-            name,
-            deleted_at
-          )
-        `)
-        .is('deleted_at', null)
-        .is('sites.deleted_at', null)
-        .order('expense_date', { ascending: false });
+    return getWithShortTtl(
+      currentUserId,
+      cacheKey,
+      10_000,
+      async () => {
+        try {
+          let query = supabase
+            .from('expenses')
+            .select(`
+              *,
+              sites!inner (
+                name,
+                deleted_at
+              )
+            `)
+            .is('deleted_at', null)
+            .is('sites.deleted_at', null)
+            .order('expense_date', { ascending: false });
 
-      if (siteId) {
-        query = query.eq('site_id', siteId);
-      }
+          if (siteId) {
+            query = query.eq('site_id', siteId);
+          }
 
-      const { data, error } = await query;
-      if (error) throw error;
+          const { data, error } = await query;
+          if (error) throw error;
 
-      const items = (data as any) ?? [];
-      if (currentUserId) {
-        await offlineStorage.set(currentUserId, cacheKey, items);
-      }
-      return { data: items, isCached: false, cachedAt: null };
-    } catch (err) {
-      if (__DEV__) {
-        console.warn('[expenses] Remote fetch failed, trying cache:', err);
-      }
-      if (currentUserId) {
-        const cached = await offlineStorage.get<ExpenseWithSite[]>(currentUserId, cacheKey);
-        if (cached && cached.data) {
-          const scoped = await filterCachedExpensesByActiveSites(currentUserId, cached.data);
-          return { data: scoped, isCached: true, cachedAt: cached.cachedAt };
+          const items = (data as any) ?? [];
+          if (currentUserId) {
+            await offlineStorage.set(currentUserId, cacheKey, items);
+          }
+          return { data: items, isCached: false, cachedAt: null };
+        } catch (err) {
+          if (__DEV__) {
+            console.warn('[expenses] Remote fetch failed, trying cache:', err);
+          }
+          if (currentUserId) {
+            const cached = await offlineStorage.get<ExpenseWithSite[]>(currentUserId, cacheKey);
+            if (cached && cached.data) {
+              const scoped = await filterCachedExpensesByActiveSites(currentUserId, cached.data);
+              return { data: scoped, isCached: true, cachedAt: cached.cachedAt };
+            }
+          }
+          throw new Error(formatDatabaseError(err, 'Failed to fetch expenses.'));
         }
-      }
-      throw new Error(formatDatabaseError(err, 'Failed to fetch expenses.'));
-    }
+      },
+      forceRefresh || dataSync.isStale('expenses'),
+    );
   }
 
   // Offline
