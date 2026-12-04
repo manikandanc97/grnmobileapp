@@ -66,8 +66,10 @@ export default function SiteDetailsScreen() {
 
   const { site, loading, error, isOffline, isCached, lastUpdated, refetch: refetchSite } = useSiteDetails(id);
   const { materials, loading: materialsLoading, refetch: refetchMaterials } = useMaterials(id);
-  const { budgetSummary, loading: budgetLoading, refetch: refetchBudget } = useSiteBudget(id);
   const { expenses: siteExpenses, loading: expensesLoading, refetch: refetchExpenses } = useExpenses(id);
+  const { budgetSummary, loading: budgetLoading, refetch: refetchBudget } = useSiteBudget(id, {
+    site, siteLoading: loading, refetchSite, materials, materialsLoading, refetchMaterials, expenses: siteExpenses, expensesLoading, refetchExpenses,
+  });
   const { transactions: cashTransactions, summary: cashSummary, loading: cashLoading } = useCashBook(id);
   const {
     labor,

@@ -21,16 +21,17 @@ import { DonutChart } from '@/components/ui/DonutChart';
 import { Button } from '@/components/ui/Button';
 import { ReportsSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
+import { useAuth } from '@/providers/AuthProvider';
 import { useSites } from '@/hooks/useSites';
-import { getSites } from '@/services/sites';
+import { getSitesWithCache } from '@/services/sites';
 import { supabase } from '@/lib/supabase';
 import { calculateRecordLaborCount } from '@/lib/laborShifts';
 import {
-  getMaterials,
+  getMaterialsWithCache,
   getMaterialMovements,
   computeSiteStockSummary,
 } from '@/services/materials';
-import { getExpenses, ExpenseWithSite } from '@/services/expenses';
+import { getExpensesWithCache, ExpenseWithSite } from '@/services/expenses';
 import { SiteLaborDailyRow, MaterialMovementRow } from '@/types/database';
 import { MaterialItem } from '@/types/dashboard';
 import { formatCurrency } from '@/lib/finance';
@@ -63,6 +64,7 @@ const PERIOD_OPTIONS: { key: PeriodFilter; label: string }[] = [
 
 export default function ReportsScreen() {
   const params = useLocalSearchParams<{ siteId?: string }>();
+  const { userId } = useAuth();
   const { sites } = useSites();
 
   const [userSiteId, setUserSiteId] = useState<string>('');
@@ -111,20 +113,21 @@ export default function ReportsScreen() {
       }
       if (siteFilter) laborQ = laborQ.eq('site_id', siteFilter);
 
-      const [laborRes, mats, mvs, exps, activeSitesRes] = await Promise.all([
+      const [laborRes, matsRes, mvs, expsRes, activeSitesList] = await Promise.all([
         laborQ,
-        getMaterials(siteFilter),
+        getMaterialsWithCache(siteFilter, userId),
         getMaterialMovements(siteFilter),
-        getExpenses(siteFilter),
+        getExpensesWithCache(siteFilter, userId),
         siteFilter
-          ? Promise.resolve({ data: [{ id: siteFilter }], error: null })
-          : getSites().then((list) => ({ data: list.map((s) => ({ id: s.id })), error: null })),
+          ? Promise.resolve([{ id: siteFilter }])
+          : getSitesWithCache(userId).then((r) => r.data),
       ]);
 
       if (laborRes.error) throw laborRes.error;
-      if (activeSitesRes.error) throw activeSitesRes.error;
 
-      const activeSiteIds = new Set((activeSitesRes.data || []).map((s: { id: string }) => s.id));
+      const mats = matsRes.data;
+      const exps = expsRes.data;
+      const activeSiteIds = new Set(activeSitesList.map((s: { id: string }) => s.id));
 
       setLaborRows((laborRes.data || []).filter((l) => activeSiteIds.has(l.site_id)));
       setMaterials(
@@ -145,7 +148,7 @@ export default function ReportsScreen() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSiteId, dateRange]);
+  }, [selectedSiteId, dateRange, userId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect

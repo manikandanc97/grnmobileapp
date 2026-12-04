@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -79,17 +79,29 @@ export default function SitesListScreen() {
     });
   }, [sites, searchQuery, activeFilter]);
 
-  const handleSitePress = (site: SiteItem) => {
+  const handleSitePress = useCallback((site: SiteItem) => {
     router.push({ pathname: '/(app)/sites/[id]', params: { id: site.id } });
-  };
+  }, []);
 
-  const handleEditSite = (site: SiteItem) => {
+  const handleEditSite = useCallback((site: SiteItem) => {
     router.push({ pathname: '/(app)/sites/edit', params: { id: site.id } });
-  };
+  }, []);
 
-  const handleDeleteSitePress = (site: SiteItem) => {
+  const handleDeleteSitePress = useCallback((site: SiteItem) => {
     setSiteToDelete(site);
-  };
+  }, []);
+
+  const renderSiteItem = useCallback(
+    ({ item }: { item: SiteItem }) => (
+      <SiteCard
+        site={item}
+        onPress={handleSitePress}
+        onEdit={handleEditSite}
+        onDelete={handleDeleteSitePress}
+      />
+    ),
+    [handleSitePress, handleEditSite, handleDeleteSitePress],
+  );
 
   const handleConfirmDelete = async () => {
     if (!siteToDelete) return;
@@ -181,14 +193,7 @@ export default function SitesListScreen() {
             initialNumToRender={10}
             maxToRenderPerBatch={10}
             windowSize={7}
-            renderItem={({ item }) => (
-              <SiteCard
-                site={item}
-                onPress={handleSitePress}
-                onEdit={handleEditSite}
-                onDelete={handleDeleteSitePress}
-              />
-            )}
+            renderItem={renderSiteItem}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
             refreshControl={

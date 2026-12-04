@@ -57,6 +57,7 @@ const offlineIndicator = loadTs('src/components/ui/OfflineIndicator.tsx', {
   'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: (s) => s }, Pressable: 'Pressable' },
   'lucide-react-native': { CloudOff: 'CloudOff', RefreshCw: 'RefreshCw' },
   '@/constants/theme': { Typography: { caption: {} }, Radius: { md: 8, sm: 4 }, Colors: { light: {} } },
+  '@/hooks/useNetworkStatus': { useNetworkStatus: () => ({ isOffline: false }) },
 });
 
 // ============================================================================

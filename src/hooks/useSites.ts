@@ -187,12 +187,16 @@ export interface UseSiteDetailsResult {
   refetch: (isSilent?: boolean) => Promise<void>;
 }
 
-export function useSiteDetails(id: string | undefined): UseSiteDetailsResult {
+export function useSiteDetails(
+  id: string | undefined,
+  options?: { enabled?: boolean },
+): UseSiteDetailsResult {
+  const enabled = options?.enabled ?? true;
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
   const initialMem = (() => {
-    if (!userId || !id) return null;
+    if (!enabled || !userId || !id) return null;
     const direct = offlineStorage.getMemory<SiteRow>(userId, `site_${id}`);
     if (direct?.data) return direct;
     const list = offlineStorage.getMemory<SiteRow[]>(userId, 'sites_list');
@@ -256,7 +260,7 @@ export function useSiteDetails(id: string | undefined): UseSiteDetailsResult {
 
   // Initial load — single authoritative fetch path
   useEffect(() => {
-    if (!id) return;
+    if (!enabled || !id) return;
     isMountedRef.current = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadDetail(id);
@@ -264,11 +268,11 @@ export function useSiteDetails(id: string | undefined): UseSiteDetailsResult {
       isMountedRef.current = false;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, enabled]);
 
   // Live synchronization for detail view
   useEffect(() => {
-    if (!id) return;
+    if (!enabled || !id) return;
 
     const unsubscribe = dataSync.subscribe('sites', (event) => {
       if (event.action === 'update' && event.payload.id === id) {
@@ -284,15 +288,15 @@ export function useSiteDetails(id: string | undefined): UseSiteDetailsResult {
     });
 
     return unsubscribe;
-  }, [id, loadDetail]);
+  }, [id, enabled, loadDetail]);
 
   // Revalidate on focus if stale
   useFocusEffect(
     useCallback(() => {
-      if (id && dataSync.isStale('sites')) {
+      if (enabled && id && dataSync.isStale('sites')) {
         loadDetail(id, true);
       }
-    }, [id, loadDetail])
+    }, [enabled, id, loadDetail])
   );
 
   const refetch = useCallback(
@@ -307,7 +311,7 @@ export function useSiteDetails(id: string | undefined): UseSiteDetailsResult {
   return {
     site,
     rawSite,
-    loading,
+    loading: enabled ? loading : false,
     error,
     isOffline,
     isCached,

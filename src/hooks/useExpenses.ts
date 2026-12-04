@@ -18,12 +18,13 @@ export interface UseExpensesResult {
   onRefresh: () => Promise<void>;
 }
 
-export function useExpenses(siteId?: string): UseExpensesResult {
+export function useExpenses(siteId?: string, options?: { enabled?: boolean }): UseExpensesResult {
+  const enabled = options?.enabled ?? true;
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
   const [expenses, setExpenses] = useState<ExpenseWithSite[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(enabled);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [isCached, setIsCached] = useState<boolean>(false);
@@ -83,6 +84,7 @@ export function useExpenses(siteId?: string): UseExpensesResult {
 
   // Initial load — single authoritative fetch path
   useEffect(() => {
+    if (!enabled) return;
     isMountedRef.current = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     loadData();
@@ -90,11 +92,12 @@ export function useExpenses(siteId?: string): UseExpensesResult {
       isMountedRef.current = false;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [siteId]);
+  }, [siteId, enabled]);
 
 
   // Live synchronization subscription
   useEffect(() => {
+    if (!enabled) return;
     const unsubscribeExpenses = dataSync.subscribe('expenses', (event) => {
       if (event.action === 'create') {
         const newExpense = event.payload;
@@ -135,15 +138,15 @@ export function useExpenses(siteId?: string): UseExpensesResult {
       unsubscribeExpenses();
       unsubscribeSites();
     };
-  }, [siteId, loadData]);
+  }, [siteId, enabled, loadData]);
 
   // Intelligent navigation focus revalidation (only if marked stale)
   useFocusEffect(
     useCallback(() => {
-      if (dataSync.isStale('expenses')) {
+      if (enabled && dataSync.isStale('expenses')) {
         loadData(false, true);
       }
-    }, [loadData])
+    }, [enabled, loadData])
   );
 
   const onRefresh = useCallback(async () => {
@@ -158,7 +161,7 @@ export function useExpenses(siteId?: string): UseExpensesResult {
     [loadData, expenses.length],
   );
 
-  return { expenses, loading, refreshing, error, isOffline, isCached, lastUpdated, refetch, onRefresh };
+  return { expenses, loading: enabled ? loading : false, refreshing, error, isOffline, isCached, lastUpdated, refetch, onRefresh };
 }
 
 export interface UseExpenseDetailsResult {

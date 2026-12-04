@@ -143,7 +143,7 @@ export function DrawerProvider({ children }: { children: React.ReactNode }) {
   return (
     <DrawerContext.Provider value={drawerValue}>
       {children}
-      <DrawerModal visible={isOpen} onClose={closeDrawer} />
+      {isOpen && <DrawerModal visible={isOpen} onClose={closeDrawer} />}
     </DrawerContext.Provider>
   );
 }

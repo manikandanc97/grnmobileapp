@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { View, Text, StyleSheet, Pressable, Modal } from 'react-native';
 import {
   Users,
@@ -55,26 +55,30 @@ export function OverviewSection({
   const currentPeriodLabel =
     PERIOD_OPTIONS.find((p) => p.key === period)?.label || 'This Month';
 
-  const siteSlices = (metricsData?.siteBreakdown || []).slice(0, 2).map((item, idx) => ({
-    label: item.siteName,
-    value: item.totalCost,
-    color: CHART_PALETTE[idx % CHART_PALETTE.length],
-    formattedValue: formatCurrency(item.totalCost),
-  }));
+  const { siteSlices, totalSiteCost } = useMemo(() => {
+    const breakdown = metricsData?.siteBreakdown || [];
+    const slices = breakdown.slice(0, 2).map((item, idx) => ({
+      label: item.siteName,
+      value: item.totalCost,
+      color: CHART_PALETTE[idx % CHART_PALETTE.length],
+      formattedValue: formatCurrency(item.totalCost),
+    }));
 
-  const otherTotal = (metricsData?.siteBreakdown || [])
-    .slice(2)
-    .reduce((sum, item) => sum + item.totalCost, 0);
-  if (otherTotal > 0) {
-    siteSlices.push({
-      label: 'Others',
-      value: otherTotal,
-      color: CHART_PALETTE[4],
-      formattedValue: formatCurrency(otherTotal),
-    });
-  }
+    const otherTotal = breakdown
+      .slice(2)
+      .reduce((sum, item) => sum + item.totalCost, 0);
+    if (otherTotal > 0) {
+      slices.push({
+        label: 'Others',
+        value: otherTotal,
+        color: CHART_PALETTE[4],
+        formattedValue: formatCurrency(otherTotal),
+      });
+    }
 
-  const totalSiteCost = (metricsData?.siteBreakdown || []).reduce((sum, s) => sum + s.totalCost, 0);
+    const total = breakdown.reduce((sum, s) => sum + s.totalCost, 0);
+    return { siteSlices: slices, totalSiteCost: total };
+  }, [metricsData?.siteBreakdown]);
 
   return (
     <View style={styles.container}>
