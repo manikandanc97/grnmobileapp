@@ -1,5 +1,5 @@
 import { UiStyles } from '@/constants/uiStyles';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,7 +8,9 @@ import {
   Pressable,
   RefreshControl,
   ActivityIndicator,
+  BackHandler,
 } from 'react-native';
+import { useRouter, usePathname, useFocusEffect } from 'expo-router';
 import {
   Bell,
   Box,
@@ -27,10 +29,23 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
 import { useNotifications } from '@/hooks/useNotifications';
 import { NotificationType, NotificationItem } from '@/services/notifications';
+import { navigateBack } from '@/lib/navigationHistory';
 
 type FilterType = 'all' | 'unread' | 'material' | 'expense' | 'attendance';
 
 export default function NotificationsScreen() {
+  const router = useRouter();
+  const pathname = usePathname();
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        navigateBack(router, pathname);
+        return true;
+      });
+      return () => sub.remove();
+    }, [router, pathname])
+  );
+
   const {
     notifications,
     unreadCount,

@@ -40,7 +40,7 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
   const isMountedRef = useRef(true);
 
   const loadData = useCallback(
-    async (isRefresh = false, isSilent = false) => {
+    async (isRefresh = false, isSilent = false, forceRefresh = isRefresh) => {
       if (!enabled) {
         if (isMountedRef.current) {
           setMaterials([]);
@@ -80,7 +80,7 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
       setError(null);
 
       try {
-        const res = await getMaterialsWithCache(targetSiteId, userId, isRefresh);
+        const res = await getMaterialsWithCache(targetSiteId, userId, forceRefresh);
         if (
           !isMountedRef.current ||
           requestIdRef.current !== myRequestId ||
@@ -191,7 +191,7 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
   const refetch = useCallback(
     async (isSilent?: boolean) => {
       const silent = isSilent ?? (materials.length > 0);
-      await loadData(false, silent);
+      await loadData(false, silent, true);
     },
     [loadData, materials.length],
   );

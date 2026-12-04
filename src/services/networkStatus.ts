@@ -230,6 +230,26 @@ class NetworkStatusService {
     });
     return this.pendingRefresh;
   }
+
+  /**
+   * Clear stale disconnected/unreachable state when an authenticated Supabase
+   * data request succeeds (never called from a bare ping).
+   */
+  public confirmSupabaseReachable(): void {
+    if (
+      this.currentState.status === 'disconnected' ||
+      !this.currentState.isConnected ||
+      this.currentState.isInternetReachable === false
+    ) {
+      this.updateState({
+        ...this.currentState,
+        isConnected: true,
+        isInternetReachable: true,
+        status: 'connected',
+        lastChanged: new Date().toISOString(),
+      });
+    }
+  }
 }
 
 export const networkStatus = new NetworkStatusService();

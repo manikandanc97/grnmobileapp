@@ -3,7 +3,7 @@ import { Radius, Colors } from '@/constants/theme';
 import React, { useMemo, useEffect } from 'react';
 import { Tabs, useRouter, usePathname, useSegments } from 'expo-router';
 import { recordRouteVisit } from '@/lib/navigationHistory';
-import { View, StyleSheet, Platform } from 'react-native';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import {
   Home,
   Building2,
@@ -19,11 +19,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 function TabIcon({ focused, IconComponent }: { focused: boolean; IconComponent: LucideIcon }) {
   return (
-    <View style={[styles.iconContainer, focused && styles.iconContainerActive]}>
+    <View style={styles.iconContainer}>
+      <View style={[styles.activeIndicator, focused && styles.activeIndicatorVisible]} />
       <IconComponent
-        size={22}
+        size={21}
         color={focused ? Colors.light.brand : Colors.light.textSecondary}
-        strokeWidth={focused ? 2.5 : 2}
+        strokeWidth={focused ? 2.4 : 1.8}
       />
     </View>
   );
@@ -53,16 +54,16 @@ export default function AppLayout() {
         ? { display: 'none' as const }
         : {
             backgroundColor: Colors.light.surface,
-            borderTopColor: Colors.light.border,
+            borderTopColor: Colors.light.borderSubtle,
             borderTopWidth: 1,
-            height: 62 + bottomInset,
+            height: 64 + bottomInset,
             paddingBottom: bottomInset,
-            paddingTop: 10,
-            shadowColor: Colors.light.brand,
+            paddingTop: 6,
+            shadowColor: Colors.light.text,
             shadowOffset: { width: 0, height: -4 },
-            shadowOpacity: 0.02,
+            shadowOpacity: 0.04,
             shadowRadius: 12,
-            elevation: 1,
+            elevation: 4,
           },
     [isFormScreen, bottomInset],
   );
@@ -89,14 +90,13 @@ export default function AppLayout() {
           headerShown: false,
           tabBarHideOnKeyboard: true,
           tabBarActiveTintColor: Colors.light.brand,
-          tabBarInactiveTintColor: Colors.light.textMuted,
+          tabBarInactiveTintColor: Colors.light.textSecondary,
           tabBarStyle,
-          tabBarLabelStyle: {
-            fontSize: 12,
-            fontWeight: '600',
-            marginTop: 2,
-            letterSpacing: 0.2,
-          },
+          tabBarLabel: ({ focused, children }) => (
+            <Text style={[styles.tabLabel, focused && styles.tabLabelActive]} numberOfLines={1}>
+              {children}
+            </Text>
+          ),
         }}
       >
         <Tabs.Screen
@@ -140,14 +140,29 @@ export default function AppLayout() {
 
 const styles = StyleSheet.create({
   iconContainer: {
-    paddingHorizontal: 16,
-    paddingVertical: 5,
-    borderRadius: Radius.lg,
-    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingTop: 2,
   },
-  iconContainerActive: {
-    backgroundColor: Colors.light.brandBg,
+  activeIndicator: {
+    width: 24,
+    height: 3,
+    borderRadius: Radius.full,
+    backgroundColor: 'transparent',
+    marginBottom: 4,
+  },
+  activeIndicatorVisible: {
+    backgroundColor: Colors.light.brand,
+  },
+  tabLabel: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: Colors.light.textSecondary,
+    marginTop: 2,
+    letterSpacing: 0.1,
+  },
+  tabLabelActive: {
+    fontWeight: '700',
+    color: Colors.light.brand,
   },
 });

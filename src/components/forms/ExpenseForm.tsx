@@ -84,6 +84,23 @@ export function ExpenseForm({
     return new Date();
   });
   const [notes, setNotes] = useState(initialData?.notes ?? '');
+  const formatYmd = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const [initialSnapshot, setInitialSnapshot] = useState(() => {
+    if (!isEdit || !initialData) return null;
+    const initDate = initialData.expense_date ? parseSafeDate(initialData.expense_date) ?? new Date() : new Date();
+    return {
+      title: (initialData.title ?? '').trim(),
+      amount: initialData.amount !== undefined ? String(initialData.amount).trim() : '',
+      category: normalizeExpenseCategory(initialData.category),
+      siteId: initialData.site_id ?? '',
+      vendor: (initialData.vendor ?? '').trim(),
+      paymentStatus: (initialData.payment_status as PaymentStatus) ?? 'Paid',
+      reference: (initialData.reference ?? '').trim(),
+      expenseDate: formatYmd(initDate),
+      notes: (initialData.notes ?? '').trim(),
+    };
+  });
 
   const [isLoadingInitial, setIsLoadingInitial] = useState(isEdit && !initialData);
   const [saving, setSaving] = useState(false);
@@ -119,18 +136,33 @@ export function ExpenseForm({
           setIsLoadingInitial(true);
           const data = await getExpenseById(expenseId);
           if (isMounted && data) {
+            const loadedAmount = String(data.amount);
+            const loadedCategory = data.category as ExpenseCategory;
+            const loadedVendor = data.vendor ?? '';
+            const loadedPaymentStatus = data.payment_status as PaymentStatus;
+            const loadedReference = data.reference ?? '';
+            const loadedNotes = data.notes ?? '';
+            const parsedDate = data.expense_date ? parseSafeDate(data.expense_date) : null;
             setTitle(data.title);
-            setAmount(String(data.amount));
-            setCategory(data.category as ExpenseCategory);
+            setAmount(loadedAmount);
+            setCategory(loadedCategory);
             setSiteId(data.site_id);
-            setVendor(data.vendor ?? '');
-            setPaymentStatus(data.payment_status as PaymentStatus);
-            setReference(data.reference ?? '');
-            if (data.expense_date) {
-              const parsed = parseSafeDate(data.expense_date);
-              if (parsed) setExpenseDate(parsed);
-            }
-            setNotes(data.notes ?? '');
+            setVendor(loadedVendor);
+            setPaymentStatus(loadedPaymentStatus);
+            setReference(loadedReference);
+            if (parsedDate) setExpenseDate(parsedDate);
+            setNotes(loadedNotes);
+            setInitialSnapshot({
+              title: data.title.trim(),
+              amount: loadedAmount.trim(),
+              category: loadedCategory,
+              siteId: data.site_id,
+              vendor: loadedVendor.trim(),
+              paymentStatus: loadedPaymentStatus,
+              reference: loadedReference.trim(),
+              expenseDate: formatYmd(parsedDate ?? new Date()),
+              notes: loadedNotes.trim(),
+            });
           }
         } catch (err) {
           console.error('[ExpenseForm] Load error:', err);
@@ -151,8 +183,11 @@ export function ExpenseForm({
   }, [isEdit, expenseId, initialData]);
 
   const siteOptions: SelectOption[] = useMemo(
-    () => rawSites.map((s) => ({ label: s.name, value: s.id, sublabel: s.location })),
-    [rawSites]
+    () =>
+      rawSites
+        .filter((s) => (isEdit ? s.status !== 'Completed' || s.id === effectiveSiteId : s.status !== 'Completed'))
+        .map((s) => ({ label: s.name, value: s.id, sublabel: s.location })),
+    [rawSites, isEdit, effectiveSiteId]
   );
 
   const validate = useCallback(() => {
@@ -254,6 +289,34 @@ export function ExpenseForm({
 
   const isFormValid = title.trim().length > 0 && amount.trim().length > 0 && Boolean(effectiveSiteId) && Number.isFinite(Number(amount)) && Number(amount) > 0;
 
+  const hasChanges = useMemo(() => {
+    if (!isEdit) return true;
+    if (!initialSnapshot) return false;
+    return (
+      title.trim() !== initialSnapshot.title ||
+      amount.trim() !== initialSnapshot.amount ||
+      category !== initialSnapshot.category ||
+      effectiveSiteId !== initialSnapshot.siteId ||
+      vendor.trim() !== initialSnapshot.vendor ||
+      paymentStatus !== initialSnapshot.paymentStatus ||
+      reference.trim() !== initialSnapshot.reference ||
+      formatYmd(expenseDate) !== initialSnapshot.expenseDate ||
+      notes.trim() !== initialSnapshot.notes
+    );
+  }, [
+    isEdit,
+    initialSnapshot,
+    title,
+    amount,
+    category,
+    effectiveSiteId,
+    vendor,
+    paymentStatus,
+    reference,
+    expenseDate,
+    notes,
+  ]);
+
   if (isLoadingInitial) {
     return (
       <FormScreen
@@ -292,7 +355,7 @@ export function ExpenseForm({
             icon={<Check size={18} color={Colors.light.surface} />}
             onPress={handleSave}
             loading={saving}
-            disabled={!isFormValid || saving}
+            disabled={!isFormValid || !hasChanges || saving}
             style={styles.saveBtn}
           />
         </BottomActionBar>

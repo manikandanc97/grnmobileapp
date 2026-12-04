@@ -62,7 +62,7 @@ export function useCashBook(
   const isMountedRef = useRef(true);
 
   const loadData = useCallback(
-    async (isRefresh = false, isSilent = false) => {
+    async (isRefresh = false, isSilent = false, forceRefresh = isRefresh) => {
       if (!siteId) {
         setLoading(false);
         return;
@@ -93,11 +93,11 @@ export function useCashBook(
             transactionType: filters?.transactionType,
           },
           userId,
-          isRefresh,
+          forceRefresh,
         );
 
         const summaryRes = hasFilters
-          ? await getCashBookSummaryWithCache(siteId, userId, isRefresh)
+          ? await getCashBookSummaryWithCache(siteId, userId, forceRefresh)
           : {
               data: computeCashBookSummaryFromRows(txRes.data),
               isCached: txRes.isCached,
@@ -173,7 +173,7 @@ export function useCashBook(
   const refetch = useCallback(
     async (isSilent?: boolean) => {
       const silent = isSilent ?? (transactions.length > 0);
-      await loadData(false, silent);
+      await loadData(false, silent, true);
     },
     [loadData, transactions.length],
   );

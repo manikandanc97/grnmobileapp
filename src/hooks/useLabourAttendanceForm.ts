@@ -88,6 +88,23 @@ export function useLabourAttendanceForm({
 
   const [shiftCounts, setShiftCounts] = useState<LaborShiftDraft>({});
   const [lumpSumEntries, setLumpSumEntries] = useState<LumpSumEntriesMap>({});
+  const [initialSnapshot, setInitialSnapshot] = useState<string | null>(null);
+
+  const buildSnapshot = useCallback(
+    (
+      c: Record<string, string>,
+      r: Record<string, string>,
+      sc: LaborShiftDraft,
+      ls: LumpSumEntriesMap
+    ) => {
+      try {
+        return JSON.stringify(buildLaborPayload(c, r, sc, ls));
+      } catch {
+        return JSON.stringify({ c, r, sc, ls });
+      }
+    },
+    []
+  );
 
   const hydrateForm = useCallback(async () => {
     if (!selectedSiteId) return;
@@ -99,17 +116,23 @@ export function useLabourAttendanceForm({
           (labor as Record<string, unknown>)[role.rateKey] ?? role.defaultRate
         );
       });
+      const nextLumpSum = readLumpSumEntries(labor);
       setCounts(draft.counts);
       setShiftCounts(draft.extras);
       setRates(nextRates);
-      setLumpSumEntries(readLumpSumEntries(labor));
+      setLumpSumEntries(nextLumpSum);
       setSelectedShift('1');
+      setInitialSnapshot(buildSnapshot(draft.counts, nextRates, draft.extras, nextLumpSum));
     } else {
       const emptyDraft = readLaborShiftDraft(null);
       setCounts(emptyDraft.counts);
       setShiftCounts({});
       setLumpSumEntries({});
       setSelectedShift('1');
+      let resolvedRates: Record<string, string> = {};
+      WORKER_ROLES.forEach((role) => {
+        resolvedRates[role.key] = String(role.defaultRate);
+      });
       try {
         const recent = await getRecentRates();
         const nextRates: Record<string, string> = {};
@@ -118,12 +141,14 @@ export function useLabourAttendanceForm({
             (recent as Record<string, unknown> | null)?.[role.rateKey] ?? role.defaultRate
           );
         });
+        resolvedRates = nextRates;
         setRates(nextRates);
       } catch {
         // Keep default rates
       }
+      setInitialSnapshot(buildSnapshot(emptyDraft.counts, resolvedRates, {}, {}));
     }
-  }, [labor, selectedSiteId, getRecentRates]);
+  }, [labor, selectedSiteId, getRecentRates, buildSnapshot]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -183,6 +208,11 @@ export function useLabourAttendanceForm({
   const totalAllWorkers = useMemo(() => calculateRecordLaborCount(previewRecord), [previewRecord]);
   const totalAllCost = useMemo(() => calculateRecordLaborCost(previewRecord), [previewRecord]);
 
+  const hasChanges = useMemo(() => {
+    if (!selectedSiteId || initialSnapshot === null) return false;
+    return buildSnapshot(counts, rates, shiftCounts, lumpSumEntries) !== initialSnapshot;
+  }, [selectedSiteId, initialSnapshot, buildSnapshot, counts, rates, shiftCounts, lumpSumEntries]);
+
   const currentTradeConfig = LABOR_TRADES.find((t) => t.key === activeTrade)!;
   const currentTradeRoles = WORKER_ROLES.filter((r) =>
     currentTradeConfig.roleKeys.includes(r.key)
@@ -224,6 +254,7 @@ export function useLabourAttendanceForm({
       } else {
         await addLabor(payload);
       }
+      setInitialSnapshot(JSON.stringify(payload));
       toast.success(
         'Attendance Saved',
         `${formatDateHuman(selectedDate)} • ${totalAllWorkers} workers`
@@ -261,6 +292,7 @@ export function useLabourAttendanceForm({
     getRoleShiftCount,
     handleReset,
     handleSave,
+    hasChanges,
     totalAllWorkers,
     totalAllCost,
     currentTradeConfig,

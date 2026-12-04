@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, View, TouchableOpacity, Alert, Platform } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+import { StyleSheet, View, TouchableOpacity, Alert, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ThemedView } from '@/components/themed-view';
@@ -74,12 +73,15 @@ export default function VerifyOtpScreen() {
   return (
     <ThemedView style={styles.container}>
       <ScreenWrapper style={styles.safeArea}>
-        <KeyboardAwareScrollView
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-            enableOnAndroid={true}
-            extraScrollHeight={Platform.OS === 'ios' ? 24 : 60}
+            automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           >
             <BrandMark size={56} />
             <View style={styles.header}>
@@ -125,7 +127,8 @@ export default function VerifyOtpScreen() {
                 </TouchableOpacity>
               </View>
             </View>
-        </KeyboardAwareScrollView>
+        </ScrollView>
+        </KeyboardAvoidingView>
       </ScreenWrapper>
     </ThemedView>
   );

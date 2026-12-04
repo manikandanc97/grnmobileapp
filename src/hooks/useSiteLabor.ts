@@ -11,6 +11,7 @@ import {
 import { dataSync } from '@/lib/dataSync';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from './useNetworkStatus';
+import { networkStatus } from '@/services/networkStatus';
 import { parseAppError } from '@/lib/errorHandler';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
 
@@ -27,7 +28,7 @@ export function useSiteLabor(siteId: string | undefined, initialDateStr?: string
   const requestVersion = useRef(0);
   const loadedScope = useRef('');
 
-  const fetchLabor = useCallback(async () => {
+  const fetchLabor = useCallback(async (forceRefresh = false) => {
     const version = ++requestVersion.current;
     const scope = `${userId}:${siteId}:${selectedDate}`;
     if (loadedScope.current !== scope) {
@@ -43,10 +44,17 @@ export function useSiteLabor(siteId: string | undefined, initialDateStr?: string
     }
     setLoading(true);
     try {
+      if (forceRefresh) {
+        await networkStatus.refresh();
+      }
       const data = await getSiteLaborByDate(siteId, selectedDate, userId);
       if (version !== requestVersion.current) return;
+      const connected = networkStatus.getNetworkState().isConnected;
+      if (connected) {
+        networkStatus.confirmSupabaseReachable?.();
+      }
       setLabor(data);
-      setIsCached(isOffline && Boolean(data));
+      setIsCached(!connected && Boolean(data));
       setLastUpdated(data?.updated_at || null);
       setError(null);
     } catch (err: any) {
@@ -56,7 +64,7 @@ export function useSiteLabor(siteId: string | undefined, initialDateStr?: string
     } finally {
       if (version === requestVersion.current) setLoading(false);
     }
-  }, [siteId, selectedDate, userId, isOffline]);
+  }, [siteId, selectedDate, userId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -111,6 +119,8 @@ export function useSiteLabor(siteId: string | undefined, initialDateStr?: string
     return await getSiteWageRates(siteId, userId);
   }, [siteId, userId]);
 
+  const refetch = useCallback(() => fetchLabor(true), [fetchLabor]);
+
   return { 
     selectedDate, 
     setSelectedDate,
@@ -120,7 +130,7 @@ export function useSiteLabor(siteId: string | undefined, initialDateStr?: string
     isOffline,
     isCached,
     lastUpdated,
-    refetch: fetchLabor, 
+    refetch, 
     addLabor, 
     editLabor,
     getRecentRates

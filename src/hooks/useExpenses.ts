@@ -33,7 +33,7 @@ export function useExpenses(siteId?: string): UseExpensesResult {
   const isMountedRef = useRef(true);
 
   const loadData = useCallback(
-    async (isRefresh = false, isSilent = false) => {
+    async (isRefresh = false, isSilent = false, forceRefresh = isRefresh) => {
       if (isFetchingRef.current) return;
       isFetchingRef.current = true;
 
@@ -58,7 +58,7 @@ export function useExpenses(siteId?: string): UseExpensesResult {
       setError(null);
 
       try {
-        const res = await getExpensesWithCache(siteId, userId, isRefresh);
+        const res = await getExpensesWithCache(siteId, userId, forceRefresh);
         if (isMountedRef.current) {
           setExpenses(res.data);
           setIsCached(res.isCached);
@@ -153,7 +153,7 @@ export function useExpenses(siteId?: string): UseExpensesResult {
   const refetch = useCallback(
     async (isSilent?: boolean) => {
       const silent = isSilent ?? (expenses.length > 0);
-      await loadData(false, silent);
+      await loadData(false, silent, true);
     },
     [loadData, expenses.length],
   );

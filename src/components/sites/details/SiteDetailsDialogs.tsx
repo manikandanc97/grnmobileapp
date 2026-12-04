@@ -66,6 +66,10 @@ interface SiteDetailsDialogsProps {
   onTakePhoto: () => void;
   onChooseGallery: () => void;
   onRemovePhoto: () => void;
+  showRemovePhotoConfirm: boolean;
+  isRemovingPhoto: boolean;
+  onConfirmRemovePhoto: () => void;
+  onCancelRemovePhoto: () => void;
   photoPreviewVisible: boolean;
   onClosePhotoPreview: () => void;
 }
@@ -108,6 +112,10 @@ export function SiteDetailsDialogs({
   onTakePhoto,
   onChooseGallery,
   onRemovePhoto,
+  showRemovePhotoConfirm,
+  isRemovingPhoto,
+  onConfirmRemovePhoto,
+  onCancelRemovePhoto,
   photoPreviewVisible,
   onClosePhotoPreview,
 }: SiteDetailsDialogsProps) {
@@ -144,6 +152,16 @@ export function SiteDetailsDialogs({
         loading={isDeletingRole}
         onConfirm={onConfirmDeleteRole}
         onCancel={onCancelDeleteRole}
+      />
+
+      <ConfirmDeleteDialog
+        visible={showRemovePhotoConfirm}
+        title="Remove Site Photo?"
+        message="This will remove the cover photo for this site."
+        confirmText="Remove"
+        loading={isRemovingPhoto}
+        onConfirm={onConfirmRemovePhoto}
+        onCancel={onCancelRemovePhoto}
       />
 
       <ConfirmDeleteDialog
@@ -385,8 +403,11 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   completeConfirmCancelBtn: {
-    flex: 1,
-    height: 44,
+    flexGrow: 1,
+    flexShrink: 1,
+    minHeight: 46,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     borderRadius: Radius.md,
     backgroundColor: Colors.light.surfaceMuted,
     alignItems: 'center',
@@ -398,10 +419,14 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: Colors.light.textSecondary,
+    textAlign: 'center',
   },
   completeConfirmActionBtn: {
-    flex: 1,
-    height: 44,
+    flexGrow: 1,
+    flexShrink: 1,
+    minHeight: 46,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     borderRadius: Radius.md,
     backgroundColor: Colors.light.success,
     alignItems: 'center',
@@ -411,6 +436,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: Colors.light.onPrimary,
+    textAlign: 'center',
   },
   datePickerCard: {
     ...UiStyles.card,

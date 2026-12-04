@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, TextInput, Platform } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
+import React, { useState, useMemo } from 'react';
+import { View, Text, StyleSheet, Pressable, TextInput, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { BarChart3, Check } from 'lucide-react-native';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
@@ -24,10 +23,11 @@ import { Colors, Spacing, Typography, Radius } from '@/constants/theme';
 export default function LabourAttendanceScreen() {
   const params = useLocalSearchParams<{ siteId?: string; date?: string }>();
   const { sites, loading: sitesLoading, error: sitesError, refetch: refetchSites } = useSites();
+  const activeSites = useMemo(() => sites.filter((s) => s.status !== 'Completed'), [sites]);
   const [showDatePicker, setShowDatePicker] = useState(false);
 
   const form = useLabourAttendanceForm({
-    sites,
+    sites: activeSites,
     initialSiteId: params.siteId,
     initialDate: params.date,
   });
@@ -62,7 +62,7 @@ export default function LabourAttendanceScreen() {
       />
 
       <LabourTopControls
-        sites={sites}
+        sites={activeSites}
         selectedSiteId={form.selectedSiteId}
         onSelectSite={form.setUserSiteId}
         selectedDate={form.selectedDate}
@@ -99,13 +99,16 @@ export default function LabourAttendanceScreen() {
           onRetry={form.refetch}
         />
       ) : (
-        <KeyboardAwareScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          enableOnAndroid
-          extraScrollHeight={Platform.OS === 'ios' ? 40 : 80}
-          keyboardShouldPersistTaps="handled"
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          >
           {form.currentTradeConfig.supportsLumpSum && (
             <LabourModeToggle
               enabled={form.currentLumpSum.enabled}
@@ -179,14 +182,15 @@ export default function LabourAttendanceScreen() {
             <Text style={styles.tradeSummaryLabel}>{form.currentTradeConfig.label} Cost</Text>
             <Text style={styles.tradeSummaryValue}>{formatCurrency(form.currentTradeCost)}</Text>
           </View>
-        </KeyboardAwareScrollView>
+          </ScrollView>
+        </KeyboardAvoidingView>
       )}
 
       <LabourDailyFooter
         totalAllWorkers={form.totalAllWorkers}
         totalAllCost={form.totalAllCost}
         saving={form.saving}
-        disabled={!form.selectedSiteId}
+        disabled={!form.selectedSiteId || !form.hasChanges}
         onReset={form.handleReset}
         onSave={form.handleSave}
       />

@@ -1,7 +1,16 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { View, StyleSheet, ViewStyle, StyleProp, ScrollViewProps, Keyboard, Platform } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  ViewStyle,
+  StyleProp,
+  ScrollView,
+  ScrollViewProps,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { Spacing, Colors } from '@/constants/theme';
 
 export interface FormContextValue {
@@ -64,13 +73,19 @@ export function KeyboardAwareForm({
   };
 
   const bottomInset = insets.bottom;
-  const dynamicBottomPadding = (bottomBar ? 120 : 0) + Math.max(bottomInset, Spacing.md) + Spacing.lg;
-  const showBottomBar = bottomBar && (!hideBottomBarOnKeyboard || !isKeyboardVisible);
+  const showBottomBar = Boolean(bottomBar) && (!hideBottomBarOnKeyboard || !isKeyboardVisible);
+  const dynamicBottomPadding = showBottomBar
+    ? Spacing.xl
+    : Math.max(bottomInset, Spacing.md) + Spacing.xl;
 
   return (
     <FormContext.Provider value={contextValue}>
-      <View style={[styles.container, containerStyle]}>
-        <KeyboardAwareScrollView
+      <KeyboardAvoidingView
+        style={[styles.container, containerStyle]}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + headerHeight : 0}
+      >
+        <ScrollView
           style={styles.scrollView}
           contentContainerStyle={[
             styles.scrollContent,
@@ -78,17 +93,16 @@ export function KeyboardAwareForm({
             { paddingBottom: dynamicBottomPadding },
           ]}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           showsVerticalScrollIndicator={false}
-          enableOnAndroid={true}
-          extraScrollHeight={extraKeyboardSpace}
-          {...scrollViewProps as any}
+          {...scrollViewProps}
         >
           {children}
-        </KeyboardAwareScrollView>
+        </ScrollView>
         {showBottomBar && (
           <View style={styles.bottomBarContainer}>{bottomBar}</View>
         )}
-      </View>
+      </KeyboardAvoidingView>
     </FormContext.Provider>
   );
 }
@@ -97,5 +111,5 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.light.background },
   scrollView: { flex: 1 },
   scrollContent: { flexGrow: 1, paddingHorizontal: Spacing.lg, paddingTop: Spacing.lg },
-  bottomBarContainer: { position: 'absolute', bottom: 0, left: 0, right: 0 },
+  bottomBarContainer: { width: '100%' },
 });

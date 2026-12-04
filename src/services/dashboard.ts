@@ -117,6 +117,9 @@ export async function getDashboardMetricsWithCache(
 ): Promise<DashboardMetricsResult> {
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `dashboard_metrics_${period}`;
+  if (forceRefresh) {
+    await networkStatus.refresh();
+  }
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
@@ -244,6 +247,7 @@ export async function getDashboardMetricsWithCache(
             await offlineStorage.set(currentUserId, cacheKey, metrics);
           }
 
+          networkStatus.confirmSupabaseReachable?.();
           return { data: metrics, isCached: false, cachedAt: null };
         } catch (err) {
           if (__DEV__) {

@@ -139,6 +139,9 @@ export async function getCashTransactionsWithCache(
 ): Promise<CashTransactionsFetchResult> {
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `cash_tx_${siteId}_${options?.fromDate || 'all'}_${options?.toDate || 'all'}_${options?.transactionType || 'all'}`;
+  if (forceRefresh) {
+    await networkStatus.refresh();
+  }
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
@@ -150,6 +153,7 @@ export async function getCashTransactionsWithCache(
       async () => {
         try {
           const data = await getCashTransactions(siteId, options);
+          networkStatus.confirmSupabaseReachable?.();
           if (currentUserId && !options?.searchQuery) {
             await offlineStorage.set(currentUserId, cacheKey, data);
             if (!options?.fromDate && !options?.toDate && !options?.transactionType) {

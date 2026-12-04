@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { CloudOff, RefreshCw } from 'lucide-react-native';
 import { Typography, Radius , Colors } from '@/constants/theme';
+import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 
 export interface OfflineIndicatorProps {
   lastUpdated?: string | null;
@@ -43,6 +44,9 @@ export function OfflineIndicator({
   isRefreshing = false,
   style,
 }: OfflineIndicatorProps) {
+  const { isOffline } = useNetworkStatus();
+  if (!isOffline) return null;
+
   const handleAction = onRetry || onRefresh;
   return (
     <View style={[styles.container, style]}>

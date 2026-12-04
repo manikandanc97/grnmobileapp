@@ -31,11 +31,12 @@ export function popPreviousRoute(currentPathname: string): string {
 }
 
 export function navigateBack(router: AppRouter, currentPathname: string): void {
-  if (router.canGoBack()) {
-    popPreviousRoute(currentPathname);
+  const previous = popPreviousRoute(currentPathname);
+  const isNestedMoreRoute =
+    currentPathname.startsWith('/more/') && previous !== '/more';
+  if (!isNestedMoreRoute && router.canGoBack()) {
     router.back();
     return;
   }
-  const previous = popPreviousRoute(currentPathname);
   router.replace(previous as never);
 }

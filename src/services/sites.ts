@@ -122,6 +122,9 @@ export interface SitesFetchResult {
  */
 export async function getSitesWithCache(userId?: string, forceRefresh = false): Promise<SitesFetchResult> {
   const currentUserId = await resolveCurrentUserId(userId);
+  if (forceRefresh) {
+    await networkStatus.refresh();
+  }
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
@@ -139,6 +142,7 @@ export async function getSitesWithCache(userId?: string, forceRefresh = false): 
 
           if (error) throw error;
 
+          networkStatus.confirmSupabaseReachable?.();
           const sitesData = data ?? [];
           if (currentUserId) {
             await offlineStorage.set(currentUserId, 'sites_list', sitesData);

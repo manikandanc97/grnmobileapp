@@ -80,6 +80,9 @@ export async function getExpensesWithCache(
 ): Promise<ExpensesFetchResult> {
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `expenses_${siteId || 'all'}`;
+  if (forceRefresh) {
+    await networkStatus.refresh();
+  }
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
@@ -109,6 +112,7 @@ export async function getExpensesWithCache(
           const { data, error } = await query;
           if (error) throw error;
 
+          networkStatus.confirmSupabaseReachable?.();
           const items = (data as any) ?? [];
           if (currentUserId) {
             await offlineStorage.set(currentUserId, cacheKey, items);

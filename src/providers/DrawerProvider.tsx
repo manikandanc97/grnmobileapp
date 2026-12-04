@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import {
   Modal,
   View,
@@ -6,6 +6,10 @@ import {
   StyleSheet,
   Pressable,
   ScrollView,
+  Animated,
+  Easing,
+  Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { useRouter, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -139,19 +143,81 @@ export function DrawerProvider({ children }: { children: React.ReactNode }) {
   return (
     <DrawerContext.Provider value={drawerValue}>
       {children}
-      {isOpen && <DrawerModal onClose={closeDrawer} />}
+      <DrawerModal visible={isOpen} onClose={closeDrawer} />
     </DrawerContext.Provider>
   );
 }
 
-function DrawerModal({ onClose }: { onClose: () => void }) {
+function DrawerModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
+  const drawerWidth = Math.min(Math.round(screenWidth * 0.82), 320);
+
+  const [modalVisible, setModalVisible] = useState(false);
+  const [slideAnim] = useState(() => new Animated.Value(-drawerWidth));
+  const [backdropAnim] = useState(() => new Animated.Value(0));
+  const isClosingRef = useRef(false);
+  const useNative = Platform.OS !== 'web';
+
+  useEffect(() => {
+    if (visible) {
+      isClosingRef.current = false;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setModalVisible(true);
+      slideAnim.setValue(-drawerWidth);
+      backdropAnim.setValue(0);
+
+      Animated.parallel([
+        Animated.timing(slideAnim, {
+          toValue: 0,
+          duration: 240,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: useNative,
+        }),
+        Animated.timing(backdropAnim, {
+          toValue: 1,
+          duration: 220,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: useNative,
+        }),
+      ]).start();
+    }
+  }, [visible, drawerWidth, slideAnim, backdropAnim, useNative]);
+
+  const animateClose = useCallback(
+    (afterClose?: () => void) => {
+      if (isClosingRef.current) return;
+      isClosingRef.current = true;
+
+      Animated.parallel([
+        Animated.timing(slideAnim, {
+          toValue: -drawerWidth,
+          duration: 200,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: useNative,
+        }),
+        Animated.timing(backdropAnim, {
+          toValue: 0,
+          duration: 180,
+          easing: Easing.in(Easing.ease),
+          useNativeDriver: useNative,
+        }),
+      ]).start(() => {
+        setModalVisible(false);
+        isClosingRef.current = false;
+        onClose();
+        afterClose?.();
+      });
+    },
+    [drawerWidth, slideAnim, backdropAnim, useNative, onClose]
+  );
 
   const handleNavigate = (route: string) => {
-    onClose();
-    router.push(route as never);
+    animateClose(() => {
+      router.push(route as never);
+    });
   };
 
   const isRouteActive = (item: MenuItem) => {
@@ -161,21 +227,29 @@ function DrawerModal({ onClose }: { onClose: () => void }) {
     return item.matchPrefixes.some((prefix) => pathname.startsWith(prefix));
   };
 
+  if (!modalVisible) return null;
+
   return (
     <Modal
-      visible
-      animationType="fade"
+      visible={modalVisible}
+      animationType="none"
       transparent
       statusBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={() => animateClose()}
     >
       <View style={styles.overlay}>
-        <View
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.backdropOverlay, { opacity: backdropAnim }]}
+        />
+        <Animated.View
           style={[
             styles.drawer,
             {
+              width: drawerWidth,
               paddingTop: Math.max(insets.top, 16),
               paddingBottom: Math.max(insets.bottom, 16),
+              transform: [{ translateX: slideAnim }],
             },
           ]}
         >
@@ -183,15 +257,11 @@ function DrawerModal({ onClose }: { onClose: () => void }) {
           <View style={styles.header}>
             <View style={styles.brandRow}>
               <BrandMark size={38} />
-              <View style={styles.brandText}>
-                <Text style={styles.brandTitle}>GRN CONSTRUCTION</Text>
-                <Text style={styles.brandSubtitle}>Construction Management</Text>
-              </View>
             </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close menu"
-              onPress={onClose}
+              onPress={() => animateClose()}
               style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
             >
               <X size={20} color={Colors.light.textSecondary} />
@@ -240,12 +310,12 @@ function DrawerModal({ onClose }: { onClose: () => void }) {
               );
             })}
           </ScrollView>
-        </View>
+        </Animated.View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Dismiss navigation menu"
           style={styles.backdrop}
-          onPress={onClose}
+          onPress={() => animateClose()}
         />
       </View>
     </Modal>
@@ -256,11 +326,12 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     flexDirection: 'row',
+  },
+  backdropOverlay: {
+    ...StyleSheet.absoluteFill,
     backgroundColor: Colors.light.backdrop,
   },
   drawer: {
-    width: '82%',
-    maxWidth: 320,
     backgroundColor: Colors.light.surface,
     height: '100%',
     borderRightWidth: 1,
@@ -283,21 +354,7 @@ const styles = StyleSheet.create({
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
     flex: 1,
-  },
-  brandText: {
-    flex: 1,
-  },
-  brandTitle: {
-    ...Typography.cardTitle,
-    color: Colors.light.brand,
-    letterSpacing: 0.3,
-  },
-  brandSubtitle: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    marginTop: 1,
   },
   closeBtn: {
     width: TouchTargets.min,

@@ -43,6 +43,7 @@ import { BottomActionBar } from '@/components/ui/BottomActionBar';
 import { Button } from '@/components/ui/Button';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
+import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { toast } from '@/lib/toast';
 
 dayjs.extend(customParseFormat);
@@ -104,6 +105,21 @@ export function SiteForm({
   const [pendingLocalUri, setPendingLocalUri] = useState<string | null>(null);
   const [removeRequested, setRemoveRequested] = useState(false);
   const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
+  const [showRemovePhotoConfirm, setShowRemovePhotoConfirm] = useState(false);
+  const [initialSnapshot, setInitialSnapshot] = useState(() =>
+    isEdit && initialData
+      ? {
+          name: (initialData.name ?? '').trim(),
+          location: (initialData.location ?? '').trim(),
+          projectType: (initialData.type ?? 'Residential') as SiteType,
+          startDate: initialData.startDate ? formatIsoToDisplay(initialData.startDate) : '',
+          expectedCompletion: initialData.expectedCompletion
+            ? formatIsoToDisplay(initialData.expectedCompletion)
+            : '',
+          budget: initialData.budget != null ? String(initialData.budget).trim() : '',
+        }
+      : null
+  );
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [retrySiteId, setRetrySiteId] = useState<string | null>(null);
 
@@ -127,13 +143,24 @@ export function SiteForm({
           setIsLoadingInitial(true);
           const data = await getSiteById(siteId);
           if (isMounted && data) {
+            const loadedStart = formatIsoToDisplay(data.start_date);
+            const loadedExpected = formatIsoToDisplay(data.expected_completion);
+            const loadedBudget = data.budget != null ? String(data.budget) : '';
             setName(data.name);
             setLocation(data.location);
             setProjectType(data.type as SiteType);
-            setStartDate(formatIsoToDisplay(data.start_date));
-            setExpectedCompletion(formatIsoToDisplay(data.expected_completion));
-            setBudget(data.budget != null ? String(data.budget) : '');
+            setStartDate(loadedStart);
+            setExpectedCompletion(loadedExpected);
+            setBudget(loadedBudget);
             setExistingCoverPath(data.cover_image_path ?? null);
+            setInitialSnapshot({
+              name: data.name.trim(),
+              location: data.location.trim(),
+              projectType: data.type as SiteType,
+              startDate: loadedStart,
+              expectedCompletion: loadedExpected,
+              budget: loadedBudget.trim(),
+            });
           }
         } catch (err) {
           console.error('[SiteForm] Load error:', err);
@@ -169,6 +196,9 @@ export function SiteForm({
     const newErrors: Record<string, string> = {};
     if (!name.trim()) newErrors.name = 'Site Name is required';
     if (!location.trim()) newErrors.location = 'Location is required';
+    if (!isEdit && !startDate.trim()) {
+      newErrors.startDate = 'Start Date is required';
+    }
     if (!budget.trim()) {
       newErrors.budget = 'Project Budget is required';
     } else if (!Number.isFinite(Number(budget)) || Number(budget) <= 0) {
@@ -302,7 +332,37 @@ export function SiteForm({
     router.back();
   };
 
-  const isFormValid = name.trim().length > 0 && location.trim().length > 0 && budget.trim().length > 0;
+  const isFormValid =
+    name.trim().length > 0 &&
+    location.trim().length > 0 &&
+    budget.trim().length > 0 &&
+    (isEdit || startDate.trim().length > 0);
+
+  const hasChanges = useMemo(() => {
+    if (!isEdit) return true;
+    if (!initialSnapshot) return false;
+    return (
+      name.trim() !== initialSnapshot.name ||
+      location.trim() !== initialSnapshot.location ||
+      projectType !== initialSnapshot.projectType ||
+      startDate !== initialSnapshot.startDate ||
+      expectedCompletion !== initialSnapshot.expectedCompletion ||
+      budget.trim() !== initialSnapshot.budget ||
+      Boolean(pendingLocalUri) ||
+      removeRequested
+    );
+  }, [
+    isEdit,
+    initialSnapshot,
+    name,
+    location,
+    projectType,
+    startDate,
+    expectedCompletion,
+    budget,
+    pendingLocalUri,
+    removeRequested,
+  ]);
 
   if (isLoadingInitial) {
     return (
@@ -342,7 +402,7 @@ export function SiteForm({
             icon={<Check size={18} color={Colors.light.surface} />}
             onPress={handleSubmit}
             loading={isSubmitting}
-            disabled={!isFormValid || isSubmitting}
+            disabled={!isFormValid || !hasChanges || isSubmitting}
             style={styles.actionBtn}
           />
         </BottomActionBar>
@@ -468,12 +528,19 @@ export function SiteForm({
 
         <View style={styles.row}>
           <View style={styles.col}>
-            <FormField id="startDate" label="Start Date">
+            <FormField
+              id="startDate"
+              label="Start Date"
+              required={!isEdit}
+              error={errors.startDate}
+            >
               <DateField
                 value={startDate}
                 placeholder="DD/MM/YYYY"
+                error={errors.startDate}
                 onChange={(_date, formatted) => {
                   setStartDate(formatted);
+                  if (errors.startDate) setErrors((e) => ({ ...e, startDate: '' }));
                   if (
                     parsedExpectedCompletion &&
                     dayjs(formatted, 'DD/MM/YYYY').isAfter(
@@ -570,19 +637,20 @@ export function SiteForm({
             setErrorDialogMessage(err instanceof Error ? err.message : 'Unable to select photo.');
           }
         }}
-        onRemovePhoto={() => {
-          Alert.alert('Remove Site Photo?', 'This will remove the cover photo for this site.', [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Remove',
-              style: 'destructive',
-              onPress: () => {
-                setPendingLocalUri(null);
-                setRemoveRequested(true);
-              },
-            },
-          ]);
+        onRemovePhoto={() => setShowRemovePhotoConfirm(true)}
+      />
+
+      <ConfirmDeleteDialog
+        visible={showRemovePhotoConfirm}
+        title="Remove Site Photo?"
+        message="This will remove the cover photo for this site."
+        confirmText="Remove"
+        onConfirm={() => {
+          setPendingLocalUri(null);
+          setRemoveRequested(true);
+          setShowRemovePhotoConfirm(false);
         }}
+        onCancel={() => setShowRemovePhotoConfirm(false)}
       />
     </FormScreen>
   );

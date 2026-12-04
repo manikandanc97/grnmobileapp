@@ -10,17 +10,19 @@ import { formatCurrency } from '@/lib/finance';
 import { formatLocalDateStr, normalizeExpenseDateStr } from '@/lib/dateUtils';
 import { escapeHtml } from '@/lib/exportUtils';
 
-export type PeriodFilter = 'daily' | 'weekly' | 'monthly' | 'custom';
+export type PeriodFilter = 'daily' | 'weekly' | 'monthly' | 'all' | 'custom';
 
 export interface ReportDateRange {
   start: string;
   end: string;
+  isAllTime?: boolean;
 }
 
 export function isDateStrInRange(
   dateStr: string | null | undefined,
   range: ReportDateRange
 ): boolean {
+  if (range.isAllTime) return true;
   const norm = normalizeExpenseDateStr(dateStr);
   if (!norm) return false;
   return norm >= range.start && norm <= range.end;
@@ -30,6 +32,7 @@ export function isMaterialInReportRange(
   material: Pick<MaterialItem, 'purchaseDate' | 'createdAt'>,
   range: ReportDateRange
 ): boolean {
+  if (range.isAllTime) return true;
   const effectiveDate =
     normalizeExpenseDateStr(material.purchaseDate) ||
     normalizeExpenseDateStr(material.createdAt);
@@ -59,6 +62,9 @@ export function computeReportDateRange(
     const day = s.getDay();
     s.setDate(s.getDate() - (day === 0 ? 6 : day - 1));
     return { start: formatLocalDateStr(s), end };
+  }
+  if (period === 'all') {
+    return { start: '', end, isAllTime: true };
   }
   if (period === 'monthly') {
     return {
@@ -155,7 +161,7 @@ export function aggregateExpensesByCategory(expenses: ExpenseWithSite[]) {
 
 export function buildCostReportPdfHtml(params: {
   siteSummary: ReturnType<typeof aggregateSiteCostSummary>;
-  dateRange: { start: string; end: string };
+  dateRange: ReportDateRange;
   grandTotal: number;
   totalWorkerDays: number;
 }): string {
@@ -186,7 +192,7 @@ export function buildCostReportPdfHtml(params: {
       </head>
       <body>
         <h1>GRN Construction — Project Cost Report</h1>
-        <div class="meta">Period: ${escapeHtml(dateRange.start)} to ${escapeHtml(dateRange.end)}</div>
+        <div class="meta">Period: ${dateRange.isAllTime ? 'All Time' : `${escapeHtml(dateRange.start)} to ${escapeHtml(dateRange.end)}`}</div>
         <table>
           <thead><tr><th>Site</th><th>Labour</th><th>Materials</th><th>Expenses</th><th>Total</th></tr></thead>
           <tbody>${siteRowsHtml}</tbody>

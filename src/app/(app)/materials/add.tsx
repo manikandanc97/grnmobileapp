@@ -13,7 +13,7 @@ export default function AddMaterialScreen() {
   const resolvedSiteId = useMemo(() => {
     if (siteId) return siteId;
     const active = sites.find((s) => s.status !== 'Completed' && s.status !== 'On Hold');
-    return active?.id || sites[0]?.id || '';
+    return active?.id || sites.find((s) => s.status !== 'Completed')?.id || '';
   }, [siteId, sites]);
 
   const initialPurchaseDate = useMemo(() => {

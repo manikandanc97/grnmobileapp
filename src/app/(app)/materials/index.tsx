@@ -48,7 +48,7 @@ import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
-import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
+import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
 
 type MaterialTab = 'stock' | 'history';
 
@@ -204,19 +204,6 @@ export default function MaterialsScreen() {
         showMenu={!params.siteId}
         showBack={Boolean(params.siteId)}
         showSearch
-        actionButton={
-          <Button
-            title="Add Purchase"
-            onPress={() =>
-              router.push({
-                pathname: '/(app)/materials/add',
-                params: { siteId: selectedSiteId },
-              } as never)
-            }
-            icon={<Plus size={IconSizes.sm} color={Colors.light.onPrimary} />}
-            style={{ height: 38, paddingHorizontal: 12 }}
-          />
-        }
       />
 
       <View style={styles.topControls}>
@@ -397,6 +384,21 @@ export default function MaterialsScreen() {
         />
       )}
 
+      {/* Floating + Add Purchase Button */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Add Purchase"
+        onPress={() =>
+          router.push({
+            pathname: '/(app)/materials/add',
+            params: { siteId: selectedSiteId },
+          } as never)
+        }
+        style={({ pressed }) => [styles.fab, pressed && styles.fabPressed]}
+      >
+        <Plus size={26} color={Colors.light.onPrimary} strokeWidth={2.5} />
+      </Pressable>
+
       {/* Stock Movement Modal */}
       <Modal
         visible={Boolean(movementTarget)}
@@ -547,7 +549,7 @@ const styles = StyleSheet.create({
   listContent: {
     padding: Spacing.md,
     gap: 10,
-    paddingBottom: Spacing.xl,
+    paddingBottom: 96,
   },
   card: {
     backgroundColor: Colors.light.surface,
@@ -691,5 +693,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     fontSize: 15,
     color: Colors.light.text,
+  },
+  fab: {
+    position: 'absolute',
+    right: Spacing.lg,
+    bottom: Spacing.lg,
+    width: 56,
+    height: 56,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.light.brand,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadows.lg,
+  },
+  fabPressed: {
+    opacity: 0.85,
+    transform: [{ scale: 0.96 }],
   },
 });

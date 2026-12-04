@@ -41,7 +41,7 @@ export function useSites(): UseSitesResult {
   const isMountedRef = useRef(true);
   const hasSitesRef = useRef(Boolean(initialMem?.data));
 
-  const loadData = useCallback(async (isRefresh = false, isSilent = false) => {
+  const loadData = useCallback(async (isRefresh = false, isSilent = false, forceRefresh = isRefresh) => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
 
@@ -66,7 +66,7 @@ export function useSites(): UseSitesResult {
     setError(null);
 
     try {
-      const res = await getSitesWithCache(userId, isRefresh);
+      const res = await getSitesWithCache(userId, forceRefresh);
       if (isMountedRef.current) {
         setRawSites(res.data);
         setSites(res.data.map(transformSiteRow));
@@ -157,7 +157,7 @@ export function useSites(): UseSitesResult {
   const refetch = useCallback(
     async (silent?: boolean) => {
       const shouldBeSilent = silent ?? (sites.length > 0);
-      await loadData(false, shouldBeSilent);
+      await loadData(false, shouldBeSilent, true);
     },
     [loadData, sites.length],
   );
@@ -213,7 +213,7 @@ export function useSiteDetails(id: string | undefined): UseSiteDetailsResult {
   const isMountedRef = useRef(true);
   const hasSiteRef = useRef(Boolean(initialMem?.data));
 
-  const loadDetail = useCallback(async (targetId: string, isSilent = false) => {
+  const loadDetail = useCallback(async (targetId: string, isSilent = false, forceRefresh = false) => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
 
@@ -223,6 +223,9 @@ export function useSiteDetails(id: string | undefined): UseSiteDetailsResult {
     setError(null);
 
     try {
+      if (forceRefresh) {
+        await networkStatus.refresh();
+      }
       const data = await getSiteById(targetId, userId);
       if (isMountedRef.current) {
         if (!data) {
@@ -296,7 +299,7 @@ export function useSiteDetails(id: string | undefined): UseSiteDetailsResult {
     async (silent?: boolean) => {
       if (!id) return;
       const shouldBeSilent = silent ?? (site !== null);
-      await loadDetail(id, shouldBeSilent);
+      await loadDetail(id, shouldBeSilent, true);
     },
     [id, loadDetail, site],
   );

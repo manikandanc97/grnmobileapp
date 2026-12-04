@@ -2,7 +2,11 @@ import { supabase } from '@/lib/supabase';
 import { networkStatus } from './networkStatus';
 import { offlineQueue, QueuedOperation } from './offlineQueue';
 import { dataSync } from '@/lib/dataSync';
-import { transformMaterialRow } from './materials';
+import {
+  transformMaterialRow,
+  upsertMaterialInOfflineCaches,
+  removeMaterialFromOfflineCaches,
+} from './materials';
 import { normalizeExpenseCategory, toLegacyExpenseCategory } from '@/lib/constants/expenses';
 
 export interface SyncResult {
@@ -18,6 +22,7 @@ class OfflineSyncEngine {
   private listeners: Set<SyncStateListener> = new Set();
   private autoSyncBound = false;
   private autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private wasDisconnected = false;
 
   constructor() {
     this.setupAutoSync();
@@ -54,6 +59,15 @@ class OfflineSyncEngine {
     this.autoSyncBound = true;
 
     networkStatus.subscribe((state) => {
+      if (!state.isConnected || state.status === 'disconnected') {
+        this.wasDisconnected = true;
+        if (this.autoSyncTimer) {
+          clearTimeout(this.autoSyncTimer);
+          this.autoSyncTimer = null;
+        }
+        return;
+      }
+
       if (state.isConnected && state.status === 'connected') {
         // Debounce slightly to ensure connection is steady and coalesce rapid reconnect events
         if (this.autoSyncTimer) {
@@ -61,10 +75,29 @@ class OfflineSyncEngine {
         }
         this.autoSyncTimer = setTimeout(() => {
           this.autoSyncTimer = null;
-          this.syncPendingOperations();
+          void this.handleReconnect();
         }, 1500);
       }
     });
+  }
+
+  private async handleReconnect(): Promise<void> {
+    const shouldRefreshAfterReconnect = this.wasDisconnected;
+    const result = await this.syncPendingOperations();
+    if (shouldRefreshAfterReconnect) {
+      const net = networkStatus.getNetworkState();
+      if (net.isConnected && net.status !== 'disconnected') {
+        this.wasDisconnected = false;
+        if (result.synced === 0) {
+          dataSync.invalidate('dashboard');
+          dataSync.invalidate('sites');
+          dataSync.invalidate('materials');
+          dataSync.invalidate('expenses');
+          dataSync.invalidate('site_labor');
+          dataSync.invalidate('site_cash');
+        }
+      }
+    }
   }
 
   /**
@@ -80,34 +113,35 @@ class OfflineSyncEngine {
       return { synced: 0, failed: 0, remaining: 0 };
     }
 
-    // Authenticate session
-    const { data: sessionData } = await supabase.auth.getSession();
-    const currentUserId = sessionData.session?.user?.id;
-    if (!currentUserId) {
-      return { synced: 0, failed: 0, remaining: 0 };
-    }
-
-    const userId = targetUserId || currentUserId;
-    if (userId !== currentUserId) {
-      if (__DEV__) {
-        console.warn('[offlineSync] Aborted sync: target user does not match active session');
-      }
-      return { synced: 0, failed: 0, remaining: 0 };
-    }
-
-    const queue = await offlineQueue.getQueue(userId);
-    const pendingOps = queue.filter((op) => op.status !== 'failed');
-    if (pendingOps.length === 0) {
-      return { synced: 0, failed: 0, remaining: 0 };
-    }
-
     this.isSyncing = true;
-    this.notify(true, pendingOps.length);
-
     let synced = 0;
     let failed = 0;
+    let resolvedUserId = '';
 
     try {
+      // Authenticate session
+      const { data: sessionData } = await supabase.auth.getSession();
+      const currentUserId = sessionData.session?.user?.id;
+      if (!currentUserId) {
+        return { synced: 0, failed: 0, remaining: 0 };
+      }
+
+      const userId = targetUserId || currentUserId;
+      if (userId !== currentUserId) {
+        if (__DEV__) {
+          console.warn('[offlineSync] Aborted sync: target user does not match active session');
+        }
+        return { synced: 0, failed: 0, remaining: 0 };
+      }
+      resolvedUserId = userId;
+
+      const queue = await offlineQueue.getQueue(userId);
+      const pendingOps = queue.filter((op) => op.status !== 'failed');
+      if (pendingOps.length === 0) {
+        return { synced: 0, failed: 0, remaining: 0 };
+      }
+
+      this.notify(true, pendingOps.length);
       // 1. Dependency Ordering:
       // Priority 1: sites
       // Priority 2: materials, expenses, site_labor, site_cash
@@ -183,14 +217,16 @@ class OfflineSyncEngine {
       }
     } finally {
       this.isSyncing = false;
-      const remainingCount = await offlineQueue.getPendingCount(userId);
-      this.notify(false, remainingCount);
+      if (resolvedUserId) {
+        const remainingCount = await offlineQueue.getPendingCount(resolvedUserId);
+        this.notify(false, remainingCount);
+      }
     }
 
     return {
       synced,
       failed,
-      remaining: await offlineQueue.getPendingCount(userId),
+      remaining: resolvedUserId ? await offlineQueue.getPendingCount(resolvedUserId) : 0,
     };
   }
 
@@ -251,6 +287,7 @@ class OfflineSyncEngine {
             .select('*, sites(name)')
             .single();
           if (error) throw error;
+          await upsertMaterialInOfflineCaches?.(userId, data);
           const created = transformMaterialRow(data);
           dataSync.notify({ entity: 'materials', action: 'create', payload: created });
         } else if (operation_type === 'update') {
@@ -261,6 +298,7 @@ class OfflineSyncEngine {
             .select('*, sites(name)')
             .single();
           if (error) throw error;
+          await upsertMaterialInOfflineCaches?.(userId, data);
           const updated = transformMaterialRow(data);
           dataSync.notify({ entity: 'materials', action: 'update', payload: updated });
         } else if (operation_type === 'delete') {
@@ -269,6 +307,7 @@ class OfflineSyncEngine {
             .update({ deleted_at: new Date().toISOString() })
             .eq('id', entity_id);
           if (error) throw error;
+          await removeMaterialFromOfflineCaches?.(userId, entity_id, op.parent_id);
           dataSync.notify({ entity: 'materials', action: 'delete', payload: { id: entity_id } });
         }
         break;

@@ -304,19 +304,15 @@ export function EntityActionMenu({
 
 const styles = StyleSheet.create({
   triggerButton: {
-    width: TouchTargets.min,
-    height: TouchTargets.min,
+    minWidth: TouchTargets.min,
+    minHeight: TouchTargets.min,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    ...Shadows.sm,
   },
   triggerButtonPressed: {
-    backgroundColor: Colors.light.surfaceMuted,
-    transform: [{ scale: 0.96 }],
+    opacity: 0.6,
+    transform: [{ scale: 0.94 }],
   },
   modalRoot: {
     flex: 1,

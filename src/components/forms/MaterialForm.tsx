@@ -95,6 +95,12 @@ export function MaterialForm({
   const [received, setReceived] = useState(
     initialData?.received !== undefined ? String(initialData.received) : ''
   );
+  const initialQtyRef = useRef<number | null>(
+    initialData?.quantity !== undefined ? Number(initialData.quantity) : null
+  );
+  const initialReceivedRef = useRef<number | null>(
+    initialData?.received !== undefined ? Number(initialData.received) : null
+  );
   const [unitPrice, setUnitPrice] = useState(
     initialData?.unit_price !== undefined ? String(initialData.unit_price) : ''
   );
@@ -108,6 +114,24 @@ export function MaterialForm({
   );
   const [supplier, setSupplier] = useState(initialData?.supplier ?? '');
   const [notes, setNotes] = useState(initialData?.notes ?? '');
+  const [initialSnapshot, setInitialSnapshot] = useState(() => {
+    if (!isEdit || !initialData) return null;
+    const initDate = initialData.purchaseDate ?? new Date();
+    return {
+      name: (initialData.name ?? '').trim(),
+      category: (initialData.category as MaterialCategory) ?? '',
+      siteId: initialData.site_id ?? '',
+      quantity: initialData.quantity !== undefined ? String(initialData.quantity).trim() : '',
+      unit: (initialData.unit as MaterialUnit) ?? '',
+      status: initialData.status ?? ('Available' as MaterialStatus),
+      used: initialData.used !== undefined ? String(initialData.used).trim() : '0',
+      received: initialData.received !== undefined ? String(initialData.received).trim() : '',
+      unitPrice: initialData.unit_price !== undefined ? String(initialData.unit_price).trim() : '',
+      purchaseDate: formatLocalYmd(initDate),
+      supplier: (initialData.supplier ?? '').trim(),
+      notes: (initialData.notes ?? '').trim(),
+    };
+  });
 
   const [isLoadingInitial, setIsLoadingInitial] = useState(isEdit && !initialData);
   const [isSaving, setIsSaving] = useState(false);
@@ -149,19 +173,41 @@ export function MaterialForm({
           setIsLoadingInitial(true);
           const data = await getMaterialById(materialId);
           if (isMounted && data) {
+            const loadedQty = String(data.quantity);
+            const loadedUsed = String(data.used ?? 0);
+            const loadedReceived = String(data.received ?? data.quantity);
+            const loadedUnitPrice = String(data.unitPrice ?? 0);
+            const loadedSupplier = data.supplier ?? '';
+            const loadedNotes = data.remarks ?? '';
             setName(data.name);
             setCategory(data.category);
             setSiteId(data.siteId);
-            setQuantity(String(data.quantity));
+            setQuantity(loadedQty);
             setUnit(data.unit);
             setStatus(data.status);
-            setUsed(String(data.used ?? 0));
-            setReceived(String(data.received ?? data.quantity));
-            setUnitPrice(String(data.unitPrice ?? 0));
+            setUsed(loadedUsed);
+            setReceived(loadedReceived);
+            initialQtyRef.current = data.quantity;
+            initialReceivedRef.current = data.received ?? data.quantity;
+            setUnitPrice(loadedUnitPrice);
             const parsedDate = parseSafeDate(data.purchaseDate ?? data.createdAt);
             if (parsedDate) setPurchaseDate(parsedDate);
             if (data.supplier) setSupplier(data.supplier);
             if (data.remarks) setNotes(data.remarks);
+            setInitialSnapshot({
+              name: data.name.trim(),
+              category: data.category,
+              siteId: data.siteId,
+              quantity: loadedQty.trim(),
+              unit: data.unit,
+              status: data.status,
+              used: loadedUsed.trim(),
+              received: loadedReceived.trim(),
+              unitPrice: loadedUnitPrice.trim(),
+              purchaseDate: formatLocalYmd(parsedDate ?? new Date()),
+              supplier: loadedSupplier.trim(),
+              notes: loadedNotes.trim(),
+            });
           }
         } catch (err) {
           console.error('[MaterialForm] Load error:', err);
@@ -208,9 +254,15 @@ export function MaterialForm({
     setIsSaving(true);
     const materialName = name.trim();
     const qtyNum = Number(quantity);
-    const usedNum = Number(used) || 0;
-    const receivedNum = received ? Number(received) : qtyNum;
-    const priceNum = Number(unitPrice) || 0;
+    const usedNum = used.trim() !== '' ? Number(used) : 0;
+    const priceNum = unitPrice.trim() !== '' ? Number(unitPrice) : 0;
+    const shouldSyncReceived =
+      initialReceivedRef.current === null ||
+      initialQtyRef.current === null ||
+      initialReceivedRef.current === initialQtyRef.current;
+    const receivedNum = shouldSyncReceived
+      ? qtyNum
+      : (received.trim() !== '' ? Number(received) : qtyNum);
 
     try {
       let result: MaterialItem;
@@ -314,8 +366,11 @@ export function MaterialForm({
   };
 
   const siteOptions: SelectOption[] = useMemo(
-    () => sites.map((s) => ({ label: s.name, value: s.id, sublabel: s.location })),
-    [sites]
+    () =>
+      sites
+        .filter((s) => (isEdit ? s.status !== 'Completed' || s.id === effectiveSiteId : s.status !== 'Completed'))
+        .map((s) => ({ label: s.name, value: s.id, sublabel: s.location })),
+    [sites, isEdit, effectiveSiteId]
   );
   const categoryOptions: SelectOption[] = useMemo(
     () => categories.map((c) => ({ label: c, value: c })),
@@ -332,6 +387,40 @@ export function MaterialForm({
     Boolean(unit) &&
     Boolean(effectiveSiteId) &&
     Boolean(quantity);
+
+  const hasChanges = useMemo(() => {
+    if (!isEdit) return true;
+    if (!initialSnapshot) return false;
+    return (
+      name.trim() !== initialSnapshot.name ||
+      category !== initialSnapshot.category ||
+      effectiveSiteId !== initialSnapshot.siteId ||
+      quantity.trim() !== initialSnapshot.quantity ||
+      unit !== initialSnapshot.unit ||
+      status !== initialSnapshot.status ||
+      used.trim() !== initialSnapshot.used ||
+      received.trim() !== initialSnapshot.received ||
+      unitPrice.trim() !== initialSnapshot.unitPrice ||
+      formatLocalYmd(purchaseDate) !== initialSnapshot.purchaseDate ||
+      supplier.trim() !== initialSnapshot.supplier ||
+      notes.trim() !== initialSnapshot.notes
+    );
+  }, [
+    isEdit,
+    initialSnapshot,
+    name,
+    category,
+    effectiveSiteId,
+    quantity,
+    unit,
+    status,
+    used,
+    received,
+    unitPrice,
+    purchaseDate,
+    supplier,
+    notes,
+  ]);
 
   if (isLoadingInitial) {
     return (
@@ -371,7 +460,7 @@ export function MaterialForm({
             icon={<Check size={18} color={Colors.light.surface} />}
             onPress={handleSave}
             loading={isSaving}
-            disabled={!isFormValid || isSaving}
+            disabled={!isFormValid || !hasChanges || isSaving}
             style={styles.saveBtn}
           />
         </BottomActionBar>

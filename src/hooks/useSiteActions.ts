@@ -19,6 +19,7 @@ interface UseSiteActionsParams {
 export function useSiteActions({ site, from, refetchSite }: UseSiteActionsParams) {
   const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
   const [photoPreviewVisible, setPhotoPreviewVisible] = useState(false);
+  const [showRemovePhotoConfirm, setShowRemovePhotoConfirm] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
 
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
@@ -94,25 +95,23 @@ export function useSiteActions({ site, from, refetchSite }: UseSiteActionsParams
 
   const handleRemovePhoto = () => {
     if (!site) return;
-    Alert.alert('Remove Site Photo?', 'This will remove the cover photo for this site.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            setUploadingCover(true);
-            await removeSiteCoverImage(site.id, site.coverImagePath);
-            await refetchSite();
-            toast.success('Photo Removed', 'Site cover photo removed.');
-          } catch (err) {
-            Alert.alert('Remove Failed', err instanceof Error ? err.message : 'Could not remove photo.');
-          } finally {
-            setUploadingCover(false);
-          }
-        },
-      },
-    ]);
+    setShowRemovePhotoConfirm(true);
+  };
+
+  const handleConfirmRemovePhoto = async () => {
+    if (!site) return;
+    try {
+      setUploadingCover(true);
+      await removeSiteCoverImage(site.id, site.coverImagePath);
+      await refetchSite();
+      setShowRemovePhotoConfirm(false);
+      toast.success('Photo Removed', 'Site cover photo removed.');
+    } catch (err) {
+      setShowRemovePhotoConfirm(false);
+      Alert.alert('Remove Failed', err instanceof Error ? err.message : 'Could not remove photo.');
+    } finally {
+      setUploadingCover(false);
+    }
   };
 
   return {
@@ -120,6 +119,8 @@ export function useSiteActions({ site, from, refetchSite }: UseSiteActionsParams
     setPhotoSheetVisible,
     photoPreviewVisible,
     setPhotoPreviewVisible,
+    showRemovePhotoConfirm,
+    setShowRemovePhotoConfirm,
     uploadingCover,
     showConfirmDelete,
     setShowConfirmDelete,
@@ -137,5 +138,6 @@ export function useSiteActions({ site, from, refetchSite }: UseSiteActionsParams
     handleToggleSiteStatus,
     handleUploadPhoto,
     handleRemovePhoto,
+    handleConfirmRemovePhoto,
   };
 }

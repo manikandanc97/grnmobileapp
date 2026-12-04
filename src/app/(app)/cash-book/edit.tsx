@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -38,6 +38,12 @@ export default function EditCashTransactionScreen() {
   const [date, setDate] = useState('');
   const [particulars, setParticulars] = useState('');
   const [amountStr, setAmountStr] = useState('');
+  const [initialSnapshot, setInitialSnapshot] = useState<{
+    transactionType: TransactionType;
+    date: string;
+    particulars: string;
+    amountStr: string;
+  } | null>(null);
 
   const [initialLoading, setInitialLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -76,6 +82,12 @@ export default function EditCashTransactionScreen() {
           setDate(txn.transaction_date);
           setParticulars(txn.particulars);
           setAmountStr(String(txn.amount));
+          setInitialSnapshot({
+            transactionType: txn.transaction_type,
+            date: txn.transaction_date,
+            particulars: txn.particulars.trim(),
+            amountStr: String(txn.amount),
+          });
         })
         .catch((err) => {
           if (!isActive) return;
@@ -129,6 +141,23 @@ export default function EditCashTransactionScreen() {
   };
 
   const isInward = transactionType === 'INWARD';
+
+  const parsedAmount = Number(amountStr.replace(/[₹,\s]/g, ''));
+  const isFormValid =
+    date.trim().length >= 10 &&
+    particulars.trim().length > 0 &&
+    Number.isFinite(parsedAmount) &&
+    parsedAmount > 0;
+
+  const hasChanges = useMemo(() => {
+    if (!initialSnapshot) return false;
+    return (
+      transactionType !== initialSnapshot.transactionType ||
+      date !== initialSnapshot.date ||
+      particulars.trim() !== initialSnapshot.particulars ||
+      amountStr.trim() !== initialSnapshot.amountStr
+    );
+  }, [initialSnapshot, transactionType, date, particulars, amountStr]);
 
   if (initialLoading) {
     return (
@@ -297,6 +326,7 @@ export default function EditCashTransactionScreen() {
                 onPress={handleSave}
                 variant="primary"
                 loading={saving}
+                disabled={!isFormValid || !hasChanges || saving}
               />
             </View>
           </View>

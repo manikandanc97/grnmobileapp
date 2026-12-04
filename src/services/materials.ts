@@ -3,7 +3,8 @@ import { Database, MaterialRow, MaterialMovementRow, SiteRow } from '@/types/dat
 import { formatDatabaseError } from './sites';
 import { MaterialItem, MaterialCategory, MaterialUnit, MaterialStatus } from '@/types/dashboard';
 import { dataSync } from '@/lib/dataSync';
-import { getWithShortTtl } from '@/lib/requestCache';
+import { getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
+import { calculateMaterialCost } from '@/lib/finance';
 import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
@@ -35,9 +36,16 @@ export function transformMaterialRow(row: MaterialRow & { sites?: { name: string
     ? row.sites[0]?.name 
     : row.sites?.name;
 
-  const qty = Number(row.quantity) || 0;
-  const unitPrice = Number(row.unit_price) || 0;
-  const totalCost = Number(row.total_cost) || (qty * unitPrice);
+  const rawQty = Number(row.quantity);
+  const qty = Number.isFinite(rawQty) ? rawQty : 0;
+  const rawPrice = Number(row.unit_price);
+  const unitPrice = Number.isFinite(rawPrice) ? rawPrice : 0;
+  const rawTotal = row.total_cost !== null && row.total_cost !== undefined ? Number(row.total_cost) : NaN;
+  const totalCost = Number.isFinite(rawTotal) ? rawTotal : calculateMaterialCost(qty, unitPrice);
+  const rawUsed = Number(row.used);
+  const used = Number.isFinite(rawUsed) ? rawUsed : 0;
+  const rawReceived = row.received !== null && row.received !== undefined ? Number(row.received) : NaN;
+  const received = Number.isFinite(rawReceived) ? rawReceived : 0;
 
   return {
     id: row.id,
@@ -48,8 +56,8 @@ export function transformMaterialRow(row: MaterialRow & { sites?: { name: string
     quantity: qty,
     unit: row.unit as MaterialUnit,
     status: row.status as MaterialStatus,
-    used: Number(row.used) || 0,
-    received: Number(row.received) || 0,
+    used,
+    received,
     unitPrice,
     totalCost,
     supplier: row.supplier ?? undefined,
@@ -94,6 +102,54 @@ async function filterCachedMaterialsByActiveSites(
   }
 }
 
+export async function upsertMaterialInOfflineCaches(userId: string, rawRow: any): Promise<void> {
+  if (!userId || !rawRow?.id) return;
+  try {
+    await offlineStorage.set(userId, `material_${rawRow.id}`, rawRow);
+    const listKeys = new Set<string>(['materials_all']);
+    if (rawRow.site_id) {
+      listKeys.add(`materials_${rawRow.site_id}`);
+    }
+    await Promise.all(
+      Array.from(listKeys).map(async (key) => {
+        const cached = await offlineStorage.get<any[]>(userId, key);
+        const list = Array.isArray(cached?.data) ? cached.data : [];
+        const idx = list.findIndex((item) => item?.id === rawRow.id);
+        const nextList = idx >= 0
+          ? list.map((item) => (item?.id === rawRow.id ? { ...item, ...rawRow } : item))
+          : [rawRow, ...list];
+        await offlineStorage.set(userId, key, nextList);
+      }),
+    );
+  } catch {
+    // Non-fatal cache sync error
+  }
+}
+
+export async function removeMaterialFromOfflineCaches(userId: string, id: string, siteId?: string): Promise<void> {
+  if (!userId || !id) return;
+  try {
+    await offlineStorage.remove(userId, `material_${id}`);
+    const listKeys = new Set<string>(['materials_all']);
+    if (siteId) {
+      listKeys.add(`materials_${siteId}`);
+    }
+    await Promise.all(
+      Array.from(listKeys).map(async (key) => {
+        const cached = await offlineStorage.get<any[]>(userId, key);
+        if (!cached?.data || !Array.isArray(cached.data)) return;
+        await offlineStorage.set(
+          userId,
+          key,
+          cached.data.filter((item) => item?.id !== id),
+        );
+      }),
+    );
+  } catch {
+    // Non-fatal cache cleanup error
+  }
+}
+
 export async function getMaterialsWithCache(
   siteId?: string,
   userId?: string,
@@ -101,6 +157,9 @@ export async function getMaterialsWithCache(
 ): Promise<MaterialsFetchResult> {
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `materials_${siteId || 'all'}`;
+  if (forceRefresh) {
+    await networkStatus.refresh();
+  }
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
@@ -124,6 +183,7 @@ export async function getMaterialsWithCache(
           const { data, error } = await query;
           if (error || !data) throw error || new Error('Failed to fetch materials.');
 
+          networkStatus.confirmSupabaseReachable?.();
           const rawItems = (data || []) as any[];
           if (currentUserId) {
             await offlineStorage.set(currentUserId, cacheKey, rawItems);
@@ -231,10 +291,10 @@ export async function createMaterial(params: CreateMaterialParams, userId?: stri
     quantity: params.quantity,
     unit: params.unit,
     status: params.status,
-    used: params.used || 0,
-    received: params.received || params.quantity,
-    unit_price: params.unit_price || 0,
-    total_cost: params.total_cost || 0,
+    used: params.used ?? 0,
+    received: params.received ?? params.quantity,
+    unit_price: params.unit_price ?? 0,
+    total_cost: params.total_cost ?? 0,
     ...(params.supplier ? { supplier: params.supplier.trim() } : {}),
     ...(params.remarks ? { remarks: params.remarks.trim() } : {}),
     ...(params.purchase_date ? { purchase_date: params.purchase_date } : {}),
@@ -265,10 +325,9 @@ export async function createMaterial(params: CreateMaterialParams, userId?: stri
 
     const transformed = transformMaterialRow(optimisticRow);
 
-    const cacheKey = `materials_${params.site_id}`;
-    const cached = await offlineStorage.get<any[]>(currentUserId, cacheKey);
-    const list = cached?.data || [];
-    await offlineStorage.set(currentUserId, cacheKey, [optimisticRow, ...list]);
+    await upsertMaterialInOfflineCaches(currentUserId, optimisticRow);
+    invalidateRequestCache('materials_');
+    invalidateRequestCache('dashboard_');
 
     dataSync.notify({ entity: 'materials', action: 'create', payload: transformed });
     return transformed;
@@ -299,7 +358,7 @@ export async function createMaterial(params: CreateMaterialParams, userId?: stri
 
     const created = transformMaterialRow(data);
     if (currentUserId) {
-      await offlineStorage.set(currentUserId, `material_${data.id}`, data);
+      await upsertMaterialInOfflineCaches(currentUserId, data);
     }
 
     dataSync.notify({ entity: 'materials', action: 'create', payload: created });
@@ -340,10 +399,9 @@ export async function createMaterial(params: CreateMaterialParams, userId?: stri
 
       const transformed = transformMaterialRow(optimisticRow);
 
-      const cacheKey = `materials_${params.site_id}`;
-      const cached = await offlineStorage.get<any[]>(currentUserId, cacheKey);
-      const list = cached?.data || [];
-      await offlineStorage.set(currentUserId, cacheKey, [optimisticRow, ...list]);
+      await upsertMaterialInOfflineCaches(currentUserId, optimisticRow);
+      invalidateRequestCache('materials_');
+      invalidateRequestCache('dashboard_');
 
       dataSync.notify({ entity: 'materials', action: 'create', payload: transformed });
       return transformed;
@@ -353,12 +411,188 @@ export async function createMaterial(params: CreateMaterialParams, userId?: stri
   }
 }
 
+async function findExistingMaterialRaw(id: string, userId: string, siteId?: string): Promise<any | null> {
+  if (userId) {
+    const single = await offlineStorage.get<any>(userId, `material_${id}`);
+    if (single?.data) return single.data;
+
+    const listKeys = siteId ? [`materials_${siteId}`, 'materials_all'] : ['materials_all'];
+    for (const key of listKeys) {
+      const listCached = await offlineStorage.get<any[]>(userId, key);
+      const found = listCached?.data?.find((item) => item?.id === id);
+      if (found) return found;
+    }
+  }
+
+  if (networkStatus.getNetworkState().isConnected) {
+    try {
+      const { data, error } = await supabase
+        .from('materials')
+        .select('*, sites!inner(name, deleted_at)')
+        .eq('id', id)
+        .is('deleted_at', null)
+        .maybeSingle();
+      if (!error && data) {
+        if (userId) {
+          await offlineStorage.set(userId, `material_${id}`, data);
+        }
+        return data;
+      }
+    } catch {
+      // Fall through to null if unavailable
+    }
+  }
+  return null;
+}
+
+async function validateMaterialUpdateAgainstStock(
+  id: string,
+  existingRaw: any,
+  params: Partial<CreateMaterialParams>,
+  userId: string,
+): Promise<void> {
+  if (!existingRaw) return;
+  const existing = transformMaterialRow(existingRaw);
+  const nextSiteId = params.site_id ?? existing.siteId;
+  const nextName = params.name !== undefined ? params.name.trim() : existing.name;
+  const nextUnit = params.unit ?? existing.unit;
+  const nextQty = params.quantity !== undefined ? params.quantity : existing.quantity;
+  const nextUsed = params.used !== undefined ? params.used : existing.used;
+  const nextReceived =
+    params.received !== undefined
+      ? params.received
+      : params.quantity !== undefined && existing.received === existing.quantity
+        ? params.quantity
+        : existing.received;
+
+  if (nextUsed > nextQty + nextReceived) {
+    throw new Error(
+      `Used quantity (${nextUsed} ${nextUnit}) cannot exceed total stock (${nextQty + nextReceived} ${nextUnit}).`,
+    );
+  }
+
+  const sameGroup =
+    nextSiteId === existing.siteId &&
+    nextName.trim().toLowerCase() === existing.name.trim().toLowerCase() &&
+    nextUnit.trim().toLowerCase() === existing.unit.trim().toLowerCase();
+
+  const qtyReduced = nextQty < existing.quantity;
+  const usedIncreased = nextUsed > existing.used;
+
+  if (!qtyReduced && !usedIncreased && sameGroup) {
+    return;
+  }
+
+  let siteMaterials: MaterialItem[] = [];
+  let siteMovements: MaterialMovementRow[] = [];
+  try {
+    const [matsRes, mvsRes] = await Promise.all([
+      getMaterialsWithCache(existing.siteId, userId).catch(() => null),
+      getMaterialMovements(existing.siteId, userId).catch(() => []),
+    ]);
+    siteMaterials = matsRes?.data || [];
+    siteMovements = mvsRes || [];
+  } catch {
+    return;
+  }
+
+  const normName = existing.name.trim().toLowerCase();
+  const normUnit = existing.unit.trim().toLowerCase();
+
+  let otherPurchased = 0;
+  let otherLegacyUsed = 0;
+  for (const m of siteMaterials) {
+    if (m.id === id) continue;
+    if (
+      m.siteId === existing.siteId &&
+      m.name.trim().toLowerCase() === normName &&
+      m.unit.trim().toLowerCase() === normUnit
+    ) {
+      otherPurchased += Number.isFinite(Number(m.quantity)) ? Number(m.quantity) : 0;
+      otherLegacyUsed += Number.isFinite(Number(m.used)) ? Number(m.used) : 0;
+    }
+  }
+
+  let mvUsed = 0;
+  let mvAdded = 0;
+  for (const mv of siteMovements) {
+    if (
+      mv.site_id === existing.siteId &&
+      mv.material_name.trim().toLowerCase() === normName &&
+      mv.unit.trim().toLowerCase() === normUnit
+    ) {
+      const q = Number(mv.quantity);
+      const safeQ = Number.isFinite(q) ? q : 0;
+      if (mv.movement_type === 'USAGE') {
+        mvUsed += safeQ;
+      } else if (mv.movement_type === 'RETURN' || mv.movement_type === 'ADJUSTMENT') {
+        mvAdded += safeQ;
+      }
+    }
+  }
+
+  if (sameGroup) {
+    const netStock = otherPurchased + nextQty + mvAdded - (otherLegacyUsed + nextUsed + mvUsed);
+    if (netStock < 0) {
+      const totalUsed = otherLegacyUsed + nextUsed + mvUsed;
+      const minQty = Math.max(0, totalUsed - (otherPurchased + mvAdded));
+      throw new Error(
+        `Cannot reduce quantity below ${minQty} ${existing.unit} because ${totalUsed} ${existing.unit} have already been used.`,
+      );
+    }
+  } else {
+    const remainingOldGroup = otherPurchased + mvAdded - (otherLegacyUsed + mvUsed);
+    if (remainingOldGroup < 0) {
+      throw new Error(
+        `Cannot move or rename ${existing.name} because recorded usage exceeds the remaining stock at this site.`,
+      );
+    }
+  }
+}
+
 export async function updateMaterial(
   id: string,
   params: Partial<CreateMaterialParams>,
   userId?: string,
 ): Promise<MaterialItem> {
+  if (params.quantity !== undefined && (!Number.isFinite(params.quantity) || params.quantity < 0)) {
+    throw new Error('Quantity cannot be negative.');
+  }
+  if (params.unit_price !== undefined && (!Number.isFinite(params.unit_price) || params.unit_price < 0)) {
+    throw new Error('Unit price cannot be negative.');
+  }
+  if (params.used !== undefined && (!Number.isFinite(params.used) || params.used < 0)) {
+    throw new Error('Used quantity cannot be negative.');
+  }
+
   const currentUserId = await resolveUserId(userId);
+  const existingRaw = await findExistingMaterialRaw(id, currentUserId, params.site_id);
+  await validateMaterialUpdateAgainstStock(id, existingRaw, params, currentUserId);
+
+  const existing = existingRaw ? transformMaterialRow(existingRaw) : null;
+  const nextQty = params.quantity !== undefined ? params.quantity : existing?.quantity;
+  const nextPrice = params.unit_price !== undefined ? params.unit_price : existing?.unitPrice;
+
+  let resolvedTotalCost = params.total_cost;
+  if (
+    resolvedTotalCost === undefined &&
+    (params.quantity !== undefined || params.unit_price !== undefined) &&
+    nextQty !== undefined &&
+    nextPrice !== undefined
+  ) {
+    resolvedTotalCost = calculateMaterialCost(nextQty, nextPrice);
+  }
+
+  let resolvedReceived = params.received;
+  if (
+    resolvedReceived === undefined &&
+    params.quantity !== undefined &&
+    existing &&
+    existing.received === existing.quantity
+  ) {
+    resolvedReceived = params.quantity;
+  }
+
   const updatePayload: MaterialUpdate = {
     ...(params.site_id ? { site_id: params.site_id } : {}),
     ...(params.name ? { name: params.name.trim() } : {}),
@@ -367,9 +601,9 @@ export async function updateMaterial(
     ...(params.unit ? { unit: params.unit } : {}),
     ...(params.status ? { status: params.status } : {}),
     ...(params.used !== undefined ? { used: params.used } : {}),
-    ...(params.received !== undefined ? { received: params.received } : {}),
+    ...(resolvedReceived !== undefined ? { received: resolvedReceived } : {}),
     ...(params.unit_price !== undefined ? { unit_price: params.unit_price } : {}),
-    ...(params.total_cost !== undefined ? { total_cost: params.total_cost } : {}),
+    ...(resolvedTotalCost !== undefined ? { total_cost: resolvedTotalCost } : {}),
     ...(params.supplier !== undefined ? { supplier: params.supplier.trim() || null } : {}),
     ...(params.remarks !== undefined ? { remarks: params.remarks.trim() || null } : {}),
     ...(params.purchase_date !== undefined ? { purchase_date: params.purchase_date } : {}),
@@ -386,12 +620,13 @@ export async function updateMaterial(
       entity_id: id,
       operation_type: 'update',
       payload: updatePayload,
-      parent_id: params.site_id,
+      parent_id: params.site_id || existing?.siteId,
     });
 
-    const cached = await offlineStorage.get<any>(currentUserId, `material_${id}`);
-    const updatedRaw = { ...(cached?.data || {}), ...updatePayload, id };
-    await offlineStorage.set(currentUserId, `material_${id}`, updatedRaw);
+    const updatedRaw = { ...(existingRaw || {}), ...updatePayload, id };
+    await upsertMaterialInOfflineCaches(currentUserId, updatedRaw);
+    invalidateRequestCache('materials_');
+    invalidateRequestCache('dashboard_');
 
     const transformed = transformMaterialRow(updatedRaw);
     dataSync.notify({ entity: 'materials', action: 'update', payload: transformed });
@@ -426,7 +661,7 @@ export async function updateMaterial(
 
   const updated = transformMaterialRow(data);
   if (currentUserId) {
-    await offlineStorage.set(currentUserId, `material_${id}`, data);
+    await upsertMaterialInOfflineCaches(currentUserId, data);
   }
 
   dataSync.notify({ entity: 'materials', action: 'update', payload: updated });
@@ -445,7 +680,8 @@ export async function softDeleteMaterial(id: string): Promise<void> {
 
   const currentUserId = await resolveUserId();
   if (currentUserId) {
-    await offlineStorage.remove(currentUserId, `material_${id}`);
+    const existingRaw = await offlineStorage.get<any>(currentUserId, `material_${id}`);
+    await removeMaterialFromOfflineCaches(currentUserId, id, existingRaw?.data?.site_id);
   }
 
   dataSync.notify({ entity: 'materials', action: 'delete', payload: { id } });
@@ -553,8 +789,13 @@ export function computeSiteStockSummary(
   materials.forEach((m) => {
     const k = `${m.siteId}::${m.name.trim().toLowerCase()}::${m.unit.trim().toLowerCase()}`;
     const existing = map.get(k);
-    const purchased = Number(m.received || m.quantity || 0);
-    const legacyUsed = Number(m.used || 0);
+    const rawQty = Number(m.quantity);
+    const rawReceived = Number(m.received);
+    const purchased = Number.isFinite(rawQty)
+      ? rawQty
+      : (Number.isFinite(rawReceived) ? rawReceived : 0);
+    const rawUsed = Number(m.used);
+    const legacyUsed = Number.isFinite(rawUsed) ? rawUsed : 0;
 
     if (!existing) {
       map.set(k, {
@@ -585,7 +826,8 @@ export function computeSiteStockSummary(
     const k = `${mv.site_id}::${mv.material_name.trim().toLowerCase()}::${mv.unit.trim().toLowerCase()}`;
     const existing = map.get(k);
     if (!existing) return;
-    const qty = Number(mv.quantity || 0);
+    const rawMvQty = Number(mv.quantity);
+    const qty = Number.isFinite(rawMvQty) ? rawMvQty : 0;
     if (mv.movement_type === 'USAGE') {
       existing.totalUsed += qty;
     } else if (mv.movement_type === 'RETURN' || mv.movement_type === 'ADJUSTMENT') {

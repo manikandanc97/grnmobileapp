@@ -364,26 +364,27 @@ export default function WeeklySalaryScreen() {
             </View>
             <Text style={styles.grandTotalValue}>{formatCurrency(grandTotalCost)}</Text>
           </View>
-
-          {/* Exports */}
-          <View style={styles.exportRow}>
-            <Button
-              title="Export PDF"
-              variant="outline"
-              onPress={handleExportPdf}
-              disabled={exporting}
-              icon={<FileDown size={16} color={Colors.light.brand} />}
-              style={{ flex: 1 }}
-            />
-            <Button
-              title="Export Excel"
-              onPress={handleExportCsv}
-              disabled={exporting}
-              icon={<FileSpreadsheet size={16} color={Colors.light.onPrimary} />}
-              style={{ flex: 1 }}
-            />
-          </View>
         </ScrollView>
+      )}
+
+      {!loading && !error && (
+        <View style={styles.exportBar}>
+          <Button
+            title="Export PDF"
+            variant="outline"
+            onPress={handleExportPdf}
+            disabled={exporting}
+            icon={<FileDown size={16} color={Colors.light.brand} />}
+            style={{ flex: 1 }}
+          />
+          <Button
+            title="Export Excel"
+            onPress={handleExportCsv}
+            disabled={exporting}
+            icon={<FileSpreadsheet size={16} color={Colors.light.onPrimary} />}
+            style={{ flex: 1 }}
+          />
+        </View>
       )}
     </ScreenWrapper>
   );
@@ -634,8 +635,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.light.onPrimary,
   },
-  exportRow: {
+  exportBar: {
     flexDirection: 'row',
     gap: 10,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    backgroundColor: Colors.light.surface,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.border,
+    shadowColor: Colors.light.text,
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 4,
   },
 });

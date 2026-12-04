@@ -118,7 +118,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: Spacing.sm + 4,
   },
   locationWrapper: {
     flex: 1,
@@ -128,6 +128,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   locationText: {
+    flex: 1,
     fontSize: 13,
     color: Colors.light.textSecondary,
     fontWeight: '500',

@@ -518,6 +518,10 @@ export default function SiteDetailsScreen() {
         onTakePhoto={() => siteActions.handleUploadPhoto('camera')}
         onChooseGallery={() => siteActions.handleUploadPhoto('gallery')}
         onRemovePhoto={siteActions.handleRemovePhoto}
+        showRemovePhotoConfirm={siteActions.showRemovePhotoConfirm}
+        isRemovingPhoto={siteActions.uploadingCover}
+        onConfirmRemovePhoto={siteActions.handleConfirmRemovePhoto}
+        onCancelRemovePhoto={() => siteActions.setShowRemovePhotoConfirm(false)}
         photoPreviewVisible={siteActions.photoPreviewVisible}
         onClosePhotoPreview={() => siteActions.setPhotoPreviewVisible(false)}
       />

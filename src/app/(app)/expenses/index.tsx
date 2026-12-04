@@ -4,6 +4,7 @@ import {
   StyleSheet,
   FlatList,
   RefreshControl,
+  Pressable,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Plus, IndianRupee } from 'lucide-react-native';
@@ -24,7 +25,6 @@ import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { SearchBar } from '@/components/ui/SearchBar';
-import { Button } from '@/components/ui/Button';
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -40,7 +40,7 @@ import {
   isDateInCurrentWeek,
   isDateInCustomRange,
 } from '@/lib/dateUtils';
-import { Colors, Spacing, IconSizes } from '@/constants/theme';
+import { Colors, Spacing, Radius, Shadows } from '@/constants/theme';
 
 const CATEGORIES: ('All' | ExpenseCategory)[] = ['All', ...EXPENSE_CATEGORIES];
 const PERIODS = ['All Time', 'This Month', 'Last Month', 'This Week', 'Today', 'Custom Range'];
@@ -250,20 +250,6 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
         showMenu={!initialSiteId}
         showBack={Boolean(initialSiteId)}
         showSearch
-        actionButton={
-          <View style={{ width: 132 }}>
-            <Button
-              title="Add Expense"
-              onPress={() =>
-                router.push(
-                  { pathname: '/(app)/expenses/add', params: siteId ? { siteId } : {} } as never
-                )
-              }
-              icon={<Plus size={IconSizes.sm} color={Colors.light.surface} strokeWidth={2.5} />}
-              style={{ height: 40 }}
-            />
-          </View>
-        }
       />
 
       {!initialSiteId && (
@@ -381,6 +367,20 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
         </>
       )}
 
+      {/* Floating + Add Expense Button */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Add Expense"
+        onPress={() =>
+          router.push(
+            { pathname: '/(app)/expenses/add', params: siteId ? { siteId } : {} } as never
+          )
+        }
+        style={({ pressed }) => [styles.fab, pressed && styles.fabPressed]}
+      >
+        <Plus size={26} color={Colors.light.onPrimary} strokeWidth={2.5} />
+      </Pressable>
+
       {/* Confirm Delete Dialog */}
       <ConfirmDeleteDialog
         visible={!!expenseToDelete}
@@ -455,11 +455,27 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing['2xl'],
   },
   listContent: {
-    paddingBottom: Spacing.xl,
+    paddingBottom: 96,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.lg,
   },
   listHeaderContainer: {
     marginBottom: Spacing.sm,
+  },
+  fab: {
+    position: 'absolute',
+    right: Spacing.lg,
+    bottom: Spacing.lg,
+    width: 56,
+    height: 56,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.light.brand,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadows.lg,
+  },
+  fabPressed: {
+    opacity: 0.85,
+    transform: [{ scale: 0.96 }],
   },
 });

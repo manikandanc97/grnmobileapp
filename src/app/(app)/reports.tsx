@@ -46,6 +46,7 @@ import {
   buildCostReportPdfHtml,
 } from '@/lib/reportsCalculations';
 import { exportHtmlAsPdf, exportRowsAsCsv } from '@/lib/exportUtils';
+import { dataSync } from '@/lib/dataSync';
 import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
 import { Colors, Spacing, Typography, Radius, Shadows, TouchTargets } from '@/constants/theme';
@@ -56,6 +57,7 @@ const PERIOD_OPTIONS: { key: PeriodFilter; label: string }[] = [
   { key: 'daily', label: 'Daily' },
   { key: 'weekly', label: 'Weekly' },
   { key: 'monthly', label: 'Monthly' },
+  { key: 'all', label: 'All Time' },
   { key: 'custom', label: 'Custom' },
 ];
 
@@ -67,10 +69,10 @@ export default function ReportsScreen() {
   const selectedSiteId = userSiteId || params.siteId || 'all';
 
   const [activeTab, setActiveTab] = useState<ReportTab>('site');
-  const [period, setPeriod] = useState<PeriodFilter>('monthly');
+  const [period, setPeriod] = useState<PeriodFilter>('all');
   const [periodModalVisible, setPeriodModalVisible] = useState(false);
   const insets = useSafeAreaInsets();
-  const currentPeriodLabel = PERIOD_OPTIONS.find((p) => p.key === period)?.label || 'Monthly';
+  const currentPeriodLabel = PERIOD_OPTIONS.find((p) => p.key === period)?.label || 'All Time';
 
   const [customStart, setCustomStart] = useState<string>(() => {
     const d = new Date();
@@ -103,9 +105,10 @@ export default function ReportsScreen() {
       let laborQ = supabase
         .from('site_labor_daily')
         .select('*')
-        .gte('work_date', dateRange.start)
-        .lte('work_date', dateRange.end)
         .order('work_date', { ascending: false });
+      if (!dateRange.isAllTime) {
+        laborQ = laborQ.gte('work_date', dateRange.start).lte('work_date', dateRange.end);
+      }
       if (siteFilter) laborQ = laborQ.eq('site_id', siteFilter);
 
       const [laborRes, mats, mvs, exps, activeSitesRes] = await Promise.all([
@@ -147,6 +150,13 @@ export default function ReportsScreen() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchReportData();
+  }, [fetchReportData]);
+
+  useEffect(() => {
+    const unsub = dataSync.subscribe('materials', () => {
+      void fetchReportData();
+    });
+    return unsub;
   }, [fetchReportData]);
 
   const onRefresh = async () => {
@@ -191,7 +201,10 @@ export default function ReportsScreen() {
         grandTotal: totals.total,
         totalWorkerDays,
       });
-      await exportHtmlAsPdf(html, `GRN_Report_${dateRange.start}_${dateRange.end}`);
+      const fileSuffix = dateRange.isAllTime
+        ? 'All_Time'
+        : `${dateRange.start}_${dateRange.end}`;
+      await exportHtmlAsPdf(html, `GRN_Report_${fileSuffix}`);
     } catch (err) {
       toast.error('Export Failed', parseAppError(err, 'Could not export PDF.').message);
     } finally {
@@ -208,7 +221,10 @@ export default function ReportsScreen() {
         ...siteSummary.map((s) => [s.name, s.labor, s.material, s.expense, s.total]),
         ['TOTAL', totals.labor, totals.material, totals.expense, totals.total],
       ];
-      await exportRowsAsCsv(headers, rows, `GRN_Report_${dateRange.start}_${dateRange.end}`);
+      const fileSuffix = dateRange.isAllTime
+        ? 'All_Time'
+        : `${dateRange.start}_${dateRange.end}`;
+      await exportRowsAsCsv(headers, rows, `GRN_Report_${fileSuffix}`);
       toast.success('Excel (CSV) Exported', 'Report ready to share');
     } catch (err) {
       toast.error('Export Failed', parseAppError(err, 'Could not export CSV.').message);
@@ -221,7 +237,7 @@ export default function ReportsScreen() {
     <ScreenWrapper>
       <ScreenHeader
         title="Reports & Analytics"
-        subtitle={`${dateRange.start} to ${dateRange.end}`}
+        subtitle={dateRange.isAllTime ? 'All Time' : `${dateRange.start} to ${dateRange.end}`}
         showMenu={!params.siteId}
         showBack={Boolean(params.siteId)}
         showSearch
@@ -447,26 +463,27 @@ export default function ReportsScreen() {
               </View>
             </>
           )}
-
-          {/* Export Buttons */}
-          <View style={styles.exportRow}>
-            <Button
-              title="Export PDF"
-              variant="outline"
-              onPress={handleExportPdf}
-              disabled={exporting}
-              icon={<FileDown size={16} color={Colors.light.brand} />}
-              style={{ flex: 1 }}
-            />
-            <Button
-              title="Export Excel"
-              onPress={handleExportCsv}
-              disabled={exporting}
-              icon={<FileSpreadsheet size={16} color={Colors.light.onPrimary} />}
-              style={{ flex: 1 }}
-            />
-          </View>
         </ScrollView>
+      )}
+
+      {!loading && !error && (
+        <View style={styles.exportBar}>
+          <Button
+            title="Export PDF"
+            variant="outline"
+            onPress={handleExportPdf}
+            disabled={exporting}
+            icon={<FileDown size={16} color={Colors.light.brand} />}
+            style={{ flex: 1 }}
+          />
+          <Button
+            title="Export Excel"
+            onPress={handleExportCsv}
+            disabled={exporting}
+            icon={<FileSpreadsheet size={16} color={Colors.light.onPrimary} />}
+            style={{ flex: 1 }}
+          />
+        </View>
       )}
 
       <Modal
@@ -618,7 +635,20 @@ const styles = StyleSheet.create({
   rowSub: { ...Typography.caption, fontSize: 11, color: Colors.light.textSecondary, marginTop: 2 },
   rowAmount: { ...Typography.secondary, fontWeight: '700', color: Colors.light.brand },
   emptyText: { ...Typography.secondary, color: Colors.light.textSecondary, textAlign: 'center', paddingVertical: 12 },
-  exportRow: { flexDirection: 'row', gap: 10 },
+  exportBar: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    backgroundColor: Colors.light.surface,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.border,
+    shadowColor: Colors.light.text,
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 4,
+  },
   modalBackdrop: { flex: 1, backgroundColor: Colors.light.backdrop, justifyContent: 'center', padding: Spacing.lg },
   dateCard: { backgroundColor: Colors.light.surface, borderRadius: Radius.xl, padding: Spacing.md, gap: Spacing.sm },
   siteAndPeriodRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

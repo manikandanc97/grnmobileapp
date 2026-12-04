@@ -104,7 +104,7 @@ export function SiteCostCashTab({
               <Money amount={cashSummary?.cashOnHand ?? 0} style={styles.cashOnHandValue} />
             </View>
             <Button
-              title="+ Cash Entry"
+              title="Cash Entry"
               onPress={() =>
                 router.push({
                   pathname: '/(app)/cash-book/add',
@@ -186,7 +186,7 @@ export function SiteCostCashTab({
               </Text>
             </View>
             <Button
-              title="+ Add Expense"
+              title="Add Expense"
               onPress={onOpenAddExpense}
               icon={<Plus size={15} color={Colors.light.surface} />}
               style={{ height: 38, paddingHorizontal: 12 }}
