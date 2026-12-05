@@ -275,11 +275,15 @@ test('Batch 1: withAndroidBackupDisabled sets allowBackup=false and writes exclu
 
 // 4. App Lock security & lifecycle
 test('Batch 1: AppLockProvider shouldLockOnForeground prevents biometric loop and enforces timeouts', () => {
+  const stateMachine = loadTs('src/services/appLockStateMachine.ts', {
+    'react-native': {},
+  });
   const { shouldLockOnForeground } = loadTs('src/providers/AppLockProvider.tsx', {
     react: require('react'),
     'react-native': { AppState: { currentState: 'active' }, StyleSheet: { create: (s) => s, absoluteFill: {} }, View: 'View', Text: 'Text' },
-    './AuthProvider': { useAuth: () => ({ session: null, signOut: async () => {} }) },
-    '@/services/appLock': { appLockService: {}, getTimeoutMs: (t) => (t === '1 min' ? 60000 : 0) },
+    './AuthProvider': { useAuth: () => ({ session: null, loading: false, signOut: async () => {} }) },
+    '@/services/appLock': { appLockService: {}, AppLockSettingsError: class extends Error {}, getTimeoutMs: (t) => (t === '1 min' ? 60000 : 0) },
+    '@/services/appLockStateMachine': stateMachine,
     '@/constants/theme': { Colors: { light: {} }, Spacing: {}, Typography: {} },
     '@/components/brand/BrandMark': { BrandMark: 'BrandMark' },
     '@/components/brand/StartupScreen': { StartupScreen: 'StartupScreen' },
@@ -349,8 +353,10 @@ test('Batch 1: appLockService handles unavailable biometrics, user cancel, and n
   let enrolledLevel = 0;
   let authRes = { success: false, error: 'user_cancel' };
 
+  const stateMachine = loadTs('src/services/appLockStateMachine.ts', { 'react-native': {} });
   const { appLockService } = loadTs('src/services/appLock.ts', {
     '@react-native-async-storage/async-storage': { getItem: async () => null, setItem: async () => {} },
+    '@/services/appLockStateMachine': stateMachine,
     'expo-local-authentication': {
       SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
       getEnrolledLevelAsync: async () => enrolledLevel,

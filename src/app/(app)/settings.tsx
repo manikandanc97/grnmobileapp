@@ -1,32 +1,30 @@
-import React, { useState, useEffect } from 'react';
-import { StyleSheet, ScrollView, Switch, Alert } from 'react-native';
-import { Info, LogOut, Lock, Fingerprint, Clock, User, Bell } from 'lucide-react-native';
+import React, { useState } from 'react';
+import { StyleSheet, ScrollView, Switch, Alert, Modal, View, Text, Pressable } from 'react-native';
+import { Info, LogOut, Lock, Fingerprint, Clock, User, Bell, Check, X } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/providers/AuthProvider';
 import { useAppLock } from '@/providers/AppLockProvider';
-import { AutoLockTimeout, appLockService } from '@/services/appLock';
+import { AutoLockTimeout, VALID_AUTO_LOCK_TIMEOUTS, appLockService } from '@/services/appLock';
 
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRow';
 import { SignOutConfirmDialog } from '@/components/auth/SignOutConfirmDialog';
-import { Colors, Spacing, IconSizes } from '@/constants/theme';
+import { Colors, Spacing, IconSizes, Radius, Typography, TouchTargets } from '@/constants/theme';
 
 export default function SettingsTabScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { session, signOut } = useAuth();
-  const { settings: lockSettings, updateSettings } = useAppLock();
+  const { settings: lockSettings, updateSettings, isUpdatingSettings } = useAppLock();
   const user = session?.user;
   const rawName = user?.user_metadata?.full_name || user?.user_metadata?.name;
   const displayName = rawName || (user?.email ? user.email.split('@')[0] : 'Team Member');
 
-  const [isBiometricAvailable, setIsBiometricAvailable] = useState(false);
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
-
-  useEffect(() => {
-    appLockService.isBiometricAvailable().then(setIsBiometricAvailable);
-  }, []);
+  const [showAutoLockModal, setShowAutoLockModal] = useState(false);
 
   const handleConfirmSignOut = async () => {
     setIsSigningOut(true);
@@ -39,31 +37,50 @@ export default function SettingsTabScreen() {
   };
 
   const toggleAppLock = async (enabled: boolean) => {
-    if (enabled && !isBiometricAvailable) {
-      Alert.alert('Unavailable', 'Device biometrics must be configured to use App Lock.');
-      return;
+    if (isUpdatingSettings) return;
+    const result = await updateSettings({ enabled });
+    if (!result.success) {
+      Alert.alert(
+        result.cancelled ? 'Authentication Cancelled' : 'Authentication Required',
+        result.error ||
+          (enabled
+            ? 'You must authenticate to enable App Lock.'
+            : 'You must authenticate to disable App Lock.'),
+      );
     }
-
-    if (enabled) {
-      const result = await appLockService.authenticate();
-      if (!result.success) {
-        Alert.alert('Authentication Failed', 'You must authenticate to enable App Lock.');
-        return;
-      }
-    }
-
-    await updateSettings({ enabled });
   };
 
   const toggleBiometric = async (biometric: boolean) => {
-    await updateSettings({ biometric });
+    if (isUpdatingSettings) return;
+    if (biometric) {
+      const available = await appLockService.isBiometricAvailable();
+      if (!available) {
+        Alert.alert(
+          'Biometrics Unavailable',
+          'Device biometrics are not configured. Device passcode will continue to protect App Lock.',
+        );
+        return;
+      }
+    }
+    const result = await updateSettings({ biometric });
+    if (!result.success) {
+      Alert.alert(
+        result.cancelled ? 'Authentication Cancelled' : 'Authentication Required',
+        result.error || 'Authentication is required to update biometric settings.',
+      );
+    }
   };
 
-  const changeAutoLock = () => {
-    const options: AutoLockTimeout[] = ['Immediately', '1 min', '5 min', '15 min'];
-    const currentIndex = options.indexOf(lockSettings.timeout);
-    const nextIndex = (currentIndex + 1) % options.length;
-    updateSettings({ timeout: options[nextIndex] });
+  const selectAutoLockTimeout = async (timeout: AutoLockTimeout) => {
+    setShowAutoLockModal(false);
+    if (isUpdatingSettings || timeout === lockSettings.timeout) return;
+    const result = await updateSettings({ timeout });
+    if (!result.success) {
+      Alert.alert(
+        result.cancelled ? 'Authentication Cancelled' : 'Authentication Required',
+        result.error || 'Authentication is required to change the auto-lock timeout.',
+      );
+    }
   };
 
   return (
@@ -101,6 +118,7 @@ export default function SettingsTabScreen() {
               <Switch
                 value={lockSettings.enabled}
                 onValueChange={toggleAppLock}
+                disabled={isUpdatingSettings}
                 trackColor={{ false: Colors.light.border, true: Colors.light.brand }}
                 thumbColor={Colors.light.surface}
               />
@@ -118,6 +136,7 @@ export default function SettingsTabScreen() {
                   <Switch
                     value={lockSettings.biometric}
                     onValueChange={toggleBiometric}
+                    disabled={isUpdatingSettings}
                     trackColor={{ false: Colors.light.border, true: Colors.light.brand }}
                     thumbColor={Colors.light.surface}
                   />
@@ -129,7 +148,9 @@ export default function SettingsTabScreen() {
                 iconBgColor={Colors.light.warningBg}
                 title="Auto Lock"
                 value={lockSettings.timeout}
-                onPress={changeAutoLock}
+                onPress={() => {
+                  if (!isUpdatingSettings) setShowAutoLockModal(true);
+                }}
                 hideDivider
               />
             </>
@@ -166,6 +187,51 @@ export default function SettingsTabScreen() {
         onConfirm={handleConfirmSignOut}
         onCancel={() => setShowSignOutConfirm(false)}
       />
+
+      <Modal
+        visible={showAutoLockModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowAutoLockModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={styles.modalDismiss} onPress={() => setShowAutoLockModal(false)} />
+          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Auto Lock Timeout</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close Auto Lock options"
+                onPress={() => setShowAutoLockModal(false)}
+                style={styles.modalCloseBtn}
+              >
+                <X size={20} color={Colors.light.textSecondary} />
+              </Pressable>
+            </View>
+            {VALID_AUTO_LOCK_TIMEOUTS.map((option) => {
+              const isSelected = lockSettings.timeout === option;
+              return (
+                <Pressable
+                  key={option}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Auto Lock ${option}`}
+                  onPress={() => void selectAutoLockTimeout(option)}
+                  style={({ pressed }) => [
+                    styles.modalOption,
+                    isSelected && styles.modalOptionSelected,
+                    pressed && styles.modalOptionPressed,
+                  ]}
+                >
+                  <Text style={[styles.modalOptionText, isSelected && styles.modalOptionTextSelected]}>
+                    {option}
+                  </Text>
+                  {isSelected && <Check size={18} color={Colors.light.brand} />}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </Modal>
     </ScreenWrapper>
   );
 }
@@ -177,5 +243,60 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: Spacing.lg,
     paddingBottom: Spacing.xl,
+  },
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: Colors.light.backdrop,
+  },
+  modalDismiss: {
+    flex: 1,
+  },
+  modalSheet: {
+    backgroundColor: Colors.light.surface,
+    borderTopLeftRadius: Radius['2xl'],
+    borderTopRightRadius: Radius['2xl'],
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.lg,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.md,
+  },
+  modalTitle: {
+    ...Typography.sectionTitle,
+    color: Colors.light.text,
+  },
+  modalCloseBtn: {
+    width: TouchTargets.min,
+    height: TouchTargets.min,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: TouchTargets.min,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: Radius.md,
+    marginBottom: Spacing.xs,
+  },
+  modalOptionSelected: {
+    backgroundColor: Colors.light.brandBg,
+  },
+  modalOptionPressed: {
+    opacity: 0.8,
+  },
+  modalOptionText: {
+    ...Typography.body,
+    color: Colors.light.text,
+  },
+  modalOptionTextSelected: {
+    fontWeight: '600',
+    color: Colors.light.brand,
   },
 });

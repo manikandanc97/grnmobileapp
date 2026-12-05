@@ -12,6 +12,7 @@ import {
   LucideIcon,
 } from 'lucide-react-native';
 import { useAuth } from '@/providers/AuthProvider';
+import { useAppLock } from '@/providers/AppLockProvider';
 import { DrawerProvider } from '@/providers/DrawerProvider';
 import { StartupScreen } from '@/components/brand/StartupScreen';
 
@@ -32,6 +33,7 @@ function TabIcon({ focused, IconComponent }: { focused: boolean; IconComponent: 
 
 export default function AppLayout() {
   const { session, loading } = useAuth();
+  const { securityState } = useAppLock();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -80,7 +82,7 @@ export default function AppLayout() {
     }
   }, [session, pathname]);
 
-  if (loading || !session) return <StartupScreen />;
+  if (loading || !session || securityState !== 'UNLOCKED') return <StartupScreen />;
 
   return (
     <DrawerProvider>

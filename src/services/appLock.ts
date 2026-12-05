@@ -1,11 +1,24 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
+import {
+  AppLockSettings,
+  AutoLockTimeout,
+  DEFAULT_APP_LOCK_SETTINGS,
+  VALID_AUTO_LOCK_TIMEOUTS,
+  getTimeoutMs,
+  requiresAuthForSettingChange,
+} from './appLockStateMachine';
 
-const APP_LOCK_ENABLED_KEY = 'app_lock_enabled';
-const APP_LOCK_BIOMETRIC_KEY = 'app_lock_biometric';
-const APP_LOCK_TIMEOUT_KEY = 'app_lock_timeout';
+export {
+  AppLockSettings,
+  AutoLockTimeout,
+  DEFAULT_APP_LOCK_SETTINGS,
+  VALID_AUTO_LOCK_TIMEOUTS,
+  getTimeoutMs,
+  requiresAuthForSettingChange,
+};
 
-export type AutoLockTimeout = 'Immediately' | '1 min' | '5 min' | '15 min';
+const APP_LOCK_SETTINGS_KEY_PREFIX = 'app_lock_settings_v2:';
 
 export interface AppLockAuthResult {
   success: boolean;
@@ -14,44 +27,125 @@ export interface AppLockAuthResult {
   unavailable?: boolean;
 }
 
-export const getTimeoutMs = (timeout: AutoLockTimeout): number => {
-  switch (timeout) {
-    case 'Immediately': return 0;
-    case '1 min': return 60 * 1000;
-    case '5 min': return 5 * 60 * 1000;
-    case '15 min': return 15 * 60 * 1000;
-    default: return 0;
+export interface AppLockSettingsUpdateResult {
+  success: boolean;
+  settings?: AppLockSettings;
+  cancelled?: boolean;
+  unavailable?: boolean;
+  error?: string;
+}
+
+export class AppLockSettingsError extends Error {
+  code: 'READ_FAILED' | 'CORRUPTED' | 'WRITE_FAILED';
+
+  constructor(code: 'READ_FAILED' | 'CORRUPTED' | 'WRITE_FAILED', message: string) {
+    super(message);
+    this.name = 'AppLockSettingsError';
+    this.code = code;
   }
-};
+}
+
+export function getAccountAppLockKey(userId: string): string {
+  return `${APP_LOCK_SETTINGS_KEY_PREFIX}${userId}`;
+}
+
+export function parseAppLockSettingsPayload(raw: string): AppLockSettings {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new AppLockSettingsError(
+      'CORRUPTED',
+      'App Lock settings are corrupted and could not be parsed.',
+    );
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new AppLockSettingsError(
+      'CORRUPTED',
+      'App Lock settings have an invalid format.',
+    );
+  }
+
+  const record = parsed as Record<string, unknown>;
+  if (
+    typeof record.enabled !== 'boolean' ||
+    typeof record.biometric !== 'boolean' ||
+    typeof record.timeout !== 'string' ||
+    !VALID_AUTO_LOCK_TIMEOUTS.includes(record.timeout as AutoLockTimeout)
+  ) {
+    throw new AppLockSettingsError(
+      'CORRUPTED',
+      'App Lock settings contain invalid or tampered values.',
+    );
+  }
+
+  return {
+    enabled: record.enabled,
+    biometric: record.biometric,
+    timeout: record.timeout as AutoLockTimeout,
+  };
+}
 
 export const appLockService = {
-  async getSettings() {
+  /**
+   * Loads account-specific App Lock settings.
+   * Fails closed by throwing AppLockSettingsError on storage errors or corruption.
+   */
+  async loadAccountSettings(userId: string): Promise<AppLockSettings> {
+    if (!userId) {
+      throw new AppLockSettingsError('READ_FAILED', 'No active account for App Lock settings.');
+    }
+
+    let raw: string | null;
     try {
-      const [enabledStr, biometricStr, timeoutStr] = await Promise.all([
-        AsyncStorage.getItem(APP_LOCK_ENABLED_KEY),
-        AsyncStorage.getItem(APP_LOCK_BIOMETRIC_KEY),
-        AsyncStorage.getItem(APP_LOCK_TIMEOUT_KEY)
-      ]);
-      return {
-        enabled: enabledStr === 'true',
-        biometric: biometricStr !== 'false', // default to true if null
-        timeout: (timeoutStr as AutoLockTimeout) || 'Immediately'
-      };
+      raw = await AsyncStorage.getItem(getAccountAppLockKey(userId));
     } catch {
-      return { enabled: false, biometric: true, timeout: 'Immediately' as AutoLockTimeout };
+      throw new AppLockSettingsError(
+        'READ_FAILED',
+        'Unable to read App Lock settings from device storage.',
+      );
+    }
+
+    if (raw === null) {
+      return { ...DEFAULT_APP_LOCK_SETTINGS };
+    }
+
+    return parseAppLockSettingsPayload(raw);
+  },
+
+  /**
+   * Persists account-specific App Lock settings.
+   */
+  async saveAccountSettings(userId: string, settings: AppLockSettings): Promise<void> {
+    if (!userId) {
+      throw new AppLockSettingsError('WRITE_FAILED', 'No active account for App Lock settings.');
+    }
+
+    if (
+      typeof settings.enabled !== 'boolean' ||
+      typeof settings.biometric !== 'boolean' ||
+      !VALID_AUTO_LOCK_TIMEOUTS.includes(settings.timeout)
+    ) {
+      throw new AppLockSettingsError('WRITE_FAILED', 'Invalid App Lock settings.');
+    }
+
+    try {
+      await AsyncStorage.setItem(getAccountAppLockKey(userId), JSON.stringify(settings));
+    } catch {
+      throw new AppLockSettingsError(
+        'WRITE_FAILED',
+        'Failed to save App Lock settings. Original settings preserved.',
+      );
     }
   },
 
-  async setEnabled(enabled: boolean) {
-    await AsyncStorage.setItem(APP_LOCK_ENABLED_KEY, enabled.toString());
-  },
-
-  async setBiometric(enabled: boolean) {
-    await AsyncStorage.setItem(APP_LOCK_BIOMETRIC_KEY, enabled.toString());
-  },
-
-  async setTimeout(timeout: AutoLockTimeout) {
-    await AsyncStorage.setItem(APP_LOCK_TIMEOUT_KEY, timeout);
+  /**
+   * Resets account-specific App Lock settings (used during explicit recovery/sign-out if needed).
+   */
+  async clearAccountSettings(userId: string): Promise<void> {
+    if (!userId) return;
+    await AsyncStorage.removeItem(getAccountAppLockKey(userId));
   },
 
   async isBiometricAvailable() {
@@ -64,7 +158,10 @@ export const appLockService = {
     }
   },
 
-  async authenticate(options?: { allowBiometric?: boolean }): Promise<AppLockAuthResult> {
+  async authenticate(options?: {
+    allowBiometric?: boolean;
+    promptMessage?: string;
+  }): Promise<AppLockAuthResult> {
     const allowBiometric = options?.allowBiometric !== false;
     try {
       const enrolledLevel = await LocalAuthentication.getEnrolledLevelAsync();
@@ -72,7 +169,8 @@ export const appLockService = {
         return {
           success: false,
           unavailable: true,
-          error: 'No device lock screen (biometric or passcode) is configured. Sign out and re-authenticate to continue.',
+          error:
+            'No device lock screen (biometric or passcode) is configured. Sign out and re-authenticate to continue.',
         };
       }
 
@@ -88,7 +186,9 @@ export const appLockService = {
       }
 
       const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: allowBiometric ? 'Authenticate to continue' : 'Enter device passcode to unlock',
+        promptMessage:
+          options?.promptMessage ||
+          (allowBiometric ? 'Authenticate to continue' : 'Enter device passcode to unlock'),
         fallbackLabel: 'Use Passcode',
         cancelLabel: 'Cancel',
         disableDeviceFallback: false,
@@ -99,7 +199,8 @@ export const appLockService = {
       }
 
       const errCode = result.error || 'Authentication failed';
-      const cancelled = errCode === 'user_cancel' || errCode === 'system_cancel' || errCode === 'app_cancel';
+      const cancelled =
+        errCode === 'user_cancel' || errCode === 'system_cancel' || errCode === 'app_cancel';
       return {
         success: false,
         cancelled,
@@ -112,5 +213,5 @@ export const appLockService = {
         error: 'Authentication service unavailable. Please try again or sign out.',
       };
     }
-  }
+  },
 };
