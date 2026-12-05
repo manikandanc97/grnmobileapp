@@ -61,8 +61,13 @@ export default function ExpenseDetailScreen() {
 
   const handleDeleteSuccessClose = () => {
     setShowDeleteSuccess(false);
-    if (expense?.site_id) router.replace({ pathname: '/(app)/expenses', params: { siteId: expense.site_id } });
-    else router.replace('/(app)/sites');
+    if (router.canGoBack()) {
+      router.back();
+    } else if (expense?.site_id) {
+      router.replace({ pathname: '/(app)/expenses', params: { siteId: expense.site_id } });
+    } else {
+      router.replace('/(app)/sites');
+    }
   };
 
   if (isDeleted && showDeleteSuccess) {

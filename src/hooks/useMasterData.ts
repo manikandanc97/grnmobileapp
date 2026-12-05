@@ -6,6 +6,36 @@ import { getMaterials } from '@/services/materials';
 const CATEGORY_STORAGE_KEY = '@grn_material_categories';
 const UNIT_STORAGE_KEY = '@grn_material_units';
 
+export function normalizeCategoryName(raw: string): string {
+  return String(raw ?? '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function validateCategoryName(
+  raw: string,
+  existingCategories: readonly string[],
+): { valid: boolean; normalized: string; error?: string } {
+  const normalized = normalizeCategoryName(raw);
+  if (!normalized) {
+    return { valid: false, normalized: '', error: 'Category name is required.' };
+  }
+  if (normalized.length < 2) {
+    return { valid: false, normalized, error: 'Category name must be at least 2 characters.' };
+  }
+  if (normalized.length > 40) {
+    return { valid: false, normalized, error: 'Category name must be 40 characters or less.' };
+  }
+  const duplicate = existingCategories.some(
+    (c) => normalizeCategoryName(c).toLowerCase() === normalized.toLowerCase(),
+  );
+  if (duplicate) {
+    return { valid: false, normalized, error: 'This category already exists.' };
+  }
+  return { valid: true, normalized };
+}
+
 export function useMasterData() {
   const [categories, setCategories] = useState<string[]>(DEFAULT_MATERIAL_CATEGORIES);
   const [units, setUnits] = useState<string[]>(DEFAULT_MATERIAL_UNITS);
@@ -17,13 +47,23 @@ export function useMasterData() {
       const storedUnits = await AsyncStorage.getItem(UNIT_STORAGE_KEY);
 
       if (storedCategories) {
-        setCategories(JSON.parse(storedCategories));
+        const parsed = JSON.parse(storedCategories);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setCategories(parsed);
+        } else {
+          setCategories(DEFAULT_MATERIAL_CATEGORIES);
+        }
       } else {
         setCategories(DEFAULT_MATERIAL_CATEGORIES);
       }
 
       if (storedUnits) {
-        setUnits(JSON.parse(storedUnits));
+        const parsed = JSON.parse(storedUnits);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setUnits(parsed);
+        } else {
+          setUnits(DEFAULT_MATERIAL_UNITS);
+        }
       } else {
         setUnits(DEFAULT_MATERIAL_UNITS);
       }
@@ -33,31 +73,37 @@ export function useMasterData() {
       setLoading(false);
     }
   };
+
   useEffect(() => {
     Promise.resolve().then(() => loadData());
   }, []);
 
-  const addCategory = async (newCategory: string) => {
-    if (!newCategory.trim() || categories.includes(newCategory.trim())) return;
-    const updated = [...categories, newCategory.trim()];
+  const addCategory = async (
+    newCategory: string,
+  ): Promise<{ success: boolean; category?: string; message?: string }> => {
+    const check = validateCategoryName(newCategory, categories);
+    if (!check.valid) {
+      return { success: false, message: check.error };
+    }
+    const updated = [...categories, check.normalized];
     setCategories(updated);
     await AsyncStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(updated));
+    return { success: true, category: check.normalized };
   };
 
   const deleteCategory = async (categoryToDelete: string): Promise<{ success: boolean; message?: string }> => {
     try {
-      // Check if any materials use this category
       const materials = await getMaterials();
-      const inUse = materials.some(m => m.category === categoryToDelete);
-      
+      const inUse = materials.some((m) => m.category === categoryToDelete);
+
       if (inUse) {
-        return { 
-          success: false, 
-          message: 'This category is currently used by existing materials and cannot be deleted.' 
+        return {
+          success: false,
+          message: 'This category is currently used by existing materials and cannot be deleted.',
         };
       }
 
-      const updated = categories.filter(c => c !== categoryToDelete);
+      const updated = categories.filter((c) => c !== categoryToDelete);
       setCategories(updated);
       await AsyncStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(updated));
       return { success: true };
@@ -68,8 +114,9 @@ export function useMasterData() {
   };
 
   const addUnit = async (newUnit: string) => {
-    if (!newUnit.trim() || units.includes(newUnit.trim())) return;
-    const updated = [...units, newUnit.trim()];
+    const normalized = normalizeCategoryName(newUnit);
+    if (!normalized || units.some((u) => u.toLowerCase() === normalized.toLowerCase())) return;
+    const updated = [...units, normalized];
     setUnits(updated);
     await AsyncStorage.setItem(UNIT_STORAGE_KEY, JSON.stringify(updated));
   };

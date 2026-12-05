@@ -1,11 +1,12 @@
 import { supabase } from '@/lib/supabase';
 import { ActivityItem } from '@/types/dashboard';
 import { calculateRecordLaborCount, calculateRecordLaborCost } from '@/services/siteLabor';
+import { fromPaise, resolveMaterialTotalCost, toPaise } from '@/lib/finance';
 import { offlineStorage } from './offlineStorage';
 import { networkStatus } from './networkStatus';
 import { formatDatabaseError, getSitesWithCache } from './sites';
 import { dataSync } from '@/lib/dataSync';
-import { getWithShortTtl } from '@/lib/requestCache';
+import { fetchAllSupabasePages, getWithShortTtl } from '@/lib/requestCache';
 
 export type DashboardPeriod = 'today' | 'week' | 'month' | 'all';
 
@@ -31,10 +32,13 @@ export interface DashboardMetrics {
 }
 
 async function resolveUserId(userId?: string): Promise<string> {
-  if (userId) return userId;
   try {
     const { data } = await supabase.auth.getSession();
-    return data.session?.user?.id || '';
+    const sessionUserId = data.session?.user?.id || '';
+    if (userId && sessionUserId && userId !== sessionUserId) {
+      return '';
+    }
+    return sessionUserId || userId || '';
   } catch {
     return '';
   }
@@ -46,24 +50,37 @@ export interface DashboardMetricsResult {
   cachedAt: string | null;
 }
 
-function formatLocalDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+function isValidCalendarDateIst(year: number, month: number, day: number): boolean {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const daysInMonth = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= daysInMonth[month - 1];
+}
+
+function getTodayIstString(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 }
 
 export function normalizeBusinessDateStr(dateStr?: string | null): string | null {
   if (!dateStr || typeof dateStr !== 'string') return null;
   const trimmed = dateStr.trim();
   if (!trimmed) return null;
-  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (match && trimmed.length === 10) {
-    return `${match[1]}-${match[2]}-${match[3]}`;
+  const exactMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (exactMatch) {
+    const year = parseInt(exactMatch[1], 10);
+    const month = parseInt(exactMatch[2], 10);
+    const day = parseInt(exactMatch[3], 10);
+    return isValidCalendarDateIst(year, month, day) ? `${exactMatch[1]}-${exactMatch[2]}-${exactMatch[3]}` : null;
   }
   const parsed = new Date(trimmed);
   if (isNaN(parsed.getTime())) {
-    return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
+    return null;
   }
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
@@ -89,23 +106,22 @@ export function isMaterialInPeriod(
 }
 
 export function getPeriodRange(period: DashboardPeriod): { startDate: string | null; endDate: string | null; todayStr: string } {
-  const now = new Date();
-  const todayStr = formatLocalDate(now);
+  const todayStr = getTodayIstString();
+  const [y, m, d] = todayStr.split('-').map(Number);
 
   if (period === 'today') {
     return { startDate: todayStr, endDate: todayStr, todayStr };
   }
   if (period === 'week') {
-    const start = new Date(now);
-    const dayOfWeek = start.getDay(); // 0=Sun..6=Sat
+    const istMiddayUtc = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    const dayOfWeek = istMiddayUtc.getUTCDay(); // 0=Sun..6=Sat
     const diffToMon = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-    start.setDate(start.getDate() - diffToMon);
-    return { startDate: formatLocalDate(start), endDate: todayStr, todayStr };
+    istMiddayUtc.setUTCDate(istMiddayUtc.getUTCDate() - diffToMon);
+    const startStr = `${istMiddayUtc.getUTCFullYear()}-${String(istMiddayUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(istMiddayUtc.getUTCDate()).padStart(2, '0')}`;
+    return { startDate: startStr, endDate: todayStr, todayStr };
   }
   if (period === 'month') {
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    return { startDate: `${y}-${m}-01`, endDate: todayStr, todayStr };
+    return { startDate: `${y}-${String(m).padStart(2, '0')}-01`, endDate: todayStr, todayStr };
   }
   return { startDate: null, endDate: null, todayStr };
 }
@@ -131,50 +147,64 @@ export async function getDashboardMetricsWithCache(
         try {
           const { startDate, endDate, todayStr } = getPeriodRange(period);
 
-          let expensesQuery = supabase
-            .from('expenses')
-            .select('site_id, amount, expense_date')
-            .is('deleted_at', null);
-          if (startDate) expensesQuery = expensesQuery.gte('expense_date', startDate);
-          if (endDate) expensesQuery = expensesQuery.lte('expense_date', endDate);
+          const buildExpensesQuery = () => {
+            let q = supabase
+              .from('expenses')
+              .select('site_id, amount, expense_date')
+              .is('deleted_at', null);
+            if (startDate) q = q.gte('expense_date', startDate);
+            if (endDate) q = q.lte('expense_date', endDate);
+            if (typeof (q as any).order === 'function') q = (q as any).order('id', { ascending: true });
+            return q;
+          };
 
-          let materialsQuery = supabase
-            .from('materials')
-            .select('site_id, total_cost, quantity, unit_price, purchase_date, created_at')
-            .is('deleted_at', null);
-          if (startDate && endDate) {
-            materialsQuery = materialsQuery.or(
-              `and(purchase_date.gte.${startDate},purchase_date.lte.${endDate}),and(purchase_date.is.null,created_at.gte.${startDate}T00:00:00+05:30,created_at.lte.${endDate}T23:59:59.999+05:30)`
-            );
-          } else {
-            if (startDate) materialsQuery = materialsQuery.gte('purchase_date', startDate);
-            if (endDate) materialsQuery = materialsQuery.lte('purchase_date', endDate);
-          }
+          const buildMaterialsQuery = () => {
+            let q = supabase
+              .from('materials')
+              .select('site_id, total_cost, quantity, unit_price, purchase_date, created_at')
+              .is('deleted_at', null);
+            if (startDate && endDate) {
+              q = q.or(
+                `and(purchase_date.gte.${startDate},purchase_date.lte.${endDate}),and(purchase_date.is.null,created_at.gte.${startDate}T00:00:00+05:30,created_at.lte.${endDate}T23:59:59.999+05:30)`
+              );
+            } else {
+              if (startDate) q = q.gte('purchase_date', startDate);
+              if (endDate) q = q.lte('purchase_date', endDate);
+            }
+            if (typeof (q as any).order === 'function') q = (q as any).order('id', { ascending: true });
+            return q;
+          };
 
-          let laborQuery = supabase.from('site_labor_daily').select('*');
-          if (startDate) laborQuery = laborQuery.gte('work_date', startDate);
-          if (endDate) laborQuery = laborQuery.lte('work_date', endDate);
+          const DASHBOARD_LABOR_COLUMNS =
+            'site_id, work_date, mason_count, mason_rate, men_helper_count, men_helper_rate, women_helper_count, women_helper_rate, painter_count, painter_rate, carpenter_count, carpenter_rate, plumber_count, plumber_rate, electrician_count, electrician_rate, bar_bender_count, bar_bender_rate, welder_count, welder_rate, flooring_count, flooring_rate, shift_counts, lump_sum_entries';
+
+          const buildLaborQuery = () => {
+            let q = supabase.from('site_labor_daily').select(DASHBOARD_LABOR_COLUMNS);
+            if (startDate) q = q.gte('work_date', startDate);
+            if (endDate) q = q.lte('work_date', endDate);
+            if (typeof (q as any).order === 'function') q = (q as any).order('id', { ascending: true });
+            return q;
+          };
 
           const [
             sitesResult,
-            expensesResult,
-            materialsResult,
-            laborResult,
+            expensesRows,
+            materialsRows,
+            laborRows,
           ] = await Promise.all([
             typeof getSitesWithCache === 'function'
               ? getSitesWithCache(currentUserId, forceRefresh)
-              : supabase.from('sites').select('id, name, status').is('deleted_at', null).then((r) => {
-                  if (r.error) throw r.error;
-                  return { data: r.data || [], isCached: false, cachedAt: null };
-                }),
-            expensesQuery,
-            materialsQuery,
-            laborQuery,
+              : fetchAllSupabasePages<any>(() =>
+                  supabase.from('sites').select('id, name, status').is('deleted_at', null),
+                ).then((rows) => ({ data: rows, isCached: false, cachedAt: null })),
+            fetchAllSupabasePages<any>(buildExpensesQuery),
+            fetchAllSupabasePages<any>(buildMaterialsQuery),
+            fetchAllSupabasePages<any>(buildLaborQuery),
           ]);
 
-          if (expensesResult.error) throw expensesResult.error;
-          if (materialsResult.error) throw materialsResult.error;
-          if (laborResult.error) throw laborResult.error;
+          const expensesResult = { data: expensesRows };
+          const materialsResult = { data: materialsRows };
+          const laborResult = { data: laborRows };
 
           const sitesList = sitesResult.data || [];
           const totalProjects = sitesList.length;
@@ -192,40 +222,48 @@ export async function getDashboardMetricsWithCache(
             });
           });
 
-          const expensesCost = (expensesResult.data || []).reduce((sum, item) => {
+          let expensesPaise = 0;
+          for (const item of expensesResult.data || []) {
             const entry = siteMap.get(item.site_id);
-            if (!entry) return sum;
-            const amt = Number(item.amount) || 0;
-            entry.expenseCost += amt;
-            entry.totalCost += amt;
-            return sum + amt;
-          }, 0);
+            if (!entry) continue;
+            const amtPaise = toPaise(item.amount);
+            entry.expenseCost = fromPaise(toPaise(entry.expenseCost) + amtPaise);
+            entry.totalCost = fromPaise(toPaise(entry.totalCost) + amtPaise);
+            expensesPaise += amtPaise;
+          }
+          const expensesCost = fromPaise(expensesPaise);
 
-          const materialCost = (materialsResult.data || []).reduce((sum, item) => {
+          let materialPaise = 0;
+          for (const item of materialsResult.data || []) {
             const entry = siteMap.get(item.site_id);
-            if (!entry) return sum;
-            if (!isMaterialInPeriod(item, startDate, endDate)) return sum;
-            const amt = Number(item.total_cost) || (Number(item.quantity) || 0) * (Number(item.unit_price) || 0);
-            entry.materialCost += amt;
-            entry.totalCost += amt;
-            return sum + amt;
-          }, 0);
+            if (!entry) continue;
+            if (!isMaterialInPeriod(item, startDate, endDate)) continue;
+            const amt = resolveMaterialTotalCost(item.total_cost, item.quantity, item.unit_price);
+            const amtPaise = toPaise(amt);
+            entry.materialCost = fromPaise(toPaise(entry.materialCost) + amtPaise);
+            entry.totalCost = fromPaise(toPaise(entry.totalCost) + amtPaise);
+            materialPaise += amtPaise;
+          }
+          const materialCost = fromPaise(materialPaise);
 
           let laborWorkerDays = 0;
           let totalActiveLabor = 0;
-          const laborCost = (laborResult.data || []).reduce((sum, item) => {
+          let laborPaise = 0;
+          for (const item of laborResult.data || []) {
             const entry = siteMap.get(item.site_id);
-            if (!entry) return sum;
+            if (!entry) continue;
             const count = calculateRecordLaborCount(item);
             const cost = calculateRecordLaborCost(item);
+            const costPaise = toPaise(cost);
             laborWorkerDays += count;
             if (item.work_date === todayStr) {
               totalActiveLabor += count;
             }
-            entry.laborCost += cost;
-            entry.totalCost += cost;
-            return sum + cost;
-          }, 0);
+            entry.laborCost = fromPaise(toPaise(entry.laborCost) + costPaise);
+            entry.totalCost = fromPaise(toPaise(entry.totalCost) + costPaise);
+            laborPaise += costPaise;
+          }
+          const laborCost = fromPaise(laborPaise);
 
           const siteBreakdown = Array.from(siteMap.values())
             .filter((item) => item.totalCost > 0)

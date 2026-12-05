@@ -39,7 +39,7 @@ import {
   buildWeeklySalaryPdfHtml,
   buildWeeklySalaryCsvRows,
 } from '@/lib/weeklySalaryCalculations';
-import { formatCurrency } from '@/lib/finance';
+import { formatCurrency, sumCurrency } from '@/lib/finance';
 import { exportHtmlAsPdf, exportRowsAsCsv } from '@/lib/exportUtils';
 import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
@@ -72,7 +72,11 @@ export default function WeeklySalaryScreen() {
   const toDate = weekDates[6].ymd;
 
   const fetchWeekData = useCallback(async () => {
-    if (!selectedSiteId) return;
+    if (!selectedSiteId) {
+      setRecords([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -122,7 +126,7 @@ export default function WeeklySalaryScreen() {
   );
 
   const totalOthersCost = useMemo(
-    () => otherTradesSummary.reduce((sum, t) => sum + t.amount, 0),
+    () => sumCurrency(otherTradesSummary.map((t) => t.amount)),
     [otherTradesSummary]
   );
 
@@ -132,7 +136,7 @@ export default function WeeklySalaryScreen() {
     if (tradeFilter !== 'all') {
       return otherTradesSummary.find((t) => t.key === tradeFilter)?.amount || 0;
     }
-    return Math.round((masonryRows.totalMasonryCost + paintingSummary.totalCost + totalOthersCost + Number.EPSILON) * 100) / 100;
+    return sumCurrency([masonryRows.totalMasonryCost, paintingSummary.totalCost, totalOthersCost]);
   }, [tradeFilter, masonryRows.totalMasonryCost, paintingSummary.totalCost, totalOthersCost, otherTradesSummary]);
 
   const siteName = sites.find((s) => s.id === selectedSiteId)?.name || 'Site';
@@ -150,6 +154,7 @@ export default function WeeklySalaryScreen() {
         paintingSummary,
         otherTradesSummary,
         grandTotalCost,
+        tradeFilter,
       });
       await exportHtmlAsPdf(html, `Weekly_Salary_${siteName}_${fromDate}`);
     } catch (err) {
@@ -171,6 +176,7 @@ export default function WeeklySalaryScreen() {
         paintingSummary,
         otherTradesSummary,
         grandTotalCost,
+        tradeFilter,
       });
       await exportRowsAsCsv(headers, rows, `Weekly_Salary_${siteName}_${fromDate}`);
       toast.success('Excel (CSV) Exported', 'File ready to share');

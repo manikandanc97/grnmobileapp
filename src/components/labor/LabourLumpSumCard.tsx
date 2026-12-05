@@ -1,8 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable, TextInput } from 'react-native';
 import { LumpSumEntry } from '@/lib/laborShifts';
 import { parseWholeInt } from '@/hooks/useLabourAttendanceForm';
 import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
+
+function sanitizeDecimalInput(txt: string): string {
+  const cleaned = txt.replace(/[^0-9.]/g, '');
+  const dotIdx = cleaned.indexOf('.');
+  if (dotIdx === -1) return cleaned;
+  return cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, '');
+}
 
 interface LabourModeToggleProps {
   enabled: boolean;
@@ -42,6 +49,12 @@ interface LabourLumpSumCardProps {
 }
 
 export function LabourLumpSumCard({ tradeLabel, entry, onUpdate }: LabourLumpSumCardProps) {
+  const [draftDays, setDraftDays] = useState<string | null>(null);
+  const [draftAmount, setDraftAmount] = useState<string | null>(null);
+
+  const labourDaysText = draftDays !== null ? draftDays : (entry.labourDays ? String(entry.labourDays) : '');
+  const amountText = draftAmount !== null ? draftAmount : (entry.amount ? String(entry.amount) : '');
+
   return (
     <View style={styles.lumpSumCard}>
       <Text style={styles.lumpSumTitle}>{tradeLabel} — Lump Sum Entry</Text>
@@ -78,12 +91,23 @@ export function LabourLumpSumCard({ tradeLabel, entry, onUpdate }: LabourLumpSum
           <TextInput
             style={styles.lumpInput}
             keyboardType="decimal-pad"
-            value={entry.labourDays ? String(entry.labourDays) : ''}
+            value={labourDaysText}
             placeholder="0"
             onChangeText={(txt) => {
-              const n = parseFloat(txt.replace(/[^0-9.]/g, ''));
-              onUpdate({ labourDays: Number.isFinite(n) ? n : 0 });
+              const sanitized = sanitizeDecimalInput(txt);
+              setDraftDays(sanitized);
+              if (!sanitized) {
+                onUpdate({ labourDays: 0 });
+                return;
+              }
+              if (!sanitized.endsWith('.')) {
+                const n = Number(sanitized);
+                if (Number.isFinite(n) && n >= 0) {
+                  onUpdate({ labourDays: n });
+                }
+              }
             }}
+            onBlur={() => setDraftDays(null)}
           />
         </View>
         <View style={styles.lumpField}>
@@ -91,12 +115,23 @@ export function LabourLumpSumCard({ tradeLabel, entry, onUpdate }: LabourLumpSum
           <TextInput
             style={styles.lumpInput}
             keyboardType="decimal-pad"
-            value={entry.amount ? String(entry.amount) : ''}
+            value={amountText}
             placeholder="0"
             onChangeText={(txt) => {
-              const n = parseFloat(txt.replace(/[^0-9.]/g, ''));
-              onUpdate({ amount: Number.isFinite(n) ? n : 0 });
+              const sanitized = sanitizeDecimalInput(txt);
+              setDraftAmount(sanitized);
+              if (!sanitized) {
+                onUpdate({ amount: 0 });
+                return;
+              }
+              if (!sanitized.endsWith('.')) {
+                const n = Number(sanitized);
+                if (Number.isFinite(n) && n >= 0) {
+                  onUpdate({ amount: n });
+                }
+              }
             }}
+            onBlur={() => setDraftAmount(null)}
           />
         </View>
       </View>

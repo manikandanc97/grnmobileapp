@@ -16,7 +16,7 @@ import { Colors, Typography, Radius, Shadows } from '@/constants/theme';
 export function OfflineBanner() {
   const insets = useSafeAreaInsets();
   const { isOffline } = useNetworkStatus();
-  const { isSyncing, pendingCount } = useOfflineSync();
+  const { isSyncing, pendingCount, failedCount, syncStatus } = useOfflineSync();
 
   const [wasOffline, setWasOffline] = useState(false);
   const [showRestored, setShowRestored] = useState(false);
@@ -121,11 +121,15 @@ export function OfflineBanner() {
           </Text>
           <Text style={styles.subtitle} numberOfLines={1}>
             {isOffline
-              ? pendingCount > 0
-                ? `Using cached data • ${pendingCount} pending change${pendingCount > 1 ? 's' : ''}`
+              ? pendingCount > 0 || failedCount > 0
+                ? `Using cached data • ${pendingCount} pending${failedCount > 0 ? ` • ${failedCount} failed` : ''}`
                 : 'Your saved data is available where possible.'
               : isSyncing
               ? 'Syncing pending changes with server…'
+              : syncStatus === 'auth_required'
+              ? 'Sign in required to sync pending changes.'
+              : failedCount > 0
+              ? `${failedCount} change${failedCount > 1 ? 's' : ''} failed to sync.`
               : pendingCount > 0
               ? `Sync complete (${pendingCount} pending)`
               : 'All systems online.'}

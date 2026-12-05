@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { MaterialItem } from '@/types/dashboard';
-import { getMaterialsWithCache, getMaterialById, transformMaterialRow } from '@/services/materials';
+import { getMaterialsWithCache, getMaterialsPage, getMaterialById, transformMaterialRow } from '@/services/materials';
 import { offlineStorage } from '@/services/offlineStorage';
+import { networkStatus } from '@/services/networkStatus';
 import { dataSync } from '@/lib/dataSync';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from './useNetworkStatus';
@@ -10,33 +11,46 @@ import { useNetworkStatus } from './useNetworkStatus';
 export interface UseMaterialsResult {
   materials: MaterialItem[];
   loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
   refreshing: boolean;
   error: string | null;
   isOffline: boolean;
   isCached: boolean;
+  isPartialCache: boolean;
   lastUpdated: string | null;
   refetch: (isSilent?: boolean) => Promise<void>;
   onRefresh: () => Promise<void>;
+  loadMore: () => Promise<void>;
 }
 
 export interface UseMaterialsOptions {
   enabled?: boolean;
+  paginated?: boolean;
+  pageSize?: number;
 }
 
 export function useMaterials(siteId?: string, options?: UseMaterialsOptions): UseMaterialsResult {
   const enabled = options?.enabled ?? true;
+  const paginated = options?.paginated ?? false;
+  const pageSize = options?.pageSize ?? 30;
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
   const [materials, setMaterials] = useState<MaterialItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [hasMore, setHasMore] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [isCached, setIsCached] = useState<boolean>(false);
+  const [isPartialCache, setIsPartialCache] = useState<boolean>(false);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const requestIdRef = useRef(0);
   const activeSiteIdRef = useRef<string | undefined>(siteId);
+  const nextCursorRef = useRef<{ createdAt: string; id: string } | null>(null);
+  const isFetchingMoreRef = useRef(false);
   const isMountedRef = useRef(true);
 
   const loadData = useCallback(
@@ -80,6 +94,29 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
       setError(null);
 
       try {
+        if (paginated && networkStatus.getNetworkState().isConnected) {
+          try {
+            const page = await getMaterialsPage({ siteId: targetSiteId, limit: pageSize });
+            if (
+              !isMountedRef.current ||
+              requestIdRef.current !== myRequestId ||
+              activeSiteIdRef.current !== targetSiteId
+            ) {
+              return;
+            }
+            nextCursorRef.current = page.nextCursor;
+            setHasMore(page.hasMore);
+            setMaterials(page.items);
+            setIsCached(false);
+            setIsPartialCache(false);
+            setLastUpdated(null);
+            dataSync.markClean('materials');
+            return;
+          } catch {
+            // Fall through to cache-aware getMaterialsWithCache
+          }
+        }
+
         const res = await getMaterialsWithCache(targetSiteId, userId, forceRefresh);
         if (
           !isMountedRef.current ||
@@ -88,8 +125,11 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
         ) {
           return;
         }
+        nextCursorRef.current = null;
+        setHasMore(false);
         setMaterials(res.data);
         setIsCached(res.isCached);
+        setIsPartialCache(Boolean(res.isPartialCache));
         setLastUpdated(res.cachedAt);
         dataSync.markClean('materials');
       } catch (err) {
@@ -112,7 +152,7 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
         }
       }
     },
-    [siteId, userId, enabled],
+    [siteId, userId, enabled, paginated, pageSize],
   );
 
   // Initial load & site switch — single authoritative fetch path with stale-response protection
@@ -196,16 +236,50 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
     [loadData, materials.length],
   );
 
+  const loadMore = useCallback(async () => {
+    if (!enabled || !paginated || !hasMore || isFetchingMoreRef.current || !nextCursorRef.current) return;
+    if (!networkStatus.getNetworkState().isConnected) return;
+    const targetSiteId = siteId;
+    isFetchingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await getMaterialsPage({
+        siteId: targetSiteId,
+        cursorCreatedAt: nextCursorRef.current.createdAt,
+        cursorId: nextCursorRef.current.id,
+        limit: pageSize,
+      });
+      if (!isMountedRef.current || activeSiteIdRef.current !== targetSiteId) return;
+      nextCursorRef.current = page.nextCursor;
+      setHasMore(page.hasMore);
+      setMaterials((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        return [...prev, ...page.items.filter((m) => !seen.has(m.id))];
+      });
+    } catch {
+      // Non-fatal pagination error
+    } finally {
+      if (isMountedRef.current) {
+        setLoadingMore(false);
+      }
+      isFetchingMoreRef.current = false;
+    }
+  }, [enabled, paginated, hasMore, siteId, pageSize]);
+
   return {
     materials,
     loading,
+    loadingMore,
+    hasMore,
     refreshing,
     error,
     isOffline,
     isCached,
+    isPartialCache,
     lastUpdated,
     refetch,
     onRefresh,
+    loadMore,
   };
 }
 

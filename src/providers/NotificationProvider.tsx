@@ -12,7 +12,7 @@ import { supabase } from '@/lib/supabase';
 import {
   NotificationItem,
   CreateNotificationParams,
-  getNotifications,
+  getNotificationsPage,
   getUnreadNotificationsCount,
   markNotificationAsRead as apiMarkAsRead,
   markAllNotificationsAsRead as apiMarkAllAsRead,
@@ -26,6 +26,8 @@ interface NotificationContextType {
   notifications: NotificationItem[];
   unreadCount: number;
   loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
   refreshing: boolean;
   activeBanner: NotificationItem | null;
   dismissBanner: () => void;
@@ -33,6 +35,7 @@ interface NotificationContextType {
   markAllAsRead: () => Promise<void>;
   deleteNotification: (id: string) => Promise<void>;
   refetch: () => Promise<void>;
+  loadMore: () => Promise<void>;
   sendNotification: (params: CreateNotificationParams) => Promise<void>;
 }
 
@@ -46,12 +49,17 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [stateUserId, setStateUserId] = useState<string | undefined>(currentUserId);
   const [loading, setLoading] = useState<boolean>(Boolean(currentUserId));
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [hasMore, setHasMore] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [activeBanner, setActiveBanner] = useState<NotificationItem | null>(null);
 
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestIdRef = useRef(0);
   const activeUserIdRef = useRef<string | undefined>(currentUserId);
+  const seenNotificationIdsRef = useRef<Set<string>>(new Set());
+  const nextCursorRef = useRef<{ createdAt: string; id: string } | null>(null);
+  const isFetchingMoreRef = useRef(false);
 
   // Trigger temporary popup banner
   const triggerBanner = useCallback((item: NotificationItem) => {
@@ -64,6 +72,25 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       bannerTimerRef.current = null;
     }, 4500);
   }, []);
+
+  const upsertIncomingNotification = useCallback((row: NotificationItem) => {
+    const isDuplicate = seenNotificationIdsRef.current.has(row.id);
+    seenNotificationIdsRef.current.add(row.id);
+
+    setNotifications((prev) => {
+      if (prev.some((n) => n.id === row.id)) {
+        return prev.map((n) => (n.id === row.id ? { ...n, ...row } : n));
+      }
+      return [row, ...prev];
+    });
+
+    if (!isDuplicate) {
+      if (!row.read) {
+        setUnreadCount((prev) => prev + 1);
+      }
+      triggerBanner(row);
+    }
+  }, [triggerBanner]);
 
   const dismissBanner = useCallback(() => {
     if (bannerTimerRef.current) {
@@ -94,7 +121,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const items = await getNotifications(50);
+        const page = await getNotificationsPage({ limit: 30 });
+        const items = page.items;
 
         // Discard stale responses if user changed or a newer request started
         if (
@@ -105,11 +133,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         }
 
         const scopedItems = items.filter((item) => item.user_id === targetUserId);
-        // Only query exact count if the 50-row page is full; otherwise we already have all rows.
-        const count =
-          items.length >= 50
-            ? await getUnreadNotificationsCount()
-            : scopedItems.filter((item) => !item.read).length;
+        // Only query exact count if there are more pages; otherwise we already have all rows.
+        const count = page.hasMore
+          ? await getUnreadNotificationsCount()
+          : scopedItems.filter((item) => !item.read).length;
 
         if (
           requestIdRef.current !== myRequestId ||
@@ -118,6 +145,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           return;
         }
 
+        nextCursorRef.current = page.nextCursor;
+        setHasMore(page.hasMore);
+        seenNotificationIdsRef.current = new Set(scopedItems.map((item) => item.id));
         setNotifications(scopedItems);
         setUnreadCount(count);
         setStateUserId(targetUserId);
@@ -152,7 +182,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       bannerTimerRef.current = null;
     }
 
+    seenNotificationIdsRef.current.clear();
+    nextCursorRef.current = null;
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHasMore(false);
     setNotifications([]);
     setUnreadCount(0);
     setActiveBanner(null);
@@ -191,12 +224,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           if (eventType === 'INSERT') {
             const row = newRecord as NotificationItem;
             if (row.user_id === currentUserId) {
-              setNotifications((prev) => {
-                if (prev.some((n) => n.id === row.id)) return prev;
-                return [row, ...prev];
-              });
-              setUnreadCount((prev) => (row.read ? prev : prev + 1));
-              triggerBanner(row);
+              upsertIncomingNotification(row);
             }
           } else if (eventType === 'UPDATE') {
             const row = newRecord as NotificationItem;
@@ -224,7 +252,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [currentUserId, triggerBanner]);
+  }, [currentUserId, upsertIncomingNotification]);
 
   // In-app DataSync Event Bus Subscription (client-side zero-latency fallback)
   useEffect(() => {
@@ -238,12 +266,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       if (event.action === 'create') {
         const item = event.payload as NotificationItem;
         if (item.user_id && item.user_id !== currentUserId) return;
-        setNotifications((prev) => {
-          if (prev.some((n) => n.id === item.id)) return prev;
-          return [item, ...prev];
-        });
-        setUnreadCount((prev) => (item.read ? prev : prev + 1));
-        triggerBanner(item);
+        upsertIncomingNotification(item);
       } else if (event.action === 'update') {
         const item = event.payload as NotificationItem;
         if (item.user_id && item.user_id !== currentUserId) return;
@@ -265,7 +288,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     });
 
     return unsubscribe;
-  }, [currentUserId, triggerBanner, loadNotifications]);
+  }, [currentUserId, upsertIncomingNotification, loadNotifications]);
 
   // Mark single as read
   const markAsRead = useCallback(async (id: string) => {
@@ -327,11 +350,42 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const isOwnerAligned = Boolean(currentUserId && stateUserId === currentUserId);
 
+  const loadMore = useCallback(async () => {
+    const targetUserId = currentUserId;
+    if (!targetUserId || !hasMore || isFetchingMoreRef.current || !nextCursorRef.current) return;
+    isFetchingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await getNotificationsPage({
+        cursorCreatedAt: nextCursorRef.current.createdAt,
+        cursorId: nextCursorRef.current.id,
+        limit: 30,
+      });
+      if (activeUserIdRef.current !== targetUserId) return;
+      nextCursorRef.current = page.nextCursor;
+      setHasMore(page.hasMore);
+      const scopedItems = page.items.filter((item) => item.user_id === targetUserId);
+      setNotifications((prev) => {
+        const seen = new Set(prev.map((n) => n.id));
+        const next = scopedItems.filter((n) => !seen.has(n.id));
+        for (const n of next) seenNotificationIdsRef.current.add(n.id);
+        return [...prev, ...next];
+      });
+    } catch {
+      // Non-fatal pagination error
+    } finally {
+      setLoadingMore(false);
+      isFetchingMoreRef.current = false;
+    }
+  }, [currentUserId, hasMore]);
+
   const contextValue = useMemo<NotificationContextType>(
     () => ({
       notifications: isOwnerAligned ? notifications : [],
       unreadCount: isOwnerAligned ? unreadCount : 0,
       loading,
+      loadingMore,
+      hasMore,
       refreshing,
       activeBanner: isOwnerAligned ? activeBanner : null,
       dismissBanner,
@@ -339,6 +393,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       markAllAsRead,
       deleteNotification,
       refetch,
+      loadMore,
       sendNotification,
     }),
     [
@@ -346,6 +401,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       notifications,
       unreadCount,
       loading,
+      loadingMore,
+      hasMore,
       refreshing,
       activeBanner,
       dismissBanner,
@@ -353,6 +410,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       markAllAsRead,
       deleteNotification,
       refetch,
+      loadMore,
       sendNotification,
     ],
   );

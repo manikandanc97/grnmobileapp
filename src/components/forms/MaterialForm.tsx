@@ -21,7 +21,7 @@ import {
   getMaterialById,
   CreateMaterialParams,
 } from '@/services/materials';
-import { useMasterData } from '@/hooks/useMasterData';
+import { useMasterData, validateCategoryName } from '@/hooks/useMasterData';
 import { MaterialItem, MaterialCategory, MaterialUnit, MaterialStatus } from '@/types/dashboard';
 import { calculateMaterialCost } from '@/lib/finance';
 import { parseSafeDate } from '@/lib/dateUtils';
@@ -40,6 +40,8 @@ import { BottomActionBar } from '@/components/ui/BottomActionBar';
 import { Button } from '@/components/ui/Button';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
+import { TextPromptModal } from '@/components/ui/TextPromptModal';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { toast } from '@/lib/toast';
 
 function formatLocalYmd(date: Date): string {
@@ -134,9 +136,12 @@ export function MaterialForm({
   });
 
   const [isLoadingInitial, setIsLoadingInitial] = useState(isEdit && !initialData);
+  const [notFound, setNotFound] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [errorDialogMessage, setErrorDialogMessage] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<'load' | 'save' | null>(null);
+  const [showAddCategoryModal, setShowAddCategoryModal] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [savedMaterialName, setSavedMaterialName] = useState('');
 
@@ -146,6 +151,7 @@ export function MaterialForm({
   const supplierInputRef = useRef<TextInput>(null);
   const notesInputRef = useRef<TextInput>(null);
   const isMountedRef = useRef(true);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -161,8 +167,8 @@ export function MaterialForm({
     }
   }, [initialData?.site_id]);
 
-  // New entries stay assigned to the site they were opened from.
-  const effectiveSiteId = isEdit ? siteId : (initialData?.site_id || '');
+  // New entries default to initialData.site_id if provided, or allow selecting from active sites
+  const effectiveSiteId = siteId || initialData?.site_id || '';
 
   // Fetch initial material data if editing and not provided
   useEffect(() => {
@@ -171,8 +177,14 @@ export function MaterialForm({
       (async () => {
         try {
           setIsLoadingInitial(true);
+          setNotFound(false);
           const data = await getMaterialById(materialId);
-          if (isMounted && data) {
+          if (!isMounted) return;
+          if (!data) {
+            setNotFound(true);
+            return;
+          }
+          if (data) {
             const loadedQty = String(data.quantity);
             const loadedUsed = String(data.used ?? 0);
             const loadedReceived = String(data.received ?? data.quantity);
@@ -212,6 +224,7 @@ export function MaterialForm({
         } catch (err) {
           console.error('[MaterialForm] Load error:', err);
           if (isMounted) {
+            setErrorKind('load');
             setErrorDialogMessage('Failed to load material details.');
           }
         } finally {
@@ -233,15 +246,21 @@ export function MaterialForm({
     if (!category) newErrors.category = 'Category is required';
     if (!unit) newErrors.unit = 'Unit is required';
     if (!effectiveSiteId) newErrors.siteId = 'Site is required';
-    if (!quantity || !Number.isFinite(Number(quantity)) || Number(quantity) <= 0) {
+    const qtyTrimmed = quantity.trim();
+    const qtyVal = Number(qtyTrimmed);
+    if (!qtyTrimmed || !/^\d+(\.\d+)?$/.test(qtyTrimmed) || !Number.isFinite(qtyVal) || qtyVal <= 0) {
       newErrors.quantity = 'Enter a valid positive quantity';
     }
     if (isEdit) {
-      if (used && (!Number.isFinite(Number(used)) || Number(used) < 0)) {
+      const usedTrimmed = used.trim();
+      const usedVal = Number(usedTrimmed);
+      if (usedTrimmed && (!/^\d+(\.\d+)?$/.test(usedTrimmed) || !Number.isFinite(usedVal) || usedVal < 0)) {
         newErrors.used = 'Used amount must be non-negative';
       }
     }
-    if (unitPrice && (!Number.isFinite(Number(unitPrice)) || Number(unitPrice) < 0)) {
+    const priceTrimmed = unitPrice.trim();
+    const priceVal = Number(priceTrimmed);
+    if (priceTrimmed && (!/^\d+(\.\d+)?$/.test(priceTrimmed) || !Number.isFinite(priceVal) || priceVal < 0)) {
       newErrors.unitPrice = 'Enter a valid non-negative price';
     }
     setErrors(newErrors);
@@ -249,8 +268,9 @@ export function MaterialForm({
   };
 
   const handleSave = async () => {
-    if (!validateForm() || isSaving) return;
+    if (savingRef.current || isSaving || !validateForm()) return;
 
+    savingRef.current = true;
     setIsSaving(true);
     const materialName = name.trim();
     const qtyNum = Number(quantity);
@@ -308,6 +328,7 @@ export function MaterialForm({
       if (!isMountedRef.current) return;
 
       Keyboard.dismiss();
+      savingRef.current = false;
       setIsSaving(false);
       setSavedMaterialName(materialName);
       toast.success(
@@ -319,6 +340,7 @@ export function MaterialForm({
         onSuccess(result);
       }
     } catch (err) {
+      savingRef.current = false;
       if (!isMountedRef.current) return;
       const msg =
         err instanceof Error
@@ -326,6 +348,7 @@ export function MaterialForm({
           : isEdit
           ? 'Failed to update material.'
           : 'Failed to save material.';
+      setErrorKind('save');
       setErrorDialogMessage(msg);
       setIsSaving(false);
     }
@@ -337,23 +360,19 @@ export function MaterialForm({
   };
 
   const handleAddCategory = () => {
-    Alert.prompt(
-      'New Category',
-      'Enter category name:',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Add',
-          onPress: (text?: string) => {
-            if (text) {
-              addCategory(text);
-              setCategory(text as MaterialCategory);
-            }
-          },
-        },
-      ],
-      'plain-text'
-    );
+    setShowAddCategoryModal(true);
+  };
+
+  const handleConfirmAddCategory = async (rawCategory: string) => {
+    const res = await addCategory(rawCategory);
+    if (res.success && res.category) {
+      setCategory(res.category as MaterialCategory);
+      if (errors.category) setErrors((e) => ({ ...e, category: '' }));
+      setShowAddCategoryModal(false);
+      toast.success('Category Added', `"${res.category}" added to material categories.`);
+    } else if (res.message) {
+      Alert.alert('Invalid Category', res.message);
+    }
   };
 
   const handleDeleteCategory = async (cat: string) => {
@@ -430,6 +449,23 @@ export function MaterialForm({
         showBack
       >
         <MaterialFormSkeleton />
+      </FormScreen>
+    );
+  }
+
+  if (isEdit && notFound) {
+    return (
+      <FormScreen
+        title="Material Not Found"
+        subtitle="This material record is no longer available."
+        showBack
+      >
+        <EmptyState
+          title="Material not found"
+          description="It may have been deleted or belongs to a removed site."
+          actionLabel="Go Back"
+          onAction={() => router.back()}
+        />
       </FormScreen>
     );
   }
@@ -519,11 +555,22 @@ export function MaterialForm({
       {/* PROJECT */}
       <View style={styles.section}>
         <FormField id="siteId" label="Site" required error={errors.siteId}>
-          {!isEdit ? <TextField
+          {!isEdit && initialData?.site_id ? <TextField
             value={siteOptions.find(option => option.value === effectiveSiteId)?.label || (sitesLoading ? 'Loading site...' : 'Selected site')}
             editable={false}
             leftIcon={<Building2 size={18} color={Colors.light.textMuted} />}
-          /> : <SelectField
+          /> : !sitesLoading && siteOptions.length === 0 ? (
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: Colors.light.textSecondary, fontSize: 13 }}>
+                No active sites available. Create an active site before adding materials.
+              </Text>
+              <Button
+                title="Create Site"
+                variant="secondary"
+                onPress={() => router.push('/(app)/sites/add')}
+              />
+            </View>
+          ) : <SelectField
             value={effectiveSiteId}
             options={siteOptions}
             onChange={(v) => {
@@ -692,8 +739,26 @@ export function MaterialForm({
       <ErrorDialog
         visible={Boolean(errorDialogMessage)}
         message={errorDialogMessage || 'Something went wrong.'}
-        onClose={() => setErrorDialogMessage(null)}
-        onRetry={handleSave}
+        onClose={() => {
+          setErrorDialogMessage(null);
+          setErrorKind(null);
+        }}
+        onRetry={errorKind === 'save' ? handleSave : undefined}
+      />
+
+      {/* Cross-Platform Custom Category Modal */}
+      <TextPromptModal
+        visible={showAddCategoryModal}
+        title="New Category"
+        message="Enter a custom material category name:"
+        placeholder="e.g. Waterproofing"
+        confirmText="Add"
+        validate={(val) => {
+          const res = validateCategoryName(val, categories);
+          return res.valid ? null : (res.error || 'Invalid category name.');
+        }}
+        onConfirm={handleConfirmAddCategory}
+        onCancel={() => setShowAddCategoryModal(false)}
       />
     </FormScreen>
   );

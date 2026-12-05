@@ -6,7 +6,7 @@ import {
   getRecordRoleShifts,
   readLumpSumEntries,
 } from '@/lib/laborShifts';
-import { formatCurrency } from '@/lib/finance';
+import { formatCurrency, roundCurrency, sumCurrency } from '@/lib/finance';
 import { formatLocalDateStr } from '@/lib/dateUtils';
 import { escapeHtml } from '@/lib/exportUtils';
 
@@ -93,7 +93,7 @@ export function computeMasonryWeeklySummary(
     totalMasonShifts,
     totalMaleHelperShifts,
     totalFemaleHelperShifts,
-    totalMasonryCost: Math.round((totalMasonryCost + Number.EPSILON) * 100) / 100,
+    totalMasonryCost: roundCurrency(totalMasonryCost),
   };
 }
 
@@ -127,7 +127,7 @@ export function computePaintingWeeklySummary(
     totalPersons,
     totalPainterShifts,
     avgRate: latestRate,
-    totalCost: Math.round((totalCost + Number.EPSILON) * 100) / 100,
+    totalCost: roundCurrency(totalCost),
   };
 }
 
@@ -194,6 +194,7 @@ export function buildWeeklySalaryPdfHtml(params: {
   paintingSummary: ReturnType<typeof computePaintingWeeklySummary>;
   otherTradesSummary: ReturnType<typeof computeOtherTradesWeeklySummary>;
   grandTotalCost: number;
+  tradeFilter?: TradeFilter;
 }): string {
   const {
     siteName,
@@ -204,7 +205,16 @@ export function buildWeeklySalaryPdfHtml(params: {
     paintingSummary,
     otherTradesSummary,
     grandTotalCost,
+    tradeFilter = 'all',
   } = params;
+
+  const includeMasonry = tradeFilter === 'all' || tradeFilter === 'masonry';
+  const includePainting = tradeFilter === 'all' || tradeFilter === 'painting';
+  const filteredOthers =
+    tradeFilter === 'all'
+      ? otherTradesSummary
+      : otherTradesSummary.filter((t) => t.key === tradeFilter);
+  const includeOthers = filteredOthers.length > 0;
 
   const masonryHtml = masonryRows.rows
     .map((r) => {
@@ -221,7 +231,7 @@ export function buildWeeklySalaryPdfHtml(params: {
     })
     .join('');
 
-  const othersHtml = otherTradesSummary
+  const othersHtml = filteredOthers
     .map(
       (t) => `<tr>
         <td>${escapeHtml(t.label)} (${t.isLumpSum ? 'Lump Sum' : 'Wage'})</td>
@@ -248,20 +258,23 @@ export function buildWeeklySalaryPdfHtml(params: {
       </head>
       <body>
         <h1>GRN Construction — Weekly Labour Salary</h1>
-        <div class="meta">Site: ${escapeHtml(siteName)} | Period: ${escapeHtml(formatShortDate(fromDate))} to ${escapeHtml(formatShortDate(toDate))}</div>
+        <div class="meta">Site: ${escapeHtml(siteName)} | Period: ${escapeHtml(formatShortDate(fromDate))} to ${escapeHtml(formatShortDate(toDate))}${tradeFilter !== 'all' ? ` | Filter: ${escapeHtml(tradeFilter.toUpperCase())}` : ''}</div>
+        ${includeMasonry ? `
         <h3>Masonry Weekly Attendance</h3>
         <table>
           <thead><tr><th>Day</th><th>Mason</th><th>Male Helper</th><th>Female Helper</th><th>Cost</th></tr></thead>
           <tbody>${masonryHtml}</tbody>
         </table>
-        <p><strong>Masonry Working Days:</strong> ${masonryRows.workingDays} | <strong>Masonry Total:</strong> ${escapeHtml(formatCurrency(masonryRows.totalMasonryCost))}</p>
+        <p><strong>Masonry Working Days:</strong> ${masonryRows.workingDays} | <strong>Masonry Total:</strong> ${escapeHtml(formatCurrency(masonryRows.totalMasonryCost))}</p>` : ''}
+        ${includePainting ? `
         <h3>Painting Labour</h3>
-        <p>Days Worked: ${paintingSummary.daysWorked} | Worker-Shifts: ${paintingSummary.totalPainterShifts} | Total: <strong>${escapeHtml(formatCurrency(paintingSummary.totalCost))}</strong></p>
+        <p>Days Worked: ${paintingSummary.daysWorked} | Worker-Shifts: ${paintingSummary.totalPainterShifts} | Total: <strong>${escapeHtml(formatCurrency(paintingSummary.totalCost))}</strong></p>` : ''}
+        ${includeOthers ? `
         <h3>Other Trades</h3>
         <table>
           <thead><tr><th>Trade</th><th>Persons</th><th>Shift</th><th>Labour Days</th><th>Amount</th></tr></thead>
           <tbody>${othersHtml}</tbody>
-        </table>
+        </table>` : ''}
         <div class="summary">Total Weekly Labour Cost: ${escapeHtml(formatCurrency(grandTotalCost))} (Calculated — Unpaid until settled)</div>
       </body>
     </html>
@@ -276,6 +289,7 @@ export function buildWeeklySalaryCsvRows(params: {
   paintingSummary: ReturnType<typeof computePaintingWeeklySummary>;
   otherTradesSummary: ReturnType<typeof computeOtherTradesWeeklySummary>;
   grandTotalCost: number;
+  tradeFilter?: TradeFilter;
 }): { headers: string[]; rows: (string | number)[][] } {
   const {
     siteName,
@@ -284,7 +298,7 @@ export function buildWeeklySalaryCsvRows(params: {
     masonryRows,
     paintingSummary,
     otherTradesSummary,
-    grandTotalCost,
+    tradeFilter = 'all',
   } = params;
   const headers = [
     'Section',
@@ -295,17 +309,26 @@ export function buildWeeklySalaryCsvRows(params: {
     'Female Helper',
     'Cost (INR)',
   ];
-  const rows: (string | number)[][] = [
-    ...masonryRows.rows.map((r) => [
-      'Masonry',
-      r.dayName,
-      r.displayDate,
-      r.masonCount,
-      r.maleCount,
-      r.femaleCount,
-      r.cost,
-    ]),
-    [
+  const rows: (string | number)[][] = [];
+  const rowTotals: number[] = [];
+
+  if (tradeFilter === 'all' || tradeFilter === 'masonry') {
+    for (const r of masonryRows.rows) {
+      rows.push([
+        'Masonry',
+        r.dayName,
+        r.displayDate,
+        r.masonCount,
+        r.maleCount,
+        r.femaleCount,
+        r.cost,
+      ]);
+      rowTotals.push(r.cost);
+    }
+  }
+
+  if (tradeFilter === 'all' || tradeFilter === 'painting') {
+    rows.push([
       'Painting',
       'Painters',
       `${paintingSummary.daysWorked} days`,
@@ -313,8 +336,17 @@ export function buildWeeklySalaryCsvRows(params: {
       paintingSummary.totalPainterShifts,
       0,
       paintingSummary.totalCost,
-    ],
-    ...otherTradesSummary.map((t) => [
+    ]);
+    rowTotals.push(paintingSummary.totalCost);
+  }
+
+  const filteredOthers =
+    tradeFilter === 'all'
+      ? otherTradesSummary
+      : otherTradesSummary.filter((t) => t.key === tradeFilter);
+
+  for (const t of filteredOthers) {
+    rows.push([
       t.isLumpSum ? 'Lump Sum' : 'Trade',
       t.label,
       t.shiftLabel,
@@ -322,8 +354,11 @@ export function buildWeeklySalaryCsvRows(params: {
       t.labourDays,
       0,
       t.amount,
-    ]),
-    ['TOTAL', siteName, `${fromDate} to ${toDate}`, '', '', '', grandTotalCost],
-  ];
+    ]);
+    rowTotals.push(t.amount);
+  }
+
+  const reconciledTotal = sumCurrency(rowTotals);
+  rows.push(['TOTAL', siteName, `${fromDate} to ${toDate}`, '', '', '', reconciledTotal]);
   return { headers, rows };
 }

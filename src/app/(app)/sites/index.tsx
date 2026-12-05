@@ -7,6 +7,8 @@ import {
   RefreshControl,
   Pressable,
   Modal,
+  Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { Plus, ChevronDown, Check, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -37,7 +39,12 @@ export default function SitesListScreen() {
   const { filter } = useLocalSearchParams<{ filter?: string }>();
   const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState('');
-  const [userFilter, setUserFilter] = useState<SiteFilterOption | null>(null);
+  const [userFilterSelection, setUserFilterSelection] = useState<{ routeFilter?: string; option: SiteFilterOption } | null>(null);
+  const userFilter = userFilterSelection && userFilterSelection.routeFilter === filter ? userFilterSelection.option : null;
+  const setUserFilter = useCallback(
+    (option: SiteFilterOption) => setUserFilterSelection({ routeFilter: filter, option }),
+    [filter],
+  );
   const [filterModalVisible, setFilterModalVisible] = useState(false);
 
   const activeFilter: SiteFilterOption = useMemo(() => {
@@ -48,8 +55,20 @@ export default function SitesListScreen() {
     return 'All';
   }, [userFilter, filter]);
 
-  const { sites, loading, refreshing, error, isOffline, isCached, lastUpdated, onRefresh, refetch } =
-    useSites();
+  const {
+    sites,
+    loading,
+    loadingMore,
+    hasMore,
+    refreshing,
+    error,
+    isOffline,
+    isCached,
+    lastUpdated,
+    onRefresh,
+    refetch,
+    loadMore,
+  } = useSites({ paginated: true });
 
   const [siteToDelete, setSiteToDelete] = useState<SiteItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -90,6 +109,8 @@ export default function SitesListScreen() {
   const handleDeleteSitePress = useCallback((site: SiteItem) => {
     setSiteToDelete(site);
   }, []);
+
+  const siteKeyExtractor = useCallback((item: SiteItem) => item.id, []);
 
   const renderSiteItem = useCallback(
     ({ item }: { item: SiteItem }) => (
@@ -189,10 +210,11 @@ export default function SitesListScreen() {
           )}
           <FlatList
             data={filteredSites}
-            keyExtractor={(item) => item.id}
+            keyExtractor={siteKeyExtractor}
             initialNumToRender={10}
             maxToRenderPerBatch={10}
             windowSize={7}
+            removeClippedSubviews={Platform.OS === 'android'}
             renderItem={renderSiteItem}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
@@ -203,6 +225,19 @@ export default function SitesListScreen() {
                 tintColor={Colors.light.primary}
                 colors={[Colors.light.primary]}
               />
+            }
+            onEndReached={() => {
+              if (hasMore && !loadingMore) {
+                void loadMore();
+              }
+            }}
+            onEndReachedThreshold={0.4}
+            ListFooterComponent={
+              loadingMore ? (
+                <View style={{ paddingVertical: Spacing.md, alignItems: 'center' }}>
+                  <ActivityIndicator size="small" color={Colors.light.primary} />
+                </View>
+              ) : null
             }
             ListEmptyComponent={() => (
               <EmptyState
@@ -291,6 +326,7 @@ export default function SitesListScreen() {
             </View>
             {SITE_FILTER_OPTIONS.map((opt) => {
               const active = opt === activeFilter;
+
               return (
                 <Pressable
                   key={opt}

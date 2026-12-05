@@ -492,19 +492,20 @@ function createSyncAndConnectivityHarness() {
         return {
           supabase: {
             auth: { getSession: async () => ({ data: { session: { user: { id: 'user-1' } } } }) },
-            from: () => ({
-              update: () => ({
-                eq: () => ({
-                  select: () => ({
-                    single: async () => {
-                      executedOps++;
-                      if (shouldFailSync) throw new Error('Network request failed');
-                      return { data: { id: 'mat-1', site_id: 'site-1', name: 'Cement', category: 'Cement', quantity: 10, unit: 'Bags', status: 'Available', used: 0, received: 10, unit_price: 400, total_cost: 4000, created_at: '2026-12-04', updated_at: '2026-12-04', last_updated: '2026-12-04' }, error: null };
-                    },
-                  }),
+            from: () => {
+              const chain = {
+                update: () => chain,
+                eq: () => chain,
+                select: () => ({
+                  single: async () => {
+                    executedOps++;
+                    if (shouldFailSync) throw new Error('Network request failed');
+                    return { data: { id: 'mat-1', site_id: 'site-1', name: 'Cement', category: 'Cement', quantity: 10, unit: 'Bags', status: 'Available', used: 0, received: 10, unit_price: 400, total_cost: 4000, created_at: '2026-12-04', updated_at: '2026-12-04', last_updated: '2026-12-04' }, error: null };
+                  },
                 }),
-              }),
-            }),
+              };
+              return chain;
+            },
           },
         };
       }

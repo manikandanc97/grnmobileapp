@@ -1,50 +1,86 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { ExpenseWithSite, getExpensesWithCache, getExpenseById } from '@/services/expenses';
+import { ExpenseWithSite, getExpensesWithCache, getExpensesPage, getExpenseById } from '@/services/expenses';
 import { offlineStorage } from '@/services/offlineStorage';
 import { dataSync } from '@/lib/dataSync';
+import { networkStatus } from '@/services/networkStatus';
+import { fetchAllSupabasePages } from '@/lib/requestCache';
+import { supabase } from '@/lib/supabase';
+import { isDateInCurrentMonth } from '@/lib/dateUtils';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from './useNetworkStatus';
+
+export interface ExpenseSummaryStats {
+  totalAmount: number;
+  thisMonthAmount: number;
+  pendingAmount: number;
+  activeSites: number;
+}
 
 export interface UseExpensesResult {
   expenses: ExpenseWithSite[];
   loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
   refreshing: boolean;
   error: string | null;
   isOffline: boolean;
   isCached: boolean;
+  isPartialCache: boolean;
+  summaryStats: ExpenseSummaryStats | null;
   lastUpdated: string | null;
   refetch: (isSilent?: boolean) => Promise<void>;
   onRefresh: () => Promise<void>;
+  loadMore: () => Promise<void>;
 }
 
-export function useExpenses(siteId?: string, options?: { enabled?: boolean }): UseExpensesResult {
+export interface UseExpensesOptions {
+  enabled?: boolean;
+  paginated?: boolean;
+  pageSize?: number;
+}
+
+export function useExpenses(siteId?: string, options?: UseExpensesOptions): UseExpensesResult {
   const enabled = options?.enabled ?? true;
+  const paginated = options?.paginated ?? false;
+  const pageSize = options?.pageSize ?? 30;
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
   const [expenses, setExpenses] = useState<ExpenseWithSite[]>([]);
   const [loading, setLoading] = useState<boolean>(enabled);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [hasMore, setHasMore] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [isCached, setIsCached] = useState<boolean>(false);
+  const [isPartialCache, setIsPartialCache] = useState<boolean>(false);
+  const [summaryStats, setSummaryStats] = useState<ExpenseSummaryStats | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
-  const isFetchingRef = useRef(false);
+  const requestIdRef = useRef(0);
+  const activeSiteIdRef = useRef<string | undefined>(siteId);
+  const nextCursorRef = useRef<{ expenseDate: string; id: string } | null>(null);
+  const isFetchingMoreRef = useRef(false);
   const isMountedRef = useRef(true);
 
   const loadData = useCallback(
     async (isRefresh = false, isSilent = false, forceRefresh = isRefresh) => {
-      if (isFetchingRef.current) return;
-      isFetchingRef.current = true;
+      const myRequestId = ++requestIdRef.current;
+      const targetSiteId = siteId;
 
       if (isRefresh) {
         setRefreshing(true);
       } else if (!isSilent) {
         let showedCache = false;
         if (userId) {
-          const cached = await offlineStorage.get<ExpenseWithSite[]>(userId, `expenses_${siteId || 'all'}`);
-          if (cached?.data && isMountedRef.current) {
+          const cached = await offlineStorage.get<ExpenseWithSite[]>(userId, `expenses_${targetSiteId || 'all'}`);
+          if (
+            cached?.data &&
+            isMountedRef.current &&
+            requestIdRef.current === myRequestId &&
+            activeSiteIdRef.current === targetSiteId
+          ) {
             setExpenses(cached.data);
             setIsCached(true);
             setLastUpdated(cached.cachedAt);
@@ -52,38 +88,103 @@ export function useExpenses(siteId?: string, options?: { enabled?: boolean }): U
             showedCache = true;
           }
         }
-        if (!showedCache && isMountedRef.current) {
+        if (!showedCache && isMountedRef.current && requestIdRef.current === myRequestId) {
           setLoading(true);
         }
       }
       setError(null);
 
       try {
-        const res = await getExpensesWithCache(siteId, userId, forceRefresh);
-        if (isMountedRef.current) {
+        if (paginated && networkStatus.getNetworkState().isConnected) {
+          try {
+            const page = await getExpensesPage({ siteId: targetSiteId, limit: pageSize });
+            let computedSummary: ExpenseSummaryStats | null = null;
+            if (!targetSiteId) {
+              const rows = await fetchAllSupabasePages<{
+                amount: number;
+                expense_date: string;
+                payment_status: string;
+                site_id: string;
+              }>(() =>
+                supabase
+                  .from('expenses')
+                  .select('amount, expense_date, payment_status, site_id, sites!inner(deleted_at)')
+                  .is('deleted_at', null)
+                  .is('sites.deleted_at', null)
+                  .order('id', { ascending: true }),
+              );
+              const totalAmount = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
+              const thisMonthAmount = rows
+                .filter((r) => isDateInCurrentMonth(r.expense_date))
+                .reduce((s, r) => s + Number(r.amount || 0), 0);
+              const pendingAmount = rows
+                .filter((r) => r.payment_status === 'Pending')
+                .reduce((s, r) => s + Number(r.amount || 0), 0);
+              const activeSites = new Set(rows.map((r) => r.site_id).filter(Boolean)).size;
+              computedSummary = { totalAmount, thisMonthAmount, pendingAmount, activeSites };
+            }
+            if (
+              isMountedRef.current &&
+              requestIdRef.current === myRequestId &&
+              activeSiteIdRef.current === targetSiteId
+            ) {
+              nextCursorRef.current = page.nextCursor;
+              setHasMore(page.hasMore);
+              setExpenses(page.items);
+              setIsCached(false);
+              setIsPartialCache(false);
+              setSummaryStats(computedSummary);
+              setLastUpdated(null);
+              dataSync.markClean('expenses');
+              return;
+            }
+          } catch {
+            // Fall through to cache-aware getExpensesWithCache
+          }
+        }
+
+        const res = await getExpensesWithCache(targetSiteId, userId, forceRefresh);
+        if (
+          isMountedRef.current &&
+          requestIdRef.current === myRequestId &&
+          activeSiteIdRef.current === targetSiteId
+        ) {
+          nextCursorRef.current = null;
+          setHasMore(false);
           setExpenses(res.data);
           setIsCached(res.isCached);
+          setIsPartialCache(Boolean(res.isPartialCache));
+          setSummaryStats(null);
           setLastUpdated(res.cachedAt);
           dataSync.markClean('expenses');
         }
       } catch (err) {
-        if (isMountedRef.current) {
+        if (
+          isMountedRef.current &&
+          requestIdRef.current === myRequestId &&
+          activeSiteIdRef.current === targetSiteId
+        ) {
           const message = err instanceof Error ? err.message : 'Unable to load expenses.';
           setError(message);
         }
       } finally {
-        if (isMountedRef.current) {
+        if (
+          isMountedRef.current &&
+          requestIdRef.current === myRequestId &&
+          activeSiteIdRef.current === targetSiteId
+        ) {
           setLoading(false);
           setRefreshing(false);
         }
-        isFetchingRef.current = false;
       }
     },
-    [siteId, userId],
+    [siteId, userId, paginated, pageSize],
   );
 
-  // Initial load — single authoritative fetch path
+  // Initial load — single authoritative fetch path with latest-request-wins
   useEffect(() => {
+    activeSiteIdRef.current = siteId;
+    requestIdRef.current += 1;
     if (!enabled) return;
     isMountedRef.current = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -161,7 +262,52 @@ export function useExpenses(siteId?: string, options?: { enabled?: boolean }): U
     [loadData, expenses.length],
   );
 
-  return { expenses, loading: enabled ? loading : false, refreshing, error, isOffline, isCached, lastUpdated, refetch, onRefresh };
+  const loadMore = useCallback(async () => {
+    if (!enabled || !paginated || !hasMore || isFetchingMoreRef.current || !nextCursorRef.current) return;
+    if (!networkStatus.getNetworkState().isConnected) return;
+    const targetSiteId = siteId;
+    isFetchingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await getExpensesPage({
+        siteId: targetSiteId,
+        cursorDate: nextCursorRef.current.expenseDate,
+        cursorId: nextCursorRef.current.id,
+        limit: pageSize,
+      });
+      if (!isMountedRef.current || activeSiteIdRef.current !== targetSiteId) return;
+      nextCursorRef.current = page.nextCursor;
+      setHasMore(page.hasMore);
+      setExpenses((prev) => {
+        const seen = new Set(prev.map((e) => e.id));
+        return [...prev, ...page.items.filter((e) => !seen.has(e.id))];
+      });
+    } catch {
+      // Non-fatal pagination error
+    } finally {
+      if (isMountedRef.current) {
+        setLoadingMore(false);
+      }
+      isFetchingMoreRef.current = false;
+    }
+  }, [enabled, paginated, hasMore, siteId, pageSize]);
+
+  return {
+    expenses,
+    loading: enabled ? loading : false,
+    loadingMore,
+    hasMore,
+    refreshing,
+    error,
+    isOffline,
+    isCached,
+    isPartialCache,
+    summaryStats,
+    lastUpdated,
+    refetch,
+    onRefresh,
+    loadMore,
+  };
 }
 
 export interface UseExpenseDetailsResult {
@@ -176,12 +322,11 @@ export function useExpenseDetails(id: string | undefined): UseExpenseDetailsResu
   const [loading, setLoading] = useState<boolean>(Boolean(id));
   const [error, setError] = useState<string | null>(id ? null : 'Invalid expense ID.');
 
-  const isFetchingRef = useRef(false);
+  const detailRequestIdRef = useRef(0);
   const isMountedRef = useRef(true);
 
   const loadDetail = useCallback(async (targetId: string, isSilent = false) => {
-    if (isFetchingRef.current) return;
-    isFetchingRef.current = true;
+    const myRequestId = ++detailRequestIdRef.current;
 
     if (!isSilent) {
       setLoading(true);
@@ -190,7 +335,7 @@ export function useExpenseDetails(id: string | undefined): UseExpenseDetailsResu
 
     try {
       const data = await getExpenseById(targetId);
-      if (isMountedRef.current) {
+      if (isMountedRef.current && detailRequestIdRef.current === myRequestId) {
         if (!data) {
           setExpense(null);
           setError('Expense not found.');
@@ -199,15 +344,14 @@ export function useExpenseDetails(id: string | undefined): UseExpenseDetailsResu
         }
       }
     } catch (err) {
-      if (isMountedRef.current) {
+      if (isMountedRef.current && detailRequestIdRef.current === myRequestId) {
         const message = err instanceof Error ? err.message : 'Unable to load expense details.';
         setError(message);
       }
     } finally {
-      if (isMountedRef.current) {
+      if (isMountedRef.current && detailRequestIdRef.current === myRequestId) {
         setLoading(false);
       }
-      isFetchingRef.current = false;
     }
   }, []);
 

@@ -1,6 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { decryptLocalPayload, encryptLocalPayload } from '@/lib/localCipher';
 
-export type EntityType = 'sites' | 'materials' | 'expenses' | 'site_labor' | 'site_cash' | 'notifications';
+export type EntityType =
+  | 'sites'
+  | 'materials'
+  | 'material_movements'
+  | 'expenses'
+  | 'site_labor'
+  | 'site_cash'
+  | 'notifications';
 export type OperationType = 'create' | 'update' | 'delete';
 export type OperationStatus = 'pending' | 'syncing' | 'failed';
 
@@ -19,27 +27,107 @@ export interface QueuedOperation {
   parent_id?: string;
 }
 
+export interface CorruptedQueueRecord {
+  detectedAt: string;
+  reason: string;
+  quarantinedKey: string;
+}
+
+function formatUuidV4(bytes: Uint8Array): string {
+  const copy = new Uint8Array(bytes);
+  copy[6] = (copy[6] & 0x0f) | 0x40;
+  copy[8] = (copy[8] & 0x3f) | 0x80;
+  const hex = Array.from(copy, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
 export function generateUUID(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const expoCrypto = require('expo-crypto') as {
+      randomUUID?: () => string;
+      getRandomBytes?: (byteCount: number) => Uint8Array;
+    };
+    if (typeof expoCrypto.randomUUID === 'function') {
+      return expoCrypto.randomUUID();
+    }
+    if (typeof expoCrypto.getRandomBytes === 'function') {
+      return formatUuidV4(expoCrypto.getRandomBytes(16));
+    }
+  } catch {
+    // Fall through to Web Crypto getRandomValues
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return formatUuidV4(bytes);
+  }
+  throw new Error('Cryptographically secure random generator is unavailable for UUID generation.');
 }
 
 const QUEUE_KEY_PREFIX = '@grn_queue_';
+const CORRUPTED_KEY_PREFIX = '@grn_queue_corrupted_';
+
+const VALID_ENTITY_TYPES = new Set<string>([
+  'sites',
+  'materials',
+  'material_movements',
+  'expenses',
+  'site_labor',
+  'site_cash',
+  'notifications',
+]);
+const VALID_OP_TYPES = new Set<string>(['create', 'update', 'delete']);
+const VALID_STATUSES = new Set<string>(['pending', 'syncing', 'failed']);
 
 function getQueueKey(userId: string): string {
   return `${QUEUE_KEY_PREFIX}${userId || 'anonymous'}`;
+}
+
+function isValidQueuedOperation(op: unknown, expectedUserId: string): op is QueuedOperation {
+  if (!op || typeof op !== 'object') return false;
+  const candidate = op as Partial<QueuedOperation>;
+  return (
+    typeof candidate.operation_id === 'string' &&
+    candidate.operation_id.length > 0 &&
+    typeof candidate.owner_id === 'string' &&
+    candidate.owner_id === expectedUserId &&
+    typeof candidate.entity_type === 'string' &&
+    VALID_ENTITY_TYPES.has(candidate.entity_type) &&
+    typeof candidate.entity_id === 'string' &&
+    candidate.entity_id.length > 0 &&
+    typeof candidate.operation_type === 'string' &&
+    VALID_OP_TYPES.has(candidate.operation_type) &&
+    typeof candidate.idempotency_key === 'string' &&
+    candidate.idempotency_key.length > 0 &&
+    typeof candidate.status === 'string' &&
+    VALID_STATUSES.has(candidate.status) &&
+    typeof candidate.retry_count === 'number' &&
+    Number.isFinite(candidate.retry_count)
+  );
 }
 
 type QueueChangeListener = (userId: string, count: number) => void;
 
 class OfflineQueueService {
   private listeners: Set<QueueChangeListener> = new Set();
+  private corruptionInfo: Map<string, CorruptedQueueRecord> = new Map();
+  private userLocks: Map<string, Promise<void>> = new Map();
+
+  private withUserLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+    const key = userId || 'anonymous';
+    const prev = this.userLocks.get(key) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.userLocks.set(key, tail);
+    return run;
+  }
 
   public subscribe(listener: QueueChangeListener): () => void {
     this.listeners.add(listener);
@@ -60,32 +148,136 @@ class OfflineQueueService {
     });
   }
 
+  public getCorruptionInfo(userId: string): CorruptedQueueRecord | null {
+    return this.corruptionInfo.get(userId) ?? null;
+  }
+
+  public clearCorruptionInfo(userId: string): void {
+    this.corruptionInfo.delete(userId);
+  }
+
+  private async quarantineCorruptedData(userId: string, rawPayload: string, reason: string): Promise<void> {
+    const quarantinedKey = `${CORRUPTED_KEY_PREFIX}${userId}_${Date.now()}`;
+    try {
+      await AsyncStorage.setItem(
+        quarantinedKey,
+        JSON.stringify({
+          owner_id: userId,
+          detected_at: new Date().toISOString(),
+          reason,
+          raw: rawPayload,
+        }),
+      );
+      this.corruptionInfo.set(userId, {
+        detectedAt: new Date().toISOString(),
+        reason,
+        quarantinedKey,
+      });
+    } catch (err) {
+      if (__DEV__) {
+        console.error('[offlineQueue] Failed to quarantine corrupted queue data:', err);
+      }
+    }
+  }
+
   /**
-   * Get all queued operations for a user
+   * Retrieve all quarantined corrupted queue records for a user.
+   */
+  public async getQuarantinedEntries(userId: string): Promise<{ key: string; data: unknown }[]> {
+    if (!userId || typeof AsyncStorage.getAllKeys !== 'function') return [];
+    const prefix = `${CORRUPTED_KEY_PREFIX}${userId}_`;
+    try {
+      const allKeys = await AsyncStorage.getAllKeys();
+      const matching = allKeys.filter((k) => k.startsWith(prefix));
+      const results: { key: string; data: unknown }[] = [];
+      for (const key of matching) {
+        const raw = await AsyncStorage.getItem(key);
+        if (raw) {
+          try {
+            results.push({ key, data: JSON.parse(raw) });
+          } catch {
+            results.push({ key, data: raw });
+          }
+        }
+      }
+      return results;
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Get all queued operations for a user.
+   * Transparently migrates legacy plaintext queues and quarantines corrupted data
+   * rather than silently discarding it.
    */
   public async getQueue(userId: string): Promise<QueuedOperation[]> {
     if (!userId) return [];
+    const queueKey = getQueueKey(userId);
+    let raw: string | null = null;
     try {
-      const raw = await AsyncStorage.getItem(getQueueKey(userId));
+      raw = await AsyncStorage.getItem(queueKey);
       if (!raw) return [];
-      const parsed: QueuedOperation[] = JSON.parse(raw);
-      // Strictly filter to ensure account isolation
-      return parsed.filter((op) => op.owner_id === userId);
-    } catch (err) {
+
+      const { plaintext, wasLegacy } = await decryptLocalPayload(raw, userId);
+      const parsed: unknown = JSON.parse(plaintext);
+      if (!Array.isArray(parsed)) {
+        await this.quarantineCorruptedData(userId, raw, 'Queue payload is not an array');
+        return [];
+      }
+
+      const validOps: QueuedOperation[] = [];
+      const invalidOps: unknown[] = [];
+
+      for (const item of parsed) {
+        if (isValidQueuedOperation(item, userId)) {
+          validOps.push(item);
+        } else {
+          // Only quarantine items belonging to this user or malformed entries
+          // (cross-account entries are simply excluded without leaking)
+          const maybeOwner = (item as { owner_id?: string } | null)?.owner_id;
+          if (!maybeOwner || maybeOwner === userId) {
+            invalidOps.push(item);
+          }
+        }
+      }
+
+      if (invalidOps.length > 0) {
+        await this.quarantineCorruptedData(
+          userId,
+          JSON.stringify(invalidOps),
+          `Quarantined ${invalidOps.length} malformed queue item(s)`,
+        );
+        await this.saveQueue(userId, validOps);
+      } else if (wasLegacy) {
+        try {
+          await this.saveQueue(userId, validOps);
+        } catch {
+          // Preserve original legacy queueKey in AsyncStorage for safe retry
+        }
+      }
+
+      return validOps;
+    } catch (err: any) {
+      const reason = err?.message || 'Corrupted queue payload';
       if (__DEV__) {
-        console.warn(`[offlineQueue] Failed to load queue for ${userId}:`, err);
+        console.warn(`[offlineQueue] Corrupted queue detected for ${userId}:`, reason);
+      }
+      if (raw !== null) {
+        await this.quarantineCorruptedData(userId, raw, reason);
       }
       return [];
     }
   }
 
   /**
-   * Save the entire queue for a user
+   * Save the entire queue for a user using encrypted local storage.
    */
   private async saveQueue(userId: string, queue: QueuedOperation[]): Promise<void> {
     if (!userId) return;
     try {
-      await AsyncStorage.setItem(getQueueKey(userId), JSON.stringify(queue));
+      const encrypted = await encryptLocalPayload(JSON.stringify(queue), userId);
+      await AsyncStorage.setItem(getQueueKey(userId), encrypted);
       const pendingCount = queue.filter((q) => q.status !== 'failed').length;
       this.notify(userId, pendingCount);
     } catch (err) {
@@ -96,7 +288,7 @@ class OfflineQueueService {
   }
 
   /**
-   * Enqueue a new operation
+   * Enqueue a new operation with stable idempotency key and duplicate prevention.
    */
   public async enqueue(
     params: Omit<
@@ -104,71 +296,168 @@ class OfflineQueueService {
       'operation_id' | 'created_at' | 'status' | 'retry_count' | 'idempotency_key'
     > & { idempotency_key?: string }
   ): Promise<QueuedOperation> {
-    const queue = await this.getQueue(params.owner_id);
+    return this.withUserLock(params.owner_id, async () => {
+      const queue = await this.getQueue(params.owner_id);
 
-    const idempotencyKey =
-      params.idempotency_key ||
-      `${params.owner_id}_${params.entity_type}_${params.entity_id}_${Date.now()}`;
+      const idempotencyKey = params.idempotency_key?.trim() || generateUUID();
 
-    // Deduplication check: if identical pending operation exists, return existing
-    const existing = queue.find(
-      (op) =>
-        op.idempotency_key === idempotencyKey ||
-        (op.entity_id === params.entity_id &&
-          op.entity_type === params.entity_type &&
-          op.operation_type === params.operation_type &&
-          op.status === 'pending')
-    );
-    if (existing) {
-      return existing;
-    }
+      // Deduplication check: if identical idempotency_key exists (any status) or identical pending/syncing op exists
+      const existing = queue.find(
+        (op) =>
+          op.idempotency_key === idempotencyKey ||
+          (op.entity_id === params.entity_id &&
+            op.entity_type === params.entity_type &&
+            op.operation_type === params.operation_type &&
+            (op.status === 'pending' || op.status === 'syncing')),
+      );
+      if (existing) {
+        return existing;
+      }
 
-    const newOp: QueuedOperation = {
-      operation_id: generateUUID(),
-      owner_id: params.owner_id,
-      entity_type: params.entity_type,
-      entity_id: params.entity_id,
-      operation_type: params.operation_type,
-      payload: params.payload,
-      parent_id: params.parent_id,
-      created_at: new Date().toISOString(),
-      status: 'pending',
-      retry_count: 0,
-      last_error: null,
-      idempotency_key: idempotencyKey,
-    };
+      const newOp: QueuedOperation = {
+        operation_id: generateUUID(),
+        owner_id: params.owner_id,
+        entity_type: params.entity_type,
+        entity_id: params.entity_id,
+        operation_type: params.operation_type,
+        payload: params.payload,
+        parent_id: params.parent_id,
+        created_at: new Date().toISOString(),
+        status: 'pending',
+        retry_count: 0,
+        last_error: null,
+        idempotency_key: idempotencyKey,
+      };
 
-    queue.push(newOp);
-    await this.saveQueue(params.owner_id, queue);
-    return newOp;
+      queue.push(newOp);
+      await this.saveQueue(params.owner_id, queue);
+      return newOp;
+    });
   }
 
   /**
-   * Update fields of a queued operation (e.g. status, retry_count, last_error)
+   * Reset any operations stuck in 'syncing' state after an interrupted sync/restart
+   * back to 'pending' while preserving their idempotency_key and retry_count.
+   */
+  public async recoverInterruptedSync(userId: string): Promise<number> {
+    if (!userId) return 0;
+    return this.withUserLock(userId, async () => {
+      const queue = await this.getQueue(userId);
+      let recovered = 0;
+      const updated = queue.map((op) => {
+        if (op.status === 'syncing') {
+          recovered += 1;
+          return { ...op, status: 'pending' as OperationStatus };
+        }
+        return op;
+      });
+      if (recovered > 0) {
+        await this.saveQueue(userId, updated);
+      }
+      return recovered;
+    });
+  }
+
+  /**
+   * Update fields of a queued operation (preserving idempotency_key).
    */
   public async update(
     userId: string,
     operationId: string,
     updates: Partial<Pick<QueuedOperation, 'status' | 'retry_count' | 'last_error'>>
   ): Promise<void> {
-    const queue = await this.getQueue(userId);
-    const index = queue.findIndex((op) => op.operation_id === operationId);
-    if (index === -1) return;
+    return this.withUserLock(userId, async () => {
+      const queue = await this.getQueue(userId);
+      const index = queue.findIndex((op) => op.operation_id === operationId);
+      if (index === -1) return;
 
-    queue[index] = {
-      ...queue[index],
-      ...updates,
-    };
-    await this.saveQueue(userId, queue);
+      queue[index] = {
+        ...queue[index],
+        ...updates,
+        idempotency_key: queue[index].idempotency_key,
+      };
+      await this.saveQueue(userId, queue);
+    });
   }
 
   /**
    * Remove an operation after successful sync or manual dismissal
    */
   public async remove(userId: string, operationId: string): Promise<void> {
+    return this.withUserLock(userId, async () => {
+      const queue = await this.getQueue(userId);
+      const updated = queue.filter((op) => op.operation_id !== operationId);
+      await this.saveQueue(userId, updated);
+    });
+  }
+
+  /**
+   * Retry a failed operation by resetting its status to 'pending' (preserving idempotency_key).
+   */
+  public async retryFailedOperation(userId: string, operationId: string): Promise<void> {
+    await this.update(userId, operationId, {
+      status: 'pending',
+      retry_count: 0,
+      last_error: null,
+    });
+  }
+
+  /**
+   * Get all failed operations for a user.
+   */
+  public async getFailedOperations(userId: string): Promise<QueuedOperation[]> {
+    if (!userId) return [];
     const queue = await this.getQueue(userId);
-    const updated = queue.filter((op) => op.operation_id !== operationId);
-    await this.saveQueue(userId, updated);
+    return queue.filter((op) => op.status === 'failed');
+  }
+
+  /**
+   * Get IDs of entities with a pending/syncing delete operation (prevents deleted items reappearing on refresh).
+   */
+  public async getPendingDeleteIds(userId: string, entityType: EntityType): Promise<Set<string>> {
+    if (!userId) return new Set();
+    const queue = await this.getQueue(userId);
+    return new Set(
+      queue
+        .filter((op) => op.entity_type === entityType && op.operation_type === 'delete')
+        .map((op) => op.entity_id),
+    );
+  }
+
+  /**
+   * Check whether an entity has an unsynced local 'create' in the queue.
+   */
+  public async hasPendingCreate(userId: string, entityType: EntityType, entityId: string): Promise<boolean> {
+    if (!userId) return false;
+    const queue = await this.getQueue(userId);
+    return queue.some(
+      (op) =>
+        op.entity_type === entityType &&
+        op.entity_id === entityId &&
+        op.operation_type === 'create',
+    );
+  }
+
+  /**
+   * Cancel unsynced local-only operations for a site (and its children) when deleted offline before creation synced.
+   */
+  public async cancelUnsyncedEntity(userId: string, entityType: EntityType, entityId: string): Promise<boolean> {
+    if (!userId) return false;
+    return this.withUserLock(userId, async () => {
+      const queue = await this.getQueue(userId);
+      const hasCreate = queue.some(
+        (op) => op.entity_type === entityType && op.entity_id === entityId && op.operation_type === 'create',
+      );
+      if (!hasCreate) return false;
+
+      const updated = queue.filter((op) => {
+        if (op.entity_type === entityType && op.entity_id === entityId) return false;
+        if (entityType === 'sites' && op.parent_id === entityId) return false;
+        return true;
+      });
+      await this.saveQueue(userId, updated);
+      return true;
+    });
   }
 
   /**

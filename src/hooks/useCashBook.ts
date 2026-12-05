@@ -6,12 +6,14 @@ import {
   CashBookPeriodSummary,
   TransactionType,
   getCashTransactionsWithCache,
+  getCashTransactionsPage,
   getCashBookSummaryWithCache,
   getCashBookPeriodSummary,
   computeCashBookSummaryFromRows,
   computeRunningBalance,
 } from '@/services/cashBook';
 import { dataSync } from '@/lib/dataSync';
+import { networkStatus } from '@/services/networkStatus';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from './useNetworkStatus';
 
@@ -22,13 +24,17 @@ export interface UseCashBookResult {
   summary: CashBookSummary | null;
   periodSummary: CashBookPeriodSummary | null;
   loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
   refreshing: boolean;
   error: string | null;
   isOffline: boolean;
   isCached: boolean;
+  isPartialCache: boolean;
   lastUpdated: string | null;
   refetch: (isSilent?: boolean) => Promise<void>;
   onRefresh: () => Promise<void>;
+  loadMore: () => Promise<void>;
 }
 
 export interface CashBookFilters {
@@ -38,6 +44,11 @@ export interface CashBookFilters {
   transactionType?: TransactionType;
 }
 
+export interface UseCashBookOptions {
+  paginated?: boolean;
+  pageSize?: number;
+}
+
 /**
  * Hook for fetching and subscribing to a site's cash book transactions.
  * Computes running balance and period summaries.
@@ -45,7 +56,10 @@ export interface CashBookFilters {
 export function useCashBook(
   siteId: string | undefined,
   filters?: CashBookFilters,
+  options?: UseCashBookOptions,
 ): UseCashBookResult {
+  const paginated = options?.paginated ?? false;
+  const pageSize = options?.pageSize ?? 30;
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
@@ -53,22 +67,35 @@ export function useCashBook(
   const [summary, setSummary] = useState<CashBookSummary | null>(null);
   const [periodSummary, setPeriodSummary] = useState<CashBookPeriodSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isCached, setIsCached] = useState(false);
+  const [isPartialCache, setIsPartialCache] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
-  const isFetchingRef = useRef(false);
+  const requestIdRef = useRef(0);
+  const activeSiteIdRef = useRef<string | undefined>(siteId);
+  const nextCursorRef = useRef<{ transactionDate: string; createdAt: string; id: string } | null>(null);
+  const openingBalanceRef = useRef<number>(0);
+  const isFetchingMoreRef = useRef(false);
   const isMountedRef = useRef(true);
 
   const loadData = useCallback(
     async (isRefresh = false, isSilent = false, forceRefresh = isRefresh) => {
       if (!siteId) {
-        setLoading(false);
+        if (isMountedRef.current) {
+          setTransactions([]);
+          setSummary(null);
+          setPeriodSummary(null);
+          setLoading(false);
+          setRefreshing(false);
+        }
         return;
       }
-      if (isFetchingRef.current) return;
-      isFetchingRef.current = true;
+      const myRequestId = ++requestIdRef.current;
+      const targetSiteId = siteId;
 
       if (isRefresh) {
         setRefreshing(true);
@@ -84,8 +111,47 @@ export function useCashBook(
           fromDate || toDate || filters?.searchQuery?.trim() || filters?.transactionType
         );
 
+        if (paginated && !filters?.searchQuery?.trim() && networkStatus.getNetworkState().isConnected) {
+          try {
+            const [page, summaryRes, rawPeriod] = await Promise.all([
+              getCashTransactionsPage({
+                siteId: targetSiteId,
+                userId,
+                fromDate,
+                toDate,
+                transactionType: filters?.transactionType,
+                limit: pageSize,
+              }),
+              getCashBookSummaryWithCache(targetSiteId, userId, forceRefresh),
+              fromDate && toDate
+                ? getCashBookPeriodSummary(targetSiteId, fromDate, toDate).catch(() => null)
+                : Promise.resolve(null),
+            ]);
+            if (
+              isMountedRef.current &&
+              requestIdRef.current === myRequestId &&
+              activeSiteIdRef.current === targetSiteId
+            ) {
+              const openingBal = rawPeriod?.openingBalance ?? 0;
+              openingBalanceRef.current = openingBal;
+              nextCursorRef.current = page.nextCursor;
+              setHasMore(page.hasMore);
+              setTransactions(computeRunningBalance(page.items, openingBal));
+              setSummary(summaryRes.data);
+              setPeriodSummary(rawPeriod);
+              setIsCached(summaryRes.isCached);
+              setIsPartialCache(false);
+              setLastUpdated(summaryRes.cachedAt);
+              dataSync.markClean('site_cash');
+              return;
+            }
+          } catch {
+            // Fall through to cache-aware getCashTransactionsWithCache
+          }
+        }
+
         const txRes = await getCashTransactionsWithCache(
-          siteId,
+          targetSiteId,
           {
             fromDate,
             toDate,
@@ -96,53 +162,71 @@ export function useCashBook(
           forceRefresh,
         );
 
-        const summaryRes = hasFilters
-          ? await getCashBookSummaryWithCache(siteId, userId, forceRefresh)
-          : {
-              data: computeCashBookSummaryFromRows(txRes.data),
-              isCached: txRes.isCached,
-              cachedAt: txRes.cachedAt,
-            };
+        const summaryRes =
+          hasFilters || txRes.isPartialCache
+            ? await getCashBookSummaryWithCache(targetSiteId, userId, forceRefresh)
+            : {
+                data: computeCashBookSummaryFromRows(txRes.data),
+                isCached: txRes.isCached,
+                cachedAt: txRes.cachedAt,
+              };
 
         let rawPeriod: CashBookPeriodSummary | null = null;
         if (fromDate && toDate) {
-          rawPeriod = await getCashBookPeriodSummary(siteId, fromDate, toDate).catch(() => null);
+          rawPeriod = await getCashBookPeriodSummary(targetSiteId, fromDate, toDate).catch(() => null);
         }
 
-        if (isMountedRef.current) {
+        if (
+          isMountedRef.current &&
+          requestIdRef.current === myRequestId &&
+          activeSiteIdRef.current === targetSiteId
+        ) {
           const openingBal = rawPeriod?.openingBalance ?? 0;
+          openingBalanceRef.current = openingBal;
+          nextCursorRef.current = null;
+          setHasMore(false);
           const withBalance = computeRunningBalance(txRes.data, openingBal);
           setTransactions(withBalance);
           setSummary(summaryRes.data);
           setPeriodSummary(rawPeriod);
           setIsCached(txRes.isCached || summaryRes.isCached);
+          setIsPartialCache(Boolean(txRes.isPartialCache));
           setLastUpdated(txRes.cachedAt || summaryRes.cachedAt);
           dataSync.markClean('site_cash');
         }
       } catch (err) {
-        if (isMountedRef.current) {
+        if (
+          isMountedRef.current &&
+          requestIdRef.current === myRequestId &&
+          activeSiteIdRef.current === targetSiteId
+        ) {
           setError(err instanceof Error ? err.message : 'Failed to load cash book.');
         }
       } finally {
-        if (isMountedRef.current) {
+        if (
+          isMountedRef.current &&
+          requestIdRef.current === myRequestId &&
+          activeSiteIdRef.current === targetSiteId
+        ) {
           setLoading(false);
           setRefreshing(false);
         }
-        isFetchingRef.current = false;
       }
     },
-    [siteId, filters, userId],
+    [siteId, filters, userId, paginated, pageSize],
   );
 
-  // Initial load
+  // Initial load with latest-request-wins protection
   useEffect(() => {
     isMountedRef.current = true;
+    activeSiteIdRef.current = siteId;
+    requestIdRef.current += 1;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData();
     return () => {
       isMountedRef.current = false;
     };
-  }, [loadData]);
+  }, [loadData, siteId]);
 
   // Live sync subscription
   useEffect(() => {
@@ -178,7 +262,68 @@ export function useCashBook(
     [loadData, transactions.length],
   );
 
-  return { transactions, summary, periodSummary, loading, refreshing, error, isOffline, isCached, lastUpdated, refetch, onRefresh };
+  const loadMore = useCallback(async () => {
+    if (
+      !siteId ||
+      !paginated ||
+      !hasMore ||
+      isFetchingMoreRef.current ||
+      !nextCursorRef.current ||
+      filters?.searchQuery?.trim()
+    ) {
+      return;
+    }
+    if (!networkStatus.getNetworkState().isConnected) return;
+    const targetSiteId = siteId;
+    isFetchingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await getCashTransactionsPage({
+        siteId: targetSiteId,
+        userId,
+        fromDate: filters?.fromDate,
+        toDate: filters?.toDate,
+        transactionType: filters?.transactionType,
+        cursorDate: nextCursorRef.current.transactionDate,
+        cursorCreatedAt: nextCursorRef.current.createdAt,
+        cursorId: nextCursorRef.current.id,
+        limit: pageSize,
+      });
+      if (!isMountedRef.current || activeSiteIdRef.current !== targetSiteId) return;
+      nextCursorRef.current = page.nextCursor;
+      setHasMore(page.hasMore);
+      setTransactions((prev) => {
+        const seen = new Set(prev.map((t) => t.id));
+        const mergedRaw = [...prev, ...page.items.filter((t) => !seen.has(t.id))];
+        return computeRunningBalance(mergedRaw, openingBalanceRef.current);
+      });
+    } catch {
+      // Non-fatal pagination error
+    } finally {
+      if (isMountedRef.current) {
+        setLoadingMore(false);
+      }
+      isFetchingMoreRef.current = false;
+    }
+  }, [siteId, paginated, hasMore, filters, userId, pageSize]);
+
+  return {
+    transactions,
+    summary,
+    periodSummary,
+    loading,
+    loadingMore,
+    hasMore,
+    refreshing,
+    error,
+    isOffline,
+    isCached,
+    isPartialCache,
+    lastUpdated,
+    refetch,
+    onRefresh,
+    loadMore,
+  };
 }
 
 /**

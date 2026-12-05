@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { SiteItem } from '@/types/dashboard';
 import { SiteRow } from '@/types/database';
-import { getSitesWithCache, getSiteById, transformSiteRow } from '@/services/sites';
+import { getSitesWithCache, getSitesPage, getSiteById, transformSiteRow } from '@/services/sites';
 import { offlineStorage } from '@/services/offlineStorage';
 import { dataSync } from '@/lib/dataSync';
 import { useAuth } from '@/providers/AuthProvider';
@@ -13,16 +13,27 @@ export interface UseSitesResult {
   sites: SiteItem[];
   rawSites: SiteRow[];
   loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
   refreshing: boolean;
   error: string | null;
   isOffline: boolean;
   isCached: boolean;
+  isPartialCache: boolean;
   lastUpdated: string | null;
   refetch: (silent?: boolean) => Promise<void>;
   onRefresh: () => Promise<void>;
+  loadMore: () => Promise<void>;
 }
 
-export function useSites(): UseSitesResult {
+export interface UseSitesOptions {
+  paginated?: boolean;
+  pageSize?: number;
+}
+
+export function useSites(options?: UseSitesOptions): UseSitesResult {
+  const paginated = options?.paginated ?? false;
+  const pageSize = options?.pageSize ?? 30;
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
@@ -32,12 +43,17 @@ export function useSites(): UseSitesResult {
   );
   const [rawSites, setRawSites] = useState<SiteRow[]>(initialMem?.data ?? []);
   const [loading, setLoading] = useState<boolean>(!initialMem?.data);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [hasMore, setHasMore] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [isCached, setIsCached] = useState<boolean>(Boolean(initialMem?.data));
+  const [isPartialCache, setIsPartialCache] = useState<boolean>(Boolean(initialMem?.isTruncated));
   const [lastUpdated, setLastUpdated] = useState<string | null>(initialMem?.cachedAt ?? null);
 
   const isFetchingRef = useRef(false);
+  const isFetchingMoreRef = useRef(false);
+  const nextCursorRef = useRef<{ createdAt: string; id: string } | null>(null);
   const isMountedRef = useRef(true);
   const hasSitesRef = useRef(Boolean(initialMem?.data));
 
@@ -66,12 +82,35 @@ export function useSites(): UseSitesResult {
     setError(null);
 
     try {
+      if (paginated && networkStatus.getNetworkState().isConnected) {
+        try {
+          const page = await getSitesPage({ limit: pageSize });
+          if (isMountedRef.current) {
+            nextCursorRef.current = page.nextCursor;
+            setHasMore(page.hasMore);
+            setRawSites(page.items);
+            setSites(page.items.map(transformSiteRow));
+            hasSitesRef.current = true;
+            setIsCached(false);
+            setIsPartialCache(false);
+            setLastUpdated(null);
+            dataSync.markClean('sites');
+            return;
+          }
+        } catch {
+          // Fall through to cache-aware getSitesWithCache when page query fails
+        }
+      }
+
       const res = await getSitesWithCache(userId, forceRefresh);
       if (isMountedRef.current) {
+        nextCursorRef.current = null;
+        setHasMore(false);
         setRawSites(res.data);
         setSites(res.data.map(transformSiteRow));
         hasSitesRef.current = true;
         setIsCached(res.isCached);
+        setIsPartialCache(Boolean(res.isPartialCache));
         setLastUpdated(res.cachedAt);
         dataSync.markClean('sites');
       }
@@ -87,7 +126,7 @@ export function useSites(): UseSitesResult {
       }
       isFetchingRef.current = false;
     }
-  }, [userId]);
+  }, [userId, paginated, pageSize]);
 
   // Initial load — single authoritative fetch path
   useEffect(() => {
@@ -162,17 +201,51 @@ export function useSites(): UseSitesResult {
     [loadData, sites.length],
   );
 
+  const loadMore = useCallback(async () => {
+    if (!paginated || !hasMore || isFetchingMoreRef.current || !nextCursorRef.current) return;
+    if (!networkStatus.getNetworkState().isConnected) return;
+    isFetchingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await getSitesPage({
+        cursorCreatedAt: nextCursorRef.current.createdAt,
+        cursorId: nextCursorRef.current.id,
+        limit: pageSize,
+      });
+      if (!isMountedRef.current) return;
+      nextCursorRef.current = page.nextCursor;
+      setHasMore(page.hasMore);
+      setRawSites((prev) => {
+        const seen = new Set(prev.map((s) => s.id));
+        const merged = [...prev, ...page.items.filter((s) => !seen.has(s.id))];
+        setSites(merged.map(transformSiteRow));
+        return merged;
+      });
+    } catch {
+      // Non-fatal pagination error; user can scroll again
+    } finally {
+      if (isMountedRef.current) {
+        setLoadingMore(false);
+      }
+      isFetchingMoreRef.current = false;
+    }
+  }, [paginated, hasMore, pageSize]);
+
   return {
     sites,
     rawSites,
     loading,
+    loadingMore,
+    hasMore,
     refreshing,
     error,
     isOffline,
     isCached,
+    isPartialCache,
     lastUpdated,
     refetch,
     onRefresh,
+    loadMore,
   };
 }
 

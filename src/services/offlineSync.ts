@@ -8,14 +8,112 @@ import {
   removeMaterialFromOfflineCaches,
 } from './materials';
 import { normalizeExpenseCategory, toLegacyExpenseCategory } from '@/lib/constants/expenses';
+import type { SiteRow } from '@/types/database';
+
+function getOfflineStorageSafe(): typeof import('./offlineStorage').offlineStorage | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('./offlineStorage').offlineStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getRequestCacheSafe(): typeof import('@/lib/requestCache') | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('@/lib/requestCache') ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getFinanceSafe(): typeof import('@/lib/finance') | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('@/lib/finance') ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export interface SyncResult {
   synced: number;
   failed: number;
   remaining: number;
+  authExpired?: boolean;
+  abortedReason?: string;
 }
 
 type SyncStateListener = (isSyncing: boolean, pendingCount: number) => void;
+
+const MAX_RETRIES = 5;
+
+function isAuthExpiredError(err: any): boolean {
+  if (!err) return false;
+  const status = Number(err?.status || err?.code || 0);
+  const code = String(err?.code || '');
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    status === 401 ||
+    code === 'PGRST301' ||
+    msg.includes('jwt expired') ||
+    msg.includes('invalid jwt') ||
+    msg.includes('authsessionmissing') ||
+    msg.includes('session_not_found') ||
+    msg.includes('refresh_token_not_found') ||
+    msg.includes('not authenticated')
+  );
+}
+
+function isPermanentSyncError(err: any): boolean {
+  if (!err) return false;
+  const code = String(err?.code || '');
+  const status = Number(err?.status || 0);
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    code === '23503' ||
+    code === '23502' ||
+    code === '23514' ||
+    code === '42501' ||
+    code === '22P02' ||
+    code === 'P0001' ||
+    code === '42883' ||
+    code === 'PGRST202' ||
+    status === 400 ||
+    status === 403 ||
+    status === 404 ||
+    status === 422 ||
+    msg.includes('violates foreign key') ||
+    msg.includes('row-level security') ||
+    msg.includes('permission denied') ||
+    msg.includes('not-null constraint') ||
+    msg.includes('invalid input') ||
+    msg.includes('insufficient stock') ||
+    msg.includes('required database rpc') ||
+    msg.includes('ownership verification failed') ||
+    msg.includes('cross-account offline sync blocked') ||
+    msg.includes('unsupported entity type')
+  );
+}
+
+function getOperationPriority(op: QueuedOperation): number {
+  if (op.entity_type === 'sites') {
+    return op.operation_type === 'delete' ? 4 : 1;
+  }
+  if (
+    op.entity_type === 'materials' ||
+    op.entity_type === 'expenses' ||
+    op.entity_type === 'site_labor' ||
+    op.entity_type === 'site_cash'
+  ) {
+    return 2;
+  }
+  if (op.entity_type === 'material_movements') {
+    return 3;
+  }
+  return 5;
+}
 
 class OfflineSyncEngine {
   private isSyncing = false;
@@ -116,6 +214,8 @@ class OfflineSyncEngine {
     this.isSyncing = true;
     let synced = 0;
     let failed = 0;
+    let authExpired = false;
+    let abortedReason: string | undefined;
     let resolvedUserId = '';
 
     try {
@@ -123,7 +223,7 @@ class OfflineSyncEngine {
       const { data: sessionData } = await supabase.auth.getSession();
       const currentUserId = sessionData.session?.user?.id;
       if (!currentUserId) {
-        return { synced: 0, failed: 0, remaining: 0 };
+        return { synced: 0, failed: 0, remaining: 0, authExpired: true, abortedReason: 'No active session' };
       }
 
       const userId = targetUserId || currentUserId;
@@ -131,9 +231,12 @@ class OfflineSyncEngine {
         if (__DEV__) {
           console.warn('[offlineSync] Aborted sync: target user does not match active session');
         }
-        return { synced: 0, failed: 0, remaining: 0 };
+        return { synced: 0, failed: 0, remaining: 0, abortedReason: 'Account mismatch' };
       }
       resolvedUserId = userId;
+
+      // Recover any operations stuck in 'syncing' from an interrupted run
+      await offlineQueue.recoverInterruptedSync?.(userId);
 
       const queue = await offlineQueue.getQueue(userId);
       const pendingOps = queue.filter((op) => op.status !== 'failed');
@@ -142,28 +245,41 @@ class OfflineSyncEngine {
       }
 
       this.notify(true, pendingOps.length);
-      // 1. Dependency Ordering:
-      // Priority 1: sites
-      // Priority 2: materials, expenses, site_labor, site_cash
+
+      // Dependency Ordering:
+      // 1: sites (create/update)
+      // 2: materials, expenses, site_labor, site_cash
+      // 3: material_movements (after materials)
+      // 4: sites (delete)
+      // 5: notifications
+      const opTypeOrder: Record<string, number> = { create: 1, update: 2, delete: 3 };
       const sortedOps = [...pendingOps].sort((a, b) => {
-        const orderMap: Record<string, number> = {
-          sites: 1,
-          materials: 2,
-          expenses: 2,
-          site_labor: 2,
-          site_cash: 2,
-          notifications: 3,
-        };
-        const orderA = orderMap[a.entity_type] || 3;
-        const orderB = orderMap[b.entity_type] || 3;
+        const orderA = getOperationPriority(a);
+        const orderB = getOperationPriority(b);
         if (orderA !== orderB) return orderA - orderB;
+        const typeA = opTypeOrder[a.operation_type] || 2;
+        const typeB = opTypeOrder[b.operation_type] || 2;
+        if (typeA !== typeB) return typeA - typeB;
         return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
       });
 
       const failedParentIds = new Set<string>();
 
       for (const op of sortedOps) {
-        // If dependent on a parent site that failed, skip for this run
+        // Re-verify active session before each operation to guard against account switch mid-sync
+        const { data: liveSession } = await supabase.auth.getSession();
+        const liveUserId = liveSession.session?.user?.id;
+        if (!liveUserId) {
+          authExpired = true;
+          abortedReason = 'Session expired during sync';
+          break;
+        }
+        if (liveUserId !== resolvedUserId || op.owner_id !== liveUserId) {
+          abortedReason = 'Active account changed during sync';
+          break;
+        }
+
+        // If dependent on a parent site/material that failed, skip for this run
         if (op.parent_id && failedParentIds.has(op.parent_id)) {
           continue;
         }
@@ -172,25 +288,29 @@ class OfflineSyncEngine {
 
         try {
           await this.executeOperation(op, userId);
-          // Success: remove from durable queue
           await offlineQueue.remove(userId, op.operation_id);
           synced++;
         } catch (err: any) {
           const errMsg = err?.message || 'Synchronization failed';
-          const isPermanent =
-            errMsg.includes('violates foreign key') ||
-            errMsg.includes('row-level security') ||
-            errMsg.includes('permission denied') ||
-            errMsg.includes('not-null constraint') ||
-            errMsg.includes('invalid input');
 
-          if (isPermanent || op.retry_count >= 5) {
+          if (isAuthExpiredError(err)) {
+            // Preserve pending record without incrementing retry_count or marking failed
+            await offlineQueue.update(userId, op.operation_id, {
+              status: 'pending',
+              last_error: errMsg,
+            });
+            authExpired = true;
+            abortedReason = errMsg;
+            break;
+          }
+
+          if (isPermanentSyncError(err) || op.retry_count + 1 >= MAX_RETRIES) {
             await offlineQueue.update(userId, op.operation_id, {
               status: 'failed',
               last_error: errMsg,
             });
             failed++;
-            if (op.entity_type === 'sites') {
+            if (op.entity_type === 'sites' || op.entity_type === 'materials') {
               failedParentIds.add(op.entity_id);
             }
           } else {
@@ -227,7 +347,136 @@ class OfflineSyncEngine {
       synced,
       failed,
       remaining: resolvedUserId ? await offlineQueue.getPendingCount(resolvedUserId) : 0,
+      ...(authExpired ? { authExpired } : {}),
+      ...(abortedReason ? { abortedReason } : {}),
     };
+  }
+
+  private async reconcileSiteCache(userId: string, action: 'upsert' | 'delete', siteOrId: SiteRow | string): Promise<void> {
+    try {
+      const storage = getOfflineStorageSafe();
+      const cache = getRequestCacheSafe();
+      cache?.bumpMutationEpoch?.(userId, 'sites');
+      if (!storage) return;
+      if (action === 'delete' && typeof siteOrId === 'string') {
+        await storage.remove(userId, `site_${siteOrId}`);
+        const listCached = await storage.get<SiteRow[]>(userId, 'sites_list');
+        if (listCached?.data) {
+          await storage.set(userId, 'sites_list', listCached.data.filter((s) => s.id !== siteOrId));
+        }
+        await storage.remove(userId, `expenses_${siteOrId}`);
+        await storage.remove(userId, `materials_${siteOrId}`);
+        await storage.remove(userId, `cash_summary_${siteOrId}`);
+        await storage.removeByPrefix?.(userId, `cash_tx_${siteOrId}_`);
+        cache?.invalidateRequestCache?.('sites_', userId);
+        cache?.invalidateRequestCache?.(`site_${siteOrId}`, userId);
+        cache?.invalidateRequestCache?.('dashboard_', userId);
+        return;
+      }
+
+      if (action === 'upsert' && typeof siteOrId === 'object') {
+        await storage.set(userId, `site_${siteOrId.id}`, siteOrId);
+        const listCached = await storage.get<SiteRow[]>(userId, 'sites_list');
+        if (listCached?.data) {
+          const exists = listCached.data.some((s) => s.id === siteOrId.id);
+          const next = exists
+            ? listCached.data.map((s) => (s.id === siteOrId.id ? siteOrId : s))
+            : [siteOrId, ...listCached.data];
+          await storage.set(userId, 'sites_list', next);
+        }
+        cache?.invalidateRequestCache?.('sites_', userId);
+        cache?.invalidateRequestCache?.(`site_${siteOrId.id}`, userId);
+        cache?.invalidateRequestCache?.('dashboard_', userId);
+      }
+    } catch {
+      // Non-fatal cache reconciliation
+    }
+  }
+
+  private async reconcileExpenseCache(userId: string, action: 'upsert' | 'delete', rowOrId: any, siteId?: string): Promise<void> {
+    try {
+      const storage = getOfflineStorageSafe();
+      const cache = getRequestCacheSafe();
+      cache?.bumpMutationEpoch?.(userId, 'expenses');
+      if (!storage) return;
+      if (action === 'delete') {
+        const id = String(rowOrId);
+        await storage.remove(userId, `expense_${id}`);
+        const keys = ['expenses_all', ...(siteId ? [`expenses_${siteId}`] : [])];
+        await Promise.all(
+          keys.map(async (key) => {
+            const cached = await storage.get<any[]>(userId, key);
+            if (cached?.data) {
+              await storage.set(userId, key, cached.data.filter((e) => e.id !== id));
+            }
+          }),
+        );
+      } else if (rowOrId?.id) {
+        await storage.set(userId, `expense_${rowOrId.id}`, rowOrId);
+        const keys = ['expenses_all', ...(rowOrId.site_id ? [`expenses_${rowOrId.site_id}`] : [])];
+        await Promise.all(
+          keys.map(async (key) => {
+            const cached = await storage.get<any[]>(userId, key);
+            const list = cached?.data ?? [];
+            const exists = list.some((e) => e.id === rowOrId.id);
+            const next = exists
+              ? list.map((e) => (e.id === rowOrId.id ? { ...e, ...rowOrId } : e))
+              : [rowOrId, ...list];
+            await storage.set(userId, key, next);
+          }),
+        );
+      }
+      cache?.invalidateRequestCache?.('expenses_', userId);
+      cache?.invalidateRequestCache?.('dashboard_', userId);
+    } catch {
+      // Non-fatal cache reconciliation
+    }
+  }
+
+  private async reconcileCashCache(userId: string, action: 'upsert' | 'delete', rowOrId: any, siteId?: string): Promise<void> {
+    try {
+      const storage = getOfflineStorageSafe();
+      const cache = getRequestCacheSafe();
+      const finance = getFinanceSafe();
+      cache?.bumpMutationEpoch?.(userId, 'site_cash');
+      const resolvedSiteId = siteId || rowOrId?.site_id;
+      if (!storage || !resolvedSiteId) return;
+
+      const allKey = `cash_tx_${resolvedSiteId}_all_all_all`;
+      const cached = await storage.get<any[]>(userId, allKey);
+      let nextList = Array.isArray(cached?.data) ? [...cached.data] : [];
+
+      if (action === 'delete') {
+        nextList = nextList.filter((t) => t.id !== String(rowOrId));
+      } else if (rowOrId?.id) {
+        const exists = nextList.some((t) => t.id === rowOrId.id);
+        nextList = exists
+          ? nextList.map((t) => (t.id === rowOrId.id ? rowOrId : t))
+          : [rowOrId, ...nextList];
+      }
+
+      await storage.set(userId, allKey, nextList);
+      await storage.removeByPrefix?.(userId, `cash_tx_${resolvedSiteId}_`, [allKey]);
+
+      let inwardPaise = 0;
+      let outwardPaise = 0;
+      const toP = finance?.toPaise ?? ((n: any) => Math.round((Number(n) || 0) * 100));
+      const fromP = finance?.fromPaise ?? ((p: number) => Math.round(p) / 100);
+      for (const row of nextList) {
+        const amtPaise = toP(row.amount);
+        if (row.transaction_type === 'INWARD') inwardPaise += amtPaise;
+        else if (row.transaction_type === 'OUTWARD') outwardPaise += amtPaise;
+      }
+      await storage.set(userId, `cash_summary_${resolvedSiteId}`, {
+        totalInward: fromP(inwardPaise),
+        totalOutward: fromP(outwardPaise),
+        cashOnHand: fromP(inwardPaise - outwardPaise),
+      });
+      cache?.invalidateRequestCache?.(`cash_tx_${resolvedSiteId}`, userId);
+      cache?.invalidateRequestCache?.(`cash_summary_${resolvedSiteId}`, userId);
+    } catch {
+      // Non-fatal cache reconciliation
+    }
   }
 
   /**
@@ -253,22 +502,27 @@ class OfflineSyncEngine {
             .select()
             .single();
           if (error) throw error;
+          await this.reconcileSiteCache(userId, 'upsert', data);
           dataSync.notify({ entity: 'sites', action: 'create', payload: data });
         } else if (operation_type === 'update') {
           const { data, error } = await supabase
             .from('sites')
             .update({ ...payload, updated_at: new Date().toISOString() })
             .eq('id', entity_id)
+            .eq('owner_id', userId)
             .select()
             .single();
           if (error) throw error;
+          await this.reconcileSiteCache(userId, 'upsert', data);
           dataSync.notify({ entity: 'sites', action: 'update', payload: data });
         } else if (operation_type === 'delete') {
           const { error } = await supabase
             .from('sites')
             .update({ deleted_at: new Date().toISOString() })
-            .eq('id', entity_id);
+            .eq('id', entity_id)
+            .eq('owner_id', userId);
           if (error) throw error;
+          await this.reconcileSiteCache(userId, 'delete', entity_id);
           dataSync.notify({ entity: 'sites', action: 'delete', payload: { id: entity_id } });
         }
         break;
@@ -295,6 +549,7 @@ class OfflineSyncEngine {
             .from('materials')
             .update({ ...payload, updated_at: new Date().toISOString() })
             .eq('id', entity_id)
+            .eq('owner_id', userId)
             .select('*, sites(name)')
             .single();
           if (error) throw error;
@@ -305,11 +560,64 @@ class OfflineSyncEngine {
           const { error } = await supabase
             .from('materials')
             .update({ deleted_at: new Date().toISOString() })
-            .eq('id', entity_id);
+            .eq('id', entity_id)
+            .eq('owner_id', userId);
           if (error) throw error;
           await removeMaterialFromOfflineCaches?.(userId, entity_id, op.parent_id);
           dataSync.notify({ entity: 'materials', action: 'delete', payload: { id: entity_id } });
         }
+        break;
+      }
+
+      case 'material_movements': {
+        const rpcClient = supabase as unknown as {
+          rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ error: { code?: string; message?: string } | null }>;
+        };
+        if (typeof rpcClient.rpc !== 'function') {
+          throw new Error('Required database RPC record_material_movement_atomic is unavailable. Failing closed.');
+        }
+
+        const movementPayload = payload as {
+          site_id: string;
+          material_name: string;
+          unit: string;
+          movement_type: 'USAGE' | 'RETURN' | 'ADJUSTMENT';
+          quantity: number;
+          movement_date?: string;
+          remarks?: string | null;
+        };
+
+        const { error: rpcError } = await rpcClient.rpc('record_material_movement_atomic', {
+          p_site_id: movementPayload.site_id,
+          p_material_name: movementPayload.material_name,
+          p_unit: movementPayload.unit,
+          p_movement_type: movementPayload.movement_type,
+          p_quantity: movementPayload.quantity,
+          p_movement_date: movementPayload.movement_date,
+          p_remarks: movementPayload.remarks ?? null,
+          p_idempotency_key: op.idempotency_key,
+        });
+
+        if (rpcError) {
+          const errCode = String(rpcError.code || '');
+          const errMsg = String(rpcError.message || '');
+          const isMissingRpc =
+            errCode === '42883' ||
+            errCode === 'PGRST202' ||
+            errMsg.includes('Could not find the function') ||
+            errMsg.includes('record_material_movement_atomic');
+          if (isMissingRpc) {
+            throw new Error('Required database RPC record_material_movement_atomic is unavailable. Failing closed.');
+          }
+          throw rpcError;
+        }
+
+        const cache = getRequestCacheSafe();
+        cache?.bumpMutationEpoch?.(userId, 'materials');
+        cache?.invalidateRequestCache?.('materials_', userId);
+        cache?.invalidateRequestCache?.('material_movements_', userId);
+        cache?.invalidateRequestCache?.('dashboard_', userId);
+        dataSync.notify({ entity: 'materials', action: 'invalidate' });
         break;
       }
 
@@ -342,6 +650,7 @@ class OfflineSyncEngine {
           }
 
           if (error) throw error;
+          await this.reconcileExpenseCache(userId, 'upsert', data);
           dataSync.notify({ entity: 'expenses', action: 'create', payload: data as any });
         } else if (operation_type === 'update') {
           let updatePayload = {
@@ -353,6 +662,7 @@ class OfflineSyncEngine {
             .from('expenses')
             .update(updatePayload)
             .eq('id', entity_id)
+            .eq('owner_id', userId)
             .select('*, sites(name)')
             .single();
 
@@ -365,6 +675,7 @@ class OfflineSyncEngine {
               .from('expenses')
               .update(updatePayload)
               .eq('id', entity_id)
+              .eq('owner_id', userId)
               .select('*, sites(name)')
               .single();
             data = retryRes.data;
@@ -372,13 +683,16 @@ class OfflineSyncEngine {
           }
 
           if (error) throw error;
+          await this.reconcileExpenseCache(userId, 'upsert', data);
           dataSync.notify({ entity: 'expenses', action: 'update', payload: data as any });
         } else if (operation_type === 'delete') {
           const { error } = await supabase
             .from('expenses')
             .update({ deleted_at: new Date().toISOString() })
-            .eq('id', entity_id);
+            .eq('id', entity_id)
+            .eq('owner_id', userId);
           if (error) throw error;
+          await this.reconcileExpenseCache(userId, 'delete', entity_id, op.parent_id);
           dataSync.notify({ entity: 'expenses', action: 'delete', payload: { id: entity_id } });
         }
         break;
@@ -429,6 +743,7 @@ class OfflineSyncEngine {
           }
 
           if (error) throw error;
+          await this.reconcileCashCache(userId, 'upsert', data);
           dataSync.notify({ entity: 'site_cash', action: 'create', payload: data });
         } else if (operation_type === 'update') {
           const { data, error } = await supabase
@@ -439,6 +754,7 @@ class OfflineSyncEngine {
             .select()
             .single();
           if (error) throw error;
+          await this.reconcileCashCache(userId, 'upsert', data);
           dataSync.notify({ entity: 'site_cash', action: 'update', payload: data });
         } else if (operation_type === 'delete') {
           const { error } = await supabase
@@ -447,6 +763,7 @@ class OfflineSyncEngine {
             .eq('id', entity_id)
             .eq('owner_id', userId);
           if (error) throw error;
+          await this.reconcileCashCache(userId, 'delete', entity_id, op.parent_id);
           dataSync.notify({ entity: 'site_cash', action: 'delete', payload: { id: entity_id } });
         }
         break;

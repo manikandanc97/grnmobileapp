@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Alert } from 'react-native';
 import { useSiteLabor } from '@/hooks/useSiteLabor';
 import {
@@ -69,6 +69,7 @@ export function useLabourAttendanceForm({
   const [selectedShift, setSelectedShift] = useState<ShiftOptionValue>('1');
   const [rateEditorRoleKey, setRateEditorRoleKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const [counts, setCounts] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
@@ -155,10 +156,55 @@ export function useLabourAttendanceForm({
     void hydrateForm();
   }, [hydrateForm]);
 
+  const hasChanges = useMemo(() => {
+    if (!selectedSiteId || initialSnapshot === null) return false;
+    return buildSnapshot(counts, rates, shiftCounts, lumpSumEntries) !== initialSnapshot;
+  }, [selectedSiteId, initialSnapshot, buildSnapshot, counts, rates, shiftCounts, lumpSumEntries]);
+
+  const confirmDiscardIfDirty = useCallback(
+    (onProceed: () => void) => {
+      if (!hasChanges) {
+        onProceed();
+        return;
+      }
+      Alert.alert(
+        'Unsaved Changes',
+        'You have unsaved attendance changes. Discard them and continue?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Discard', style: 'destructive', onPress: onProceed },
+        ],
+      );
+    },
+    [hasChanges],
+  );
+
+  const selectSite = useCallback(
+    (nextSiteId: string) => {
+      if (nextSiteId === selectedSiteId) return;
+      confirmDiscardIfDirty(() => {
+        setRateEditorRoleKey(null);
+        setUserSiteId(nextSiteId);
+      });
+    },
+    [selectedSiteId, confirmDiscardIfDirty],
+  );
+
+  const selectDate = useCallback(
+    (nextDate: string) => {
+      if (nextDate === selectedDate) return;
+      confirmDiscardIfDirty(() => {
+        setRateEditorRoleKey(null);
+        setSelectedDate(nextDate);
+      });
+    },
+    [selectedDate, confirmDiscardIfDirty, setSelectedDate],
+  );
+
   const changeDate = (days: number) => {
     const nextDate = stepSiteDate(selectedDate, days, getTodayLocalDateStr());
     if (nextDate !== selectedDate) {
-      setSelectedDate(nextDate);
+      selectDate(nextDate);
     }
   };
 
@@ -208,11 +254,6 @@ export function useLabourAttendanceForm({
   const totalAllWorkers = useMemo(() => calculateRecordLaborCount(previewRecord), [previewRecord]);
   const totalAllCost = useMemo(() => calculateRecordLaborCost(previewRecord), [previewRecord]);
 
-  const hasChanges = useMemo(() => {
-    if (!selectedSiteId || initialSnapshot === null) return false;
-    return buildSnapshot(counts, rates, shiftCounts, lumpSumEntries) !== initialSnapshot;
-  }, [selectedSiteId, initialSnapshot, buildSnapshot, counts, rates, shiftCounts, lumpSumEntries]);
-
   const currentTradeConfig = LABOR_TRADES.find((t) => t.key === activeTrade)!;
   const currentTradeRoles = WORKER_ROLES.filter((r) =>
     currentTradeConfig.roleKeys.includes(r.key)
@@ -245,7 +286,37 @@ export function useLabourAttendanceForm({
   };
 
   const handleSave = async () => {
-    if (saving || !selectedSiteId) return;
+    if (savingRef.current || saving || !selectedSiteId) return;
+
+    // Validate all entered wage rates (do not silently convert cleared inputs into 0)
+    for (const role of WORKER_ROLES) {
+      const rawRate = (rates[role.key] ?? '').trim();
+      if (!rawRate || !/^\d+(\.\d+)?$/.test(rawRate)) {
+        Alert.alert('Invalid Wage Rate', `Please enter a valid wage rate for ${role.label}.`);
+        return;
+      }
+      const numRate = Number(rawRate);
+      if (!Number.isFinite(numRate) || numRate < 0) {
+        Alert.alert('Invalid Wage Rate', `Wage rate for ${role.label} cannot be negative.`);
+        return;
+      }
+    }
+
+    // Validate lump sum entries
+    for (const [tradeKey, ls] of Object.entries(lumpSumEntries)) {
+      if (ls?.enabled) {
+        if (!Number.isFinite(ls.amount) || ls.amount < 0) {
+          Alert.alert('Invalid Lump Sum', `Lump sum amount for ${tradeKey} cannot be negative.`);
+          return;
+        }
+        if (!Number.isFinite(ls.labourDays) || ls.labourDays < 0) {
+          Alert.alert('Invalid Lump Sum', `Labour days for ${tradeKey} cannot be negative.`);
+          return;
+        }
+      }
+    }
+
+    savingRef.current = true;
     setSaving(true);
     try {
       const payload = buildLaborPayload(counts, rates, shiftCounts, lumpSumEntries);
@@ -263,15 +334,16 @@ export function useLabourAttendanceForm({
       const msg = err instanceof Error ? err.message : 'Failed to save attendance.';
       Alert.alert('Save Failed', msg);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
   return {
     selectedSiteId,
-    setUserSiteId,
+    setUserSiteId: selectSite,
     selectedDate,
-    setSelectedDate,
+    setSelectedDate: selectDate,
     labor,
     laborLoading,
     laborError,

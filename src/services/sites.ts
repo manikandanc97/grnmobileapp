@@ -4,7 +4,8 @@ import { supabase } from '@/lib/supabase';
 import { Database, SiteRow } from '@/types/database';
 import { SiteItem, SiteStatus, SiteType } from '@/types/dashboard';
 import { dataSync } from '@/lib/dataSync';
-import { getWithShortTtl } from '@/lib/requestCache';
+import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
+import { parseStrictDateInput } from '@/lib/dateUtils';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
 import { networkStatus } from './networkStatus';
@@ -30,49 +31,33 @@ export function formatSiteBudget(budget: number | null): string | undefined {
 }
 
 /**
- * Parse input string into a standard numeric budget
+ * Parse input string into a standard non-negative finite numeric budget.
+ * Returns null for empty input or invalid/negative/non-finite strings.
  */
 export function parseBudgetInput(value: string): number | null {
   if (!value || !value.trim()) return null;
   const clean = value.replace(/[₹,\s]/g, '').toLowerCase();
-  if (clean.endsWith('cr')) {
-    const num = parseFloat(clean.replace('cr', ''));
-    return isNaN(num) ? null : num * 10000000;
-  }
-  if (clean.endsWith('l') || clean.endsWith('lakh')) {
-    const num = parseFloat(clean.replace(/lakh|l/, ''));
-    return isNaN(num) ? null : num * 100000;
-  }
-  if (clean.endsWith('k')) {
-    const num = parseFloat(clean.replace('k', ''));
-    return isNaN(num) ? null : num * 1000;
-  }
-  const num = parseFloat(clean);
-  return isNaN(num) ? null : num;
+  const match = clean.match(/^([+-]?\d+(?:\.\d+)?)(cr|lakh|l|k)?$/);
+  if (!match) return null;
+  const base = Number(match[1]);
+  if (!Number.isFinite(base) || base < 0) return null;
+
+  const suffix = match[2];
+  let multiplier = 1;
+  if (suffix === 'cr') multiplier = 10000000;
+  else if (suffix === 'l' || suffix === 'lakh') multiplier = 100000;
+  else if (suffix === 'k') multiplier = 1000;
+
+  const result = base * multiplier;
+  return Number.isFinite(result) && result >= 0 ? result : null;
 }
 
 /**
  * Parse input date string (e.g. DD/MM/YYYY or YYYY-MM-DD) into YYYY-MM-DD for PostgreSQL
+ * with strict calendar & leap-year validation and Asia/Kolkata timezone normalization.
  */
 export function parseDateInput(value: string): string | null {
-  if (!value || !value.trim()) return null;
-  const trimmed = value.trim();
-  const parts = trimmed.split(/[/.-]/);
-  if (parts.length === 3) {
-    if (parts[0].length <= 2 && parts[2].length === 4) {
-      // DD/MM/YYYY -> YYYY-MM-DD
-      return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-    }
-    if (parts[0].length === 4 && parts[2].length <= 2) {
-      // YYYY-MM-DD
-      return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
-    }
-  }
-  const d = new Date(trimmed);
-  if (!isNaN(d.getTime())) {
-    return d.toISOString().split('T')[0];
-  }
-  return null;
+  return parseStrictDateInput(value);
 }
 
 /**
@@ -102,10 +87,13 @@ export function formatDatabaseError(error: unknown, fallback: string): string {
 }
 
 async function resolveCurrentUserId(fallbackUserId?: string): Promise<string> {
-  if (fallbackUserId) return fallbackUserId;
   try {
     const { data } = await supabase.auth.getSession();
-    return data.session?.user?.id || '';
+    const sessionUserId = data.session?.user?.id || '';
+    if (fallbackUserId && sessionUserId && fallbackUserId !== sessionUserId) {
+      return '';
+    }
+    return sessionUserId || fallbackUserId || '';
   } catch {
     return '';
   }
@@ -115,11 +103,61 @@ export interface SitesFetchResult {
   data: SiteRow[];
   isCached: boolean;
   cachedAt: string | null;
+  isPartialCache?: boolean;
+  totalCount?: number;
 }
 
 /**
  * Fetch all active (non-deleted) sites with offline cache fallback
  */
+export const SITE_COLUMNS =
+  'id, owner_id, name, location, type, progress, status, start_date, expected_completion, budget, cover_image_path, created_at, updated_at, deleted_at';
+
+export interface SitesPageResult {
+  items: SiteRow[];
+  nextCursor: { createdAt: string; id: string } | null;
+  hasMore: boolean;
+}
+
+/**
+ * Fetch a deterministic cursor-paginated page of active sites.
+ */
+export async function getSitesPage(params?: {
+  cursorCreatedAt?: string;
+  cursorId?: string;
+  limit?: number;
+}): Promise<SitesPageResult> {
+  const pageSize = Math.max(1, Math.min(params?.limit ?? 25, 100));
+  let query = supabase
+    .from('sites')
+    .select(SITE_COLUMNS)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(pageSize + 1);
+
+  if (params?.cursorCreatedAt && params?.cursorId) {
+    query = query.or(
+      `created_at.lt.${params.cursorCreatedAt},and(created_at.eq.${params.cursorCreatedAt},id.lt.${params.cursorId})`,
+    );
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(formatDatabaseError(error, 'Failed to fetch sites page.'));
+  }
+
+  const rows = (data ?? []) as SiteRow[];
+  const hasMore = rows.length > pageSize;
+  const items = hasMore ? rows.slice(0, pageSize) : rows;
+  const last = items[items.length - 1];
+  return {
+    items,
+    hasMore,
+    nextCursor: hasMore && last ? { createdAt: last.created_at, id: last.id } : null,
+  };
+}
+
 export async function getSitesWithCache(userId?: string, forceRefresh = false): Promise<SitesFetchResult> {
   const currentUserId = await resolveCurrentUserId(userId);
   if (forceRefresh) {
@@ -134,18 +172,32 @@ export async function getSitesWithCache(userId?: string, forceRefresh = false): 
       10_000,
       async () => {
         try {
-          const { data, error } = await supabase
-            .from('sites')
-            .select('*')
-            .is('deleted_at', null)
-            .order('created_at', { ascending: false });
-
-          if (error) throw error;
+          const startEpoch = getMutationEpoch(currentUserId, 'sites');
+          let sitesData = await fetchAllSupabasePages<SiteRow>(() =>
+            supabase
+              .from('sites')
+              .select(SITE_COLUMNS)
+              .is('deleted_at', null)
+              .order('created_at', { ascending: false })
+              .order('id', { ascending: false }),
+          );
 
           networkStatus.confirmSupabaseReachable?.();
-          const sitesData = data ?? [];
           if (currentUserId) {
-            await offlineStorage.set(currentUserId, 'sites_list', sitesData);
+            const pendingDeletes = offlineQueue.getPendingDeleteIds
+              ? await offlineQueue.getPendingDeleteIds(currentUserId, 'sites')
+              : new Set<string>();
+            if (pendingDeletes.size > 0) {
+              sitesData = sitesData.filter((s) => !pendingDeletes.has(s.id));
+            }
+            if (getMutationEpoch(currentUserId, 'sites') === startEpoch) {
+              await offlineStorage.set(currentUserId, 'sites_list', sitesData);
+            } else {
+              const newerCached = await offlineStorage.get<SiteRow[]>(currentUserId, 'sites_list');
+              if (newerCached?.data) {
+                sitesData = newerCached.data;
+              }
+            }
           }
           return { data: sitesData, isCached: false, cachedAt: null };
         } catch (err) {
@@ -156,7 +208,13 @@ export async function getSitesWithCache(userId?: string, forceRefresh = false): 
           if (currentUserId) {
             const cached = await offlineStorage.get<SiteRow[]>(currentUserId, 'sites_list');
             if (cached && cached.data) {
-              return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
+              return {
+                data: cached.data,
+                isCached: true,
+                cachedAt: cached.cachedAt,
+                isPartialCache: Boolean(cached.isTruncated),
+                totalCount: cached.totalCount,
+              };
             }
           }
           throw new Error(formatDatabaseError(err, 'Failed to fetch sites from database.'));
@@ -170,7 +228,13 @@ export async function getSitesWithCache(userId?: string, forceRefresh = false): 
   if (currentUserId) {
     const cached = await offlineStorage.get<SiteRow[]>(currentUserId, 'sites_list');
     if (cached && cached.data) {
-      return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
+      return {
+        data: cached.data,
+        isCached: true,
+        cachedAt: cached.cachedAt,
+        isPartialCache: Boolean(cached.isTruncated),
+        totalCount: cached.totalCount,
+      };
     }
   }
 
@@ -201,7 +265,7 @@ export async function getSiteById(id: string, userId?: string, forceRefresh = fa
         try {
           const { data, error } = await supabase
             .from('sites')
-            .select('*')
+            .select(SITE_COLUMNS)
             .eq('id', id)
             .is('deleted_at', null)
             .maybeSingle();
@@ -243,6 +307,22 @@ export async function getSiteById(id: string, userId?: string, forceRefresh = fa
  * Insert a new site into the database or durable offline queue
  */
 export async function createSite(params: CreateSiteParams, userId?: string): Promise<SiteRow> {
+  const parsedStartDate = params.startDate && params.startDate.trim() ? parseDateInput(params.startDate) : null;
+  if (params.startDate && params.startDate.trim() && !parsedStartDate) {
+    throw new Error('Invalid start date. Please enter a valid calendar date.');
+  }
+  const parsedExpectedCompletion =
+    params.expectedCompletion && params.expectedCompletion.trim()
+      ? parseDateInput(params.expectedCompletion)
+      : null;
+  if (params.expectedCompletion && params.expectedCompletion.trim() && !parsedExpectedCompletion) {
+    throw new Error('Invalid expected completion date. Please enter a valid calendar date.');
+  }
+  const parsedBudget = params.budget && params.budget.trim() ? parseBudgetInput(params.budget) : null;
+  if (params.budget && params.budget.trim() && parsedBudget === null) {
+    throw new Error('Invalid budget amount. Budget must be a valid non-negative number.');
+  }
+
   const currentUserId = await resolveCurrentUserId(userId);
   const siteId = generateUUID();
 
@@ -253,17 +333,16 @@ export async function createSite(params: CreateSiteParams, userId?: string): Pro
     type: params.type,
     progress: 0,
     status: 'In Progress',
-    start_date: params.startDate ? parseDateInput(params.startDate) : null,
-    expected_completion: params.expectedCompletion
-      ? parseDateInput(params.expectedCompletion)
-      : null,
-    budget: params.budget ? parseBudgetInput(params.budget) : null,
+    start_date: parsedStartDate,
+    expected_completion: parsedExpectedCompletion,
+    budget: parsedBudget,
   };
 
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (!isConnected) {
     // Offline: queue mutation & update cache immediately
+    if (currentUserId) bumpMutationEpoch(currentUserId, 'sites');
     const optimisticRow: SiteRow = {
       ...(insertPayload as any),
       id: siteId,
@@ -358,6 +437,31 @@ export async function updateSite(
   params: Partial<CreateSiteParams> & { progress?: number; status?: SiteStatus },
   userId?: string,
 ): Promise<SiteRow> {
+  let parsedStartDate: string | null | undefined;
+  if (params.startDate !== undefined) {
+    parsedStartDate = params.startDate && params.startDate.trim() ? parseDateInput(params.startDate) : null;
+    if (params.startDate && params.startDate.trim() && !parsedStartDate) {
+      throw new Error('Invalid start date. Please enter a valid calendar date.');
+    }
+  }
+  let parsedExpectedCompletion: string | null | undefined;
+  if (params.expectedCompletion !== undefined) {
+    parsedExpectedCompletion =
+      params.expectedCompletion && params.expectedCompletion.trim()
+        ? parseDateInput(params.expectedCompletion)
+        : null;
+    if (params.expectedCompletion && params.expectedCompletion.trim() && !parsedExpectedCompletion) {
+      throw new Error('Invalid expected completion date. Please enter a valid calendar date.');
+    }
+  }
+  let parsedBudget: number | null | undefined;
+  if (params.budget !== undefined) {
+    parsedBudget = params.budget && params.budget.trim() ? parseBudgetInput(params.budget) : null;
+    if (params.budget && params.budget.trim() && parsedBudget === null) {
+      throw new Error('Invalid budget amount. Budget must be a valid non-negative number.');
+    }
+  }
+
   const currentUserId = await resolveCurrentUserId(userId);
   const updatePayload: SiteUpdate = {
     ...(params.name ? { name: params.name.trim() } : {}),
@@ -365,17 +469,16 @@ export async function updateSite(
     ...(params.type ? { type: params.type } : {}),
     ...(params.progress !== undefined ? { progress: params.progress } : {}),
     ...(params.status ? { status: params.status } : {}),
-    ...(params.startDate !== undefined ? { start_date: parseDateInput(params.startDate) } : {}),
-    ...(params.expectedCompletion !== undefined
-      ? { expected_completion: parseDateInput(params.expectedCompletion) }
-      : {}),
-    ...(params.budget !== undefined ? { budget: parseBudgetInput(params.budget) } : {}),
+    ...(params.startDate !== undefined ? { start_date: parsedStartDate } : {}),
+    ...(params.expectedCompletion !== undefined ? { expected_completion: parsedExpectedCompletion } : {}),
+    ...(params.budget !== undefined ? { budget: parsedBudget } : {}),
     updated_at: new Date().toISOString(),
   };
 
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (!isConnected && currentUserId) {
+    bumpMutationEpoch(currentUserId, 'sites');
     await offlineQueue.enqueue({
       owner_id: currentUserId,
       entity_type: 'sites',
@@ -422,39 +525,135 @@ export async function updateSite(
   return data;
 }
 
+async function cleanupDeletedSiteCaches(currentUserId: string, id: string): Promise<void> {
+  if (!currentUserId) return;
+  bumpMutationEpoch(currentUserId, 'sites');
+  await offlineStorage.remove(currentUserId, `site_${id}`);
+  const listCached = await offlineStorage.get<SiteRow[]>(currentUserId, 'sites_list');
+  if (listCached) {
+    const updatedList = listCached.data.filter((s) => s.id !== id);
+    await offlineStorage.set(currentUserId, 'sites_list', updatedList);
+  }
+
+  await offlineStorage.remove(currentUserId, `expenses_${id}`);
+  const expensesAllCached = await offlineStorage.get<{ site_id: string }[]>(
+    currentUserId,
+    'expenses_all',
+  );
+  if (expensesAllCached && Array.isArray(expensesAllCached.data)) {
+    const updatedExpenses = expensesAllCached.data.filter((e) => e.site_id !== id);
+    await offlineStorage.set(currentUserId, 'expenses_all', updatedExpenses);
+  }
+
+  await offlineStorage.remove(currentUserId, `materials_${id}`);
+  const materialsAllCached = await offlineStorage.get<{ site_id: string }[]>(
+    currentUserId,
+    'materials_all',
+  );
+  if (materialsAllCached && Array.isArray(materialsAllCached.data)) {
+    const updatedMaterials = materialsAllCached.data.filter((m) => m.site_id !== id);
+    await offlineStorage.set(currentUserId, 'materials_all', updatedMaterials);
+  }
+
+  await offlineStorage.remove(currentUserId, `cash_summary_${id}`);
+  await offlineStorage.removeByPrefix(currentUserId, `cash_tx_${id}_`);
+
+  invalidateRequestCache('sites_', currentUserId);
+  invalidateRequestCache(`site_${id}`, currentUserId);
+  invalidateRequestCache('expenses_', currentUserId);
+  invalidateRequestCache('materials_', currentUserId);
+  invalidateRequestCache('dashboard_', currentUserId);
+  invalidateRequestCache(`cash_tx_${id}`, currentUserId);
+  invalidateRequestCache(`cash_summary_${id}`, currentUserId);
+}
+
 /**
- * Soft delete an existing site
+ * Soft delete an existing site with offline queue support
  */
-export async function softDeleteSite(id: string): Promise<void> {
-  const { error } = await supabase
-    .from('sites')
-    .update({ deleted_at: new Date().toISOString() })
-    .eq('id', id);
+export async function softDeleteSite(id: string, userId?: string): Promise<void> {
+  const currentUserId = await resolveCurrentUserId(userId);
+  const isConnected = networkStatus.getNetworkState().isConnected;
 
-  if (error) {
-    throw new Error(formatDatabaseError(error, 'Failed to delete site.'));
+  if (!isConnected && currentUserId) {
+    const cancelledLocal = await offlineQueue.cancelUnsyncedEntity(currentUserId, 'sites', id);
+    if (!cancelledLocal) {
+      await offlineQueue.enqueue({
+        owner_id: currentUserId,
+        entity_type: 'sites',
+        entity_id: id,
+        operation_type: 'delete',
+        payload: {},
+      });
+    }
+    await cleanupDeletedSiteCaches(currentUserId, id);
+    dataSync.notify({ entity: 'sites', action: 'delete', payload: { id } });
+    return;
   }
 
-  const currentUserId = await resolveCurrentUserId();
-  if (currentUserId) {
-    await offlineStorage.remove(currentUserId, `site_${id}`);
-    const listCached = await offlineStorage.get<SiteRow[]>(currentUserId, 'sites_list');
-    if (listCached) {
-      const updatedList = listCached.data.filter((s) => s.id !== id);
-      await offlineStorage.set(currentUserId, 'sites_list', updatedList);
+  const rpcClient = supabase as unknown as {
+    rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ error: { code?: string; message?: string } | null }>;
+  };
+
+  try {
+    let usedRpc = false;
+    if (typeof rpcClient.rpc === 'function') {
+      const { error: rpcError } = await rpcClient.rpc('soft_delete_site_atomic', {
+        p_site_id: id,
+      });
+      if (!rpcError) {
+        usedRpc = true;
+      } else {
+        const errCode = String(rpcError.code || '');
+        const errMsg = String(rpcError.message || '');
+        const isMissingRpc =
+          errCode === '42883' ||
+          errCode === 'PGRST202' ||
+          errMsg.includes('soft_delete_site_atomic');
+        if (!isMissingRpc) {
+          throw rpcError;
+        }
+      }
     }
 
-    await offlineStorage.remove(currentUserId, `expenses_${id}`);
-    const expensesAllCached = await offlineStorage.get<{ site_id: string }[]>(
-      currentUserId,
-      'expenses_all',
-    );
-    if (expensesAllCached && Array.isArray(expensesAllCached.data)) {
-      const updatedExpenses = expensesAllCached.data.filter((e) => e.site_id !== id);
-      await offlineStorage.set(currentUserId, 'expenses_all', updatedExpenses);
+    if (!usedRpc) {
+      let query = supabase
+        .from('sites')
+        .update({ deleted_at: new Date().toISOString() })
+        .eq('id', id);
+      if (currentUserId) {
+        query = query.eq('owner_id', currentUserId);
+      }
+      const { error } = await query;
+
+      if (error) {
+        throw error;
+      }
     }
+    await cleanupDeletedSiteCaches(currentUserId, id);
+    dataSync.notify({ entity: 'sites', action: 'delete', payload: { id } });
+  } catch (err: any) {
+    const isNetwork =
+      err?.message?.includes('Network request failed') ||
+      err?.message?.includes('Failed to fetch') ||
+      err?.message?.includes('timeout');
+
+    if (isNetwork && currentUserId) {
+      const cancelledLocal = await offlineQueue.cancelUnsyncedEntity(currentUserId, 'sites', id);
+      if (!cancelledLocal) {
+        await offlineQueue.enqueue({
+          owner_id: currentUserId,
+          entity_type: 'sites',
+          entity_id: id,
+          operation_type: 'delete',
+          payload: {},
+        });
+      }
+      await cleanupDeletedSiteCaches(currentUserId, id);
+      dataSync.notify({ entity: 'sites', action: 'delete', payload: { id } });
+      return;
+    }
+
+    throw new Error(formatDatabaseError(err, 'Failed to delete site.'));
   }
-
-  dataSync.notify({ entity: 'sites', action: 'delete', payload: { id } });
 }
 

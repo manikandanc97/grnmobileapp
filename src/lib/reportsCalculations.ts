@@ -6,7 +6,7 @@ import {
   calculateRecordLaborCost,
   calculateTradeCost,
 } from '@/lib/laborShifts';
-import { formatCurrency } from '@/lib/finance';
+import { formatCurrency, fromPaise, toPaise } from '@/lib/finance';
 import { formatLocalDateStr, normalizeExpenseDateStr } from '@/lib/dateUtils';
 import { escapeHtml } from '@/lib/exportUtils';
 
@@ -48,6 +48,19 @@ export const REPORT_CHART_COLORS = [
   '#B45309',
   '#173C43',
 ];
+
+export function validateReportDateRange(
+  start: string,
+  end: string,
+): { valid: boolean; error?: string } {
+  if (!start || !end) {
+    return { valid: false, error: 'Both start and end dates are required.' };
+  }
+  if (start > end) {
+    return { valid: false, error: 'Start date cannot be after end date.' };
+  }
+  return { valid: true };
+}
 
 export function computeReportDateRange(
   period: PeriodFilter,
@@ -101,24 +114,27 @@ export function aggregateSiteCostSummary(params: {
     const entry = map.get(r.site_id);
     if (entry) {
       const c = calculateRecordLaborCost(r);
-      entry.labor += c;
-      entry.total += c;
+      const cp = toPaise(c);
+      entry.labor = fromPaise(toPaise(entry.labor) + cp);
+      entry.total = fromPaise(toPaise(entry.total) + cp);
     }
   });
 
   materials.forEach((m) => {
     const entry = map.get(m.siteId);
     if (entry) {
-      entry.material += m.totalCost;
-      entry.total += m.totalCost;
+      const mp = toPaise(m.totalCost);
+      entry.material = fromPaise(toPaise(entry.material) + mp);
+      entry.total = fromPaise(toPaise(entry.total) + mp);
     }
   });
 
   expenses.forEach((e) => {
     const entry = map.get(e.site_id);
     if (entry) {
-      entry.expense += Number(e.amount || 0);
-      entry.total += Number(e.amount || 0);
+      const ep = toPaise(e.amount);
+      entry.expense = fromPaise(toPaise(entry.expense) + ep);
+      entry.total = fromPaise(toPaise(entry.total) + ep);
     }
   });
 
@@ -143,10 +159,10 @@ export function aggregateExpensesByCategory(expenses: ExpenseWithSite[]) {
   expenses.forEach((e) => {
     const cat = e.category || 'Other';
     const cur = map.get(cat) || { label: cat, value: 0, paid: 0, pending: 0 };
-    const amt = Number(e.amount || 0);
-    cur.value += amt;
-    if (e.payment_status === 'Pending') cur.pending += amt;
-    else cur.paid += amt;
+    const amtPaise = toPaise(e.amount);
+    cur.value = fromPaise(toPaise(cur.value) + amtPaise);
+    if (e.payment_status === 'Pending') cur.pending = fromPaise(toPaise(cur.pending) + amtPaise);
+    else cur.paid = fromPaise(toPaise(cur.paid) + amtPaise);
     map.set(cat, cur);
   });
 

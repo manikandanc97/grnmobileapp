@@ -38,14 +38,72 @@ export interface CreateNotificationParams {
   user_id?: string | null;
 }
 
+const NOTIFICATION_COLUMNS = 'id, user_id, site_id, title, message, type, read, created_at, sites(name)';
+
+export interface NotificationsPageResult {
+  items: NotificationItem[];
+  nextCursor: { createdAt: string; id: string } | null;
+  hasMore: boolean;
+}
+
+/**
+ * Fetch cursor-paginated notifications, newest first with deterministic ID tie-breaker.
+ */
+export async function getNotificationsPage(params?: {
+  cursorCreatedAt?: string;
+  cursorId?: string;
+  limit?: number;
+}): Promise<NotificationsPageResult> {
+  const pageSize = Math.max(1, Math.min(params?.limit ?? 30, 100));
+  let query = supabase
+    .from('notifications')
+    .select(NOTIFICATION_COLUMNS)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(pageSize + 1);
+
+  if (params?.cursorCreatedAt && params?.cursorId) {
+    query = query.or(
+      `created_at.lt.${params.cursorCreatedAt},and(created_at.eq.${params.cursorCreatedAt},id.lt.${params.cursorId})`,
+    );
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(formatDatabaseError(error, 'Failed to fetch notifications.'));
+  }
+
+  const rows = (data || []).map((row: any) => ({
+    id: row.id,
+    user_id: row.user_id,
+    site_id: row.site_id,
+    title: row.title,
+    message: row.message,
+    type: row.type as NotificationType,
+    read: row.read,
+    created_at: row.created_at,
+    site_name: Array.isArray(row.sites) ? row.sites[0]?.name : row.sites?.name,
+  })) as NotificationItem[];
+
+  const hasMore = rows.length > pageSize;
+  const items = hasMore ? rows.slice(0, pageSize) : rows;
+  const last = items[items.length - 1];
+  return {
+    items,
+    hasMore,
+    nextCursor: hasMore && last ? { createdAt: last.created_at, id: last.id } : null,
+  };
+}
+
 /**
  * Fetch notifications from Supabase, newest first.
  */
 export async function getNotifications(limit: number = 50): Promise<NotificationItem[]> {
   const { data, error } = await supabase
     .from('notifications')
-    .select('*, sites(name)')
+    .select(NOTIFICATION_COLUMNS)
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(limit);
 
   if (error) {

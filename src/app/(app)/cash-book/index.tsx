@@ -6,6 +6,7 @@ import {
   FlatList,
   RefreshControl,
   Pressable,
+  ActivityIndicator,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Plus, BookOpen, TrendingUp, TrendingDown, X } from 'lucide-react-native';
@@ -39,7 +40,12 @@ type FilterType = 'ALL' | 'INWARD' | 'OUTWARD';
 export default function CashBookScreen() {
   const params = useLocalSearchParams<{ siteId?: string; siteName?: string }>();
   const { sites } = useSites();
-  const [userSiteId, setUserSiteId] = useState<string>('');
+  const [userSiteSelection, setUserSiteSelection] = useState<{ routeSiteId?: string; siteId: string } | null>(null);
+  const userSiteId = userSiteSelection && userSiteSelection.routeSiteId === params.siteId ? userSiteSelection.siteId : '';
+  const setUserSiteId = useCallback(
+    (siteId: string) => setUserSiteSelection({ routeSiteId: params.siteId, siteId }),
+    [params.siteId],
+  );
 
   const selectedSiteId = useMemo(() => {
     if (userSiteId) return userSiteId;
@@ -78,18 +84,27 @@ export default function CashBookScreen() {
   }, []);
 
   // Build filters memo to avoid unnecessary refetches
+  const dateRangeError = useMemo(() => {
+    if (fromDate && toDate && fromDate > toDate) {
+      return 'From Date cannot be after To Date.';
+    }
+    return null;
+  }, [fromDate, toDate]);
+
   const filters = useMemo(() => ({
-    fromDate: fromDate || undefined,
-    toDate: toDate || undefined,
+    fromDate: dateRangeError ? undefined : (fromDate || undefined),
+    toDate: dateRangeError ? undefined : (toDate || undefined),
     searchQuery: searchQuery || undefined,
     transactionType: filterType === 'ALL' ? undefined : filterType,
-  }), [fromDate, toDate, searchQuery, filterType]);
+  }), [fromDate, toDate, dateRangeError, searchQuery, filterType]);
 
   const {
     transactions,
     summary,
     periodSummary,
     loading,
+    loadingMore,
+    hasMore,
     refreshing,
     error,
     isOffline,
@@ -97,7 +112,8 @@ export default function CashBookScreen() {
     lastUpdated,
     refetch,
     onRefresh,
-  } = useCashBook(siteId, filters);
+    loadMore,
+  } = useCashBook(siteId, filters, { paginated: true });
 
   // Delete flow
   const [deleteTarget, setDeleteTarget] = useState<CashTransactionWithBalance | null>(null);
@@ -162,23 +178,48 @@ export default function CashBookScreen() {
               value={fromDate || undefined}
               onChange={handleFromDateChange}
               placeholder="From Date"
-              error={false}
+              error={Boolean(dateRangeError)}
             />
+            {Boolean(fromDate) && (
+              <Pressable
+                style={styles.clearDateBtn}
+                onPress={() => setFromDate('')}
+                hitSlop={8}
+                accessibilityLabel="Clear From Date"
+              >
+                <X size={12} color={Colors.light.textSecondary} />
+              </Pressable>
+            )}
           </View>
           <View style={styles.dateFieldWrap}>
             <DateField
               value={toDate || undefined}
               onChange={handleToDateChange}
               placeholder="To Date"
-              error={false}
+              error={Boolean(dateRangeError)}
             />
+            {Boolean(toDate) && (
+              <Pressable
+                style={styles.clearDateBtn}
+                onPress={() => setToDate('')}
+                hitSlop={8}
+                accessibilityLabel="Clear To Date"
+              >
+                <X size={12} color={Colors.light.textSecondary} />
+              </Pressable>
+            )}
           </View>
-          {hasDateFilter && (
-            <Pressable style={styles.clearDateBtn} onPress={handleClearDates} hitSlop={8}>
+          {(Boolean(fromDate) || Boolean(toDate)) && (
+            <Pressable style={styles.clearDateBtn} onPress={handleClearDates} hitSlop={8} accessibilityLabel="Clear all dates">
               <X size={14} color={Colors.light.textSecondary} />
             </Pressable>
           )}
         </View>
+        {dateRangeError ? (
+          <Text style={{ color: Colors.light.error, fontSize: 12, marginTop: -4, marginBottom: 8 }}>
+            {dateRangeError}
+          </Text>
+        ) : null}
 
         {/* Transaction type tabs */}
         <View style={styles.tabRow}>
@@ -209,16 +250,7 @@ export default function CashBookScreen() {
         )}
       </View>
     );
-  }, [summary, periodSummary, hasDateFilter, fromDate, toDate, filterType, transactions.length, handleClearDates, handleFromDateChange, handleToDateChange]);
-
-  if (loading && transactions.length === 0) {
-    return (
-      <ScreenWrapper>
-        <ScreenHeader title="Cash Book" subtitle={displaySiteName} showBack />
-        <CashBookSkeleton count={4} />
-      </ScreenWrapper>
-    );
-  }
+  }, [summary, periodSummary, hasDateFilter, fromDate, toDate, dateRangeError, filterType, transactions.length, handleClearDates, handleFromDateChange, handleToDateChange]);
 
   if (error && transactions.length === 0 && !summary) {
     const parsed = parseAppError(error);
@@ -276,26 +308,41 @@ export default function CashBookScreen() {
         />
       </View>
 
-      <FlatList
-        data={transactions}
-        keyExtractor={keyExtractor}
-        renderItem={renderItem}
-        initialNumToRender={12}
-        maxToRenderPerBatch={12}
-        windowSize={7}
-        ListHeaderComponent={ListHeader}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            colors={[Colors.light.brand]}
-            tintColor={Colors.light.brand}
-          />
-        }
-        ListEmptyComponent={
-          !loading ? (
+      {loading && transactions.length === 0 ? (
+        <CashBookSkeleton count={4} />
+      ) : (
+        <FlatList
+          data={transactions}
+          keyExtractor={keyExtractor}
+          renderItem={renderItem}
+          initialNumToRender={12}
+          maxToRenderPerBatch={12}
+          windowSize={7}
+          ListHeaderComponent={ListHeader}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[Colors.light.brand]}
+              tintColor={Colors.light.brand}
+            />
+          }
+          onEndReached={() => {
+            if (hasMore && !loadingMore) {
+              void loadMore();
+            }
+          }}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={{ paddingVertical: Spacing.md, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color={Colors.light.brand} />
+              </View>
+            ) : null
+          }
+          ListEmptyComponent={
             <EmptyState
               title="No Transactions"
               description={
@@ -305,9 +352,9 @@ export default function CashBookScreen() {
               }
               icon={<BookOpen size={40} color={Colors.light.textSecondary} />}
             />
-          ) : null
-        }
-      />
+          }
+        />
+      )}
 
       {/* Floating Add button */}
       <View style={styles.fab}>

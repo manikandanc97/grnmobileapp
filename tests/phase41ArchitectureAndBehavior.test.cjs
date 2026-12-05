@@ -44,6 +44,7 @@ const siteDetailsCalcs = loadTs('src/lib/siteDetailsCalculations.ts', {
     calculateRecordLaborCost: laborShifts.calculateRecordLaborCost,
     calculateRecordLaborCount: laborShifts.calculateRecordLaborCount,
   },
+  '@/lib/finance': finance,
 });
 
 const weeklyCalcs = loadTs('src/lib/weeklySalaryCalculations.ts', {

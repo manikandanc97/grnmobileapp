@@ -50,11 +50,14 @@ export default function NotificationsScreen() {
     notifications,
     unreadCount,
     loading,
+    loadingMore,
+    hasMore,
     refreshing,
     markAsRead,
     markAllAsRead,
     deleteNotification,
     refetch,
+    loadMore,
   } = useNotifications();
 
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
@@ -317,6 +320,30 @@ export default function NotificationsScreen() {
               </Pressable>
             </Pressable>
           ))
+        )}
+        {hasMore && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Load older notifications"
+            onPress={() => void loadMore()}
+            disabled={loadingMore}
+            style={{
+              marginVertical: Spacing.md,
+              paddingVertical: Spacing.sm,
+              paddingHorizontal: Spacing.md,
+              minHeight: 48,
+              borderRadius: Radius.md,
+              borderWidth: 1,
+              borderColor: Colors.light.border,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: Colors.light.surface,
+            }}
+          >
+            <Text style={{ ...Typography.body, color: Colors.light.brand, fontWeight: '600' }}>
+              {loadingMore ? 'Loading older notifications...' : 'Load Older Notifications'}
+            </Text>
+          </Pressable>
         )}
       </ScrollView>
     </ScreenWrapper>

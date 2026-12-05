@@ -23,19 +23,37 @@ module.exports = ({ config }) => {
   const existingPlugins = Array.isArray(config.plugins) ? config.plugins : [];
   const filteredPlugins = existingPlugins.filter((plugin) => {
     const name = Array.isArray(plugin) ? plugin[0] : plugin;
-    return name !== 'expo-build-properties';
+    return (
+      name !== 'expo-build-properties' &&
+      name !== 'expo-secure-store' &&
+      name !== './plugins/withAndroidBackupDisabled'
+    );
   });
+
+  const existingBlocked = Array.isArray(config.android?.blockedPermissions)
+    ? config.android.blockedPermissions
+    : [];
+  const blockedPermissions =
+    isPreview || isProduction
+      ? Array.from(new Set([...existingBlocked, 'android.permission.SYSTEM_ALERT_WINDOW']))
+      : existingBlocked;
 
   return {
     ...config,
+    android: {
+      ...(config.android || {}),
+      blockedPermissions,
+    },
     plugins: [
       ...filteredPlugins,
+      'expo-secure-store',
       [
         'expo-build-properties',
         {
           android: androidBuildProps,
         },
       ],
+      './plugins/withAndroidBackupDisabled',
     ],
   };
 };

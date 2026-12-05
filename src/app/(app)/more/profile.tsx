@@ -36,11 +36,14 @@ export default function ProfileScreen() {
     .toUpperCase() || 'GR';
 
   const handleConfirmSignOut = async () => {
+    if (isSigningOut) return;
     setIsSigningOut(true);
     try {
       await signOut();
       setShowSignOutConfirm(false);
-    } catch {
+    } catch (err) {
+      toast.error('Sign Out Failed', err instanceof Error ? err.message : 'Unable to sign out.');
+    } finally {
       setIsSigningOut(false);
     }
   };
@@ -51,6 +54,7 @@ export default function ProfileScreen() {
   };
 
   const handleSaveName = async () => {
+    if (isSavingName) return;
     const fullName = nameInput.trim().replace(/\s+/g, ' ');
     if (!fullName) {
       toast.error('Name required', 'Enter your full name to continue.');
@@ -58,18 +62,26 @@ export default function ProfileScreen() {
     }
 
     setIsSavingName(true);
-    const { error } = await supabase.auth.updateUser({
-      data: { full_name: fullName, name: fullName },
-    });
-    setIsSavingName(false);
+    try {
+      const { error } = await supabase.auth.updateUser({
+        data: { full_name: fullName, name: fullName },
+      });
 
-    if (error) {
-      toast.error('Unable to update name', error.message);
-      return;
+      if (error) {
+        toast.error('Unable to update name', error.message);
+        return;
+      }
+
+      setShowNameEditor(false);
+      toast.success('Name updated');
+    } catch (err) {
+      toast.error(
+        'Unable to update name',
+        err instanceof Error ? err.message : 'Something went wrong while updating your name.'
+      );
+    } finally {
+      setIsSavingName(false);
     }
-
-    setShowNameEditor(false);
-    toast.success('Name updated');
   };
 
   return (

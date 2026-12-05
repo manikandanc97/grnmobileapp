@@ -11,6 +11,7 @@ import { LabourModeToggle, LabourLumpSumCard } from '@/components/labor/LabourLu
 import { LabourDailyFooter } from '@/components/labor/LabourDailyFooter';
 import { LabourDatePickerModal } from '@/components/labor/LabourDatePickerModal';
 import { DailyLabourSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { parseAppError } from '@/lib/errorHandler';
@@ -88,6 +89,13 @@ export default function LabourAttendanceScreen() {
           message={parseAppError(sitesError).message}
           onRetry={refetchSites}
         />
+      ) : !sitesLoading && activeSites.length === 0 ? (
+        <EmptyState
+          title="No Active Sites"
+          description="Create an active site to record daily labour attendance."
+          actionLabel="Go to Sites"
+          onAction={() => router.push('/(app)/sites')}
+        />
       ) : form.laborError && !form.labor ? (
         <ErrorState
           title="Unable to load attendance"
@@ -121,12 +129,16 @@ export default function LabourAttendanceScreen() {
           ) : (
             <>
               <LabourAttendanceGrid
-                items={form.currentTradeRoles.map((role) => ({
-                  key: role.key,
-                  label: role.label,
-                  count: form.getRoleShiftCount(role.key, form.selectedShift),
-                  rate: Number(form.rates[role.key] || role.defaultRate) || 0,
-                }))}
+                items={form.currentTradeRoles.map((role) => {
+                  const rawRate = form.rates[role.key];
+                  const parsedRate = rawRate !== undefined && rawRate.trim() !== '' ? Number(rawRate) : NaN;
+                  return {
+                    key: role.key,
+                    label: role.label,
+                    count: form.getRoleShiftCount(role.key, form.selectedShift),
+                    rate: Number.isFinite(parsedRate) ? parsedRate : 0,
+                  };
+                })}
                 shiftLabel={
                   SHIFT_OPTIONS.find((s) => s.value === form.selectedShift)?.label || '1 Shift'
                 }
@@ -148,12 +160,18 @@ export default function LabourAttendanceScreen() {
                     style={styles.compactRateInput}
                     keyboardType="decimal-pad"
                     value={form.rates[activeRateRole.key]}
-                    onChangeText={(txt) =>
+                    onChangeText={(txt) => {
+                      const cleaned = txt.replace(/[^0-9.]/g, '');
+                      const dotIdx = cleaned.indexOf('.');
+                      const sanitized =
+                        dotIdx === -1
+                          ? cleaned
+                          : cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, '');
                       form.setRates((prev) => ({
                         ...prev,
-                        [activeRateRole.key]: txt.replace(/[^0-9.]/g, ''),
-                      }))
-                    }
+                        [activeRateRole.key]: sanitized,
+                      }));
+                    }}
                     selectTextOnFocus
                     autoFocus
                   />

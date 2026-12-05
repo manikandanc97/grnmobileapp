@@ -265,7 +265,7 @@ test('Fix 4: materials screen waits for resolved site and useMaterials drops sta
   const screenSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/materials/index.tsx'), 'utf8');
 
   // Screen waits until selectedSiteId is resolved
-  assert.match(screenSrc, /useMaterials\(selectedSiteId \|\| undefined,\s*\{\s*enabled:\s*Boolean\(selectedSiteId\)\s*\}\)/);
+  assert.match(screenSrc, /useMaterials\(selectedSiteId \|\| undefined,\s*\{[\s\S]*?enabled:\s*Boolean\(selectedSiteId\)/);
   // Hook supports enabled option (defaulting to true for All Sites) and uses requestIdRef + activeSiteIdRef
   assert.match(hooksSrc, /const enabled = options\?\.enabled \?\? true;/);
   assert.match(hooksSrc, /requestIdRef\.current !== myRequestId \|\|\s*activeSiteIdRef\.current !== targetSiteId/);

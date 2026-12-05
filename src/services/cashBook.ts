@@ -2,11 +2,12 @@ import { supabase } from '@/lib/supabase';
 import { Database } from '@/types/database';
 import { formatDatabaseError } from './sites';
 import { dataSync } from '@/lib/dataSync';
-import { getWithShortTtl } from '@/lib/requestCache';
+import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
 import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
 import { networkStatus } from './networkStatus';
+import { fromPaise, toPaise } from '@/lib/finance';
 
 async function resolveUserId(userId?: string): Promise<string> {
   try {
@@ -62,6 +63,8 @@ export interface CashTransactionsFetchResult {
   data: CashTransactionRow[];
   isCached: boolean;
   cachedAt: string | null;
+  isPartialCache?: boolean;
+  totalCount?: number;
 }
 
 export interface CashBookSummaryFetchResult {
@@ -106,21 +109,80 @@ export function formatDisplayDate(dateStr: string): string {
 export function computeCashBookSummaryFromRows(
   rows: Pick<CashTransactionRow, 'transaction_type' | 'amount'>[],
 ): CashBookSummary {
-  let totalInward = 0;
-  let totalOutward = 0;
+  let inwardPaise = 0;
+  let outwardPaise = 0;
   for (const row of rows) {
-    const amt = Number(row.amount) || 0;
+    const amtPaise = toPaise(row.amount);
     if (row.transaction_type === 'INWARD') {
-      totalInward += amt;
+      inwardPaise += amtPaise;
     } else if (row.transaction_type === 'OUTWARD') {
-      totalOutward += amt;
+      outwardPaise += amtPaise;
     }
   }
   return {
-    totalInward,
-    totalOutward,
-    cashOnHand: totalInward - totalOutward,
+    totalInward: fromPaise(inwardPaise),
+    totalOutward: fromPaise(outwardPaise),
+    cashOnHand: fromPaise(inwardPaise - outwardPaise),
   };
+}
+
+async function updateCashSiteCaches(
+  userId: string,
+  siteId: string,
+  updater: (rows: CashTransactionRow[]) => CashTransactionRow[],
+): Promise<void> {
+  if (!userId || !siteId) return;
+  const allKey = `cash_tx_${siteId}_all_all_all`;
+  const cached = await offlineStorage.get<CashTransactionRow[]>(userId, allKey);
+  const nextRows = updater(Array.isArray(cached?.data) ? cached.data : []);
+  await offlineStorage.set(userId, allKey, nextRows);
+  await offlineStorage.set(userId, `cash_summary_${siteId}`, computeCashBookSummaryFromRows(nextRows));
+  await offlineStorage.removeByPrefix?.(userId, `cash_tx_${siteId}_`, [allKey]);
+  invalidateRequestCache(`cash_tx_${siteId}`, userId);
+  invalidateRequestCache(`cash_summary_${siteId}`, userId);
+}
+
+async function findCashSiteIdInCache(userId: string, txId: string): Promise<string | undefined> {
+  if (!userId || !txId) return undefined;
+  const sitesCached = await offlineStorage.get<{ id: string }[]>(userId, 'sites_list');
+  const siteIds = Array.isArray(sitesCached?.data) ? sitesCached.data.map((s) => s.id) : [];
+  for (const sid of siteIds) {
+    const cached = await offlineStorage.get<CashTransactionRow[]>(userId, `cash_tx_${sid}_all_all_all`);
+    if (cached?.data?.some((t) => t.id === txId)) {
+      return sid;
+    }
+  }
+  return undefined;
+}
+
+function filterCashRowsLocally(
+  rows: CashTransactionRow[],
+  options?: {
+    fromDate?: string;
+    toDate?: string;
+    searchQuery?: string;
+    transactionType?: TransactionType;
+  },
+  pendingDeletes?: Set<string>,
+): CashTransactionRow[] {
+  let filtered = rows;
+  if (pendingDeletes && pendingDeletes.size > 0) {
+    filtered = filtered.filter((t) => !pendingDeletes.has(t.id));
+  }
+  if (options?.fromDate) {
+    filtered = filtered.filter((t) => t.transaction_date >= options.fromDate!);
+  }
+  if (options?.toDate) {
+    filtered = filtered.filter((t) => t.transaction_date <= options.toDate!);
+  }
+  if (options?.transactionType) {
+    filtered = filtered.filter((t) => t.transaction_type === options.transactionType);
+  }
+  if (options?.searchQuery?.trim()) {
+    const q = options.searchQuery.trim().toLowerCase();
+    filtered = filtered.filter((t) => t.particulars.toLowerCase().includes(q));
+  }
+  return filtered;
 }
 
 /**
@@ -139,6 +201,7 @@ export async function getCashTransactionsWithCache(
 ): Promise<CashTransactionsFetchResult> {
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `cash_tx_${siteId}_${options?.fromDate || 'all'}_${options?.toDate || 'all'}_${options?.transactionType || 'all'}`;
+  const allKey = `cash_tx_${siteId}_all_all_all`;
   if (forceRefresh) {
     await networkStatus.refresh();
   }
@@ -152,16 +215,25 @@ export async function getCashTransactionsWithCache(
       10_000,
       async () => {
         try {
-          const data = await getCashTransactions(siteId, options);
+          const startEpoch = getMutationEpoch(currentUserId, 'site_cash');
+          let data = await getCashTransactions(siteId, options);
           networkStatus.confirmSupabaseReachable?.();
-          if (currentUserId && !options?.searchQuery) {
-            await offlineStorage.set(currentUserId, cacheKey, data);
-            if (!options?.fromDate && !options?.toDate && !options?.transactionType) {
-              await offlineStorage.set(
-                currentUserId,
-                `cash_summary_${siteId}`,
-                computeCashBookSummaryFromRows(data),
-              );
+          if (currentUserId) {
+            const pendingDeletes = offlineQueue.getPendingDeleteIds
+              ? await offlineQueue.getPendingDeleteIds(currentUserId, 'site_cash')
+              : new Set<string>();
+            if (pendingDeletes.size > 0) {
+              data = data.filter((t) => !pendingDeletes.has(t.id));
+            }
+            if (!options?.searchQuery && getMutationEpoch(currentUserId, 'site_cash') === startEpoch) {
+              await offlineStorage.set(currentUserId, cacheKey, data);
+              if (!options?.fromDate && !options?.toDate && !options?.transactionType) {
+                await offlineStorage.set(
+                  currentUserId,
+                  `cash_summary_${siteId}`,
+                  computeCashBookSummaryFromRows(data),
+                );
+              }
             }
           }
           return { data, isCached: false, cachedAt: null };
@@ -170,14 +242,28 @@ export async function getCashTransactionsWithCache(
             console.warn('[cashBook] Remote fetch failed, trying cache:', err);
           }
           if (currentUserId) {
+            const pendingDeletes = offlineQueue.getPendingDeleteIds
+              ? await offlineQueue.getPendingDeleteIds(currentUserId, 'site_cash')
+              : new Set<string>();
             const cached = await offlineStorage.get<CashTransactionRow[]>(currentUserId, cacheKey);
             if (cached && cached.data) {
-              let filtered = cached.data;
-              if (options?.searchQuery?.trim()) {
-                const q = options.searchQuery.trim().toLowerCase();
-                filtered = filtered.filter((t) => t.particulars.toLowerCase().includes(q));
-              }
-              return { data: filtered, isCached: true, cachedAt: cached.cachedAt };
+              return {
+                data: filterCashRowsLocally(cached.data, options, pendingDeletes),
+                isCached: true,
+                cachedAt: cached.cachedAt,
+                isPartialCache: Boolean(cached.isTruncated),
+                totalCount: cached.totalCount,
+              };
+            }
+            const allCached = await offlineStorage.get<CashTransactionRow[]>(currentUserId, allKey);
+            if (allCached && allCached.data) {
+              return {
+                data: filterCashRowsLocally(allCached.data, options, pendingDeletes),
+                isCached: true,
+                cachedAt: allCached.cachedAt,
+                isPartialCache: Boolean(allCached.isTruncated),
+                totalCount: allCached.totalCount,
+              };
             }
           }
           throw new Error(formatDatabaseError(err, 'Failed to fetch cash transactions.'));
@@ -189,14 +275,28 @@ export async function getCashTransactionsWithCache(
 
   // Offline
   if (currentUserId) {
+    const pendingDeletes = offlineQueue.getPendingDeleteIds
+      ? await offlineQueue.getPendingDeleteIds(currentUserId, 'site_cash')
+      : new Set<string>();
     const cached = await offlineStorage.get<CashTransactionRow[]>(currentUserId, cacheKey);
     if (cached && cached.data) {
-      let filtered = cached.data;
-      if (options?.searchQuery?.trim()) {
-        const q = options.searchQuery.trim().toLowerCase();
-        filtered = filtered.filter((t) => t.particulars.toLowerCase().includes(q));
-      }
-      return { data: filtered, isCached: true, cachedAt: cached.cachedAt };
+      return {
+        data: filterCashRowsLocally(cached.data, options, pendingDeletes),
+        isCached: true,
+        cachedAt: cached.cachedAt,
+        isPartialCache: Boolean(cached.isTruncated),
+        totalCount: cached.totalCount,
+      };
+    }
+    const allCached = await offlineStorage.get<CashTransactionRow[]>(currentUserId, allKey);
+    if (allCached && allCached.data) {
+      return {
+        data: filterCashRowsLocally(allCached.data, options, pendingDeletes),
+        isCached: true,
+        cachedAt: allCached.cachedAt,
+        isPartialCache: Boolean(allCached.isTruncated),
+        totalCount: allCached.totalCount,
+      };
     }
   }
 
@@ -263,6 +363,103 @@ export async function getCashBookSummaryWithCache(
  * Fetch all non-deleted cash transactions for a site, ordered by date descending.
  * Optionally filtered by date range.
  */
+export const CASH_TX_COLUMNS =
+  'id, owner_id, site_id, transaction_date, transaction_type, particulars, amount, created_at, updated_at';
+
+export interface CashTransactionsPageResult {
+  items: CashTransactionRow[];
+  nextCursor: { transactionDate: string; createdAt: string; id: string } | null;
+  hasMore: boolean;
+}
+
+/**
+ * Fetch a deterministic cursor-paginated page of cash transactions for a site,
+ * reconciled with pending offline operations.
+ */
+export async function getCashTransactionsPage(params: {
+  siteId: string;
+  userId?: string;
+  fromDate?: string;
+  toDate?: string;
+  transactionType?: TransactionType;
+  cursorDate?: string;
+  cursorCreatedAt?: string;
+  cursorId?: string;
+  limit?: number;
+}): Promise<CashTransactionsPageResult> {
+  const currentUserId = await resolveUserId(params.userId);
+  const pageSize = Math.max(1, Math.min(params.limit ?? 30, 100));
+
+  let query = supabase
+    .from('site_cash_transactions')
+    .select(CASH_TX_COLUMNS)
+    .eq('site_id', params.siteId)
+    .order('transaction_date', { ascending: false })
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(pageSize + 1);
+
+  if (params.fromDate) query = query.gte('transaction_date', params.fromDate);
+  if (params.toDate) query = query.lte('transaction_date', params.toDate);
+  if (params.transactionType) query = query.eq('transaction_type', params.transactionType);
+  if (params.cursorDate && params.cursorCreatedAt && params.cursorId) {
+    query = query.or(
+      `transaction_date.lt.${params.cursorDate},and(transaction_date.eq.${params.cursorDate},created_at.lt.${params.cursorCreatedAt}),and(transaction_date.eq.${params.cursorDate},created_at.eq.${params.cursorCreatedAt},id.lt.${params.cursorId})`,
+    );
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(formatDatabaseError(error, 'Failed to fetch cash transactions page.'));
+  }
+
+  let items = (data ?? []) as CashTransactionRow[];
+  const hasMore = items.length > pageSize;
+  items = hasMore ? items.slice(0, pageSize) : items;
+
+  if (currentUserId) {
+    const pendingDeletes = offlineQueue.getPendingDeleteIds
+      ? await offlineQueue.getPendingDeleteIds(currentUserId, 'site_cash')
+      : new Set<string>();
+    if (pendingDeletes.size > 0) {
+      items = items.filter((t) => !pendingDeletes.has(t.id));
+    }
+    if (!params.cursorDate && typeof offlineQueue.getQueue === 'function') {
+      const queue = await offlineQueue.getQueue(currentUserId);
+      const pendingCreates = queue
+        .filter(
+          (op) =>
+            op.entity_type === 'site_cash' &&
+            op.operation_type === 'create' &&
+            op.parent_id === params.siteId,
+        )
+        .map((op) => ({
+          id: op.entity_id,
+          owner_id: op.owner_id,
+          site_id: params.siteId,
+          transaction_date: op.payload.transaction_date,
+          transaction_type: op.payload.transaction_type,
+          particulars: op.payload.particulars,
+          amount: op.payload.amount,
+          created_at: op.created_at,
+          updated_at: op.created_at,
+        })) as CashTransactionRow[];
+      const seenIds = new Set(items.map((t) => t.id));
+      items = [...pendingCreates.filter((c) => !seenIds.has(c.id)), ...items];
+    }
+  }
+
+  const last = items[items.length - 1];
+  return {
+    items,
+    hasMore,
+    nextCursor:
+      hasMore && last
+        ? { transactionDate: last.transaction_date, createdAt: last.created_at, id: last.id }
+        : null,
+  };
+}
+
 export async function getCashTransactions(
   siteId: string,
   options?: {
@@ -272,30 +469,31 @@ export async function getCashTransactions(
     transactionType?: TransactionType;
   },
 ): Promise<CashTransactionRow[]> {
-  let query = supabase
-    .from('site_cash_transactions')
-    .select('*')
-    .eq('site_id', siteId)
-    .order('transaction_date', { ascending: false })
-    .order('created_at', { ascending: false });
+  let result: CashTransactionRow[];
+  try {
+    result = await fetchAllSupabasePages<CashTransactionRow>(() => {
+      let query = supabase
+        .from('site_cash_transactions')
+        .select(CASH_TX_COLUMNS)
+        .eq('site_id', siteId)
+        .order('transaction_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false });
 
-  if (options?.fromDate) {
-    query = query.gte('transaction_date', options.fromDate);
-  }
-  if (options?.toDate) {
-    query = query.lte('transaction_date', options.toDate);
-  }
-  if (options?.transactionType) {
-    query = query.eq('transaction_type', options.transactionType);
-  }
-
-  const { data, error } = await query;
-
-  if (error) {
+      if (options?.fromDate) {
+        query = query.gte('transaction_date', options.fromDate);
+      }
+      if (options?.toDate) {
+        query = query.lte('transaction_date', options.toDate);
+      }
+      if (options?.transactionType) {
+        query = query.eq('transaction_type', options.transactionType);
+      }
+      return query;
+    });
+  } catch (error) {
     throw new Error(formatDatabaseError(error, 'Failed to fetch cash transactions.'));
   }
-
-  let result: CashTransactionRow[] = data ?? [];
 
   // Partial-match search on particulars (client-side for simplicity and flexibility)
   if (options?.searchQuery && options.searchQuery.trim()) {
@@ -312,7 +510,7 @@ export async function getCashTransactions(
 export async function getCashTransactionById(id: string): Promise<CashTransactionRow | null> {
   const { data, error } = await supabase
     .from('site_cash_transactions')
-    .select('*')
+    .select(CASH_TX_COLUMNS)
     .eq('id', id)
     .maybeSingle();
 
@@ -328,28 +526,38 @@ export async function getCashTransactionById(id: string): Promise<CashTransactio
  * from all transactions for a site. RLS ensures account isolation.
  */
 export async function getCashBookSummary(siteId: string): Promise<CashBookSummary> {
-  const { data, error } = await supabase
-    .from('site_cash_transactions')
-    .select('transaction_type, amount')
-    .eq('site_id', siteId);
+  const rpcClient = supabase as unknown as {
+    rpc?: (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: { total_inward: number; total_outward: number; cash_on_hand: number }[] | null; error: { code?: string; message?: string } | null }>;
+  };
+  if (typeof rpcClient.rpc === 'function') {
+    const { data: rpcData, error: rpcError } = await rpcClient.rpc('get_site_cash_summary', {
+      p_site_id: siteId,
+    });
+    if (!rpcError && Array.isArray(rpcData) && rpcData[0]) {
+      return {
+        totalInward: Number(rpcData[0].total_inward || 0),
+        totalOutward: Number(rpcData[0].total_outward || 0),
+        cashOnHand: Number(rpcData[0].cash_on_hand || 0),
+      };
+    }
+  }
 
-  if (error) {
+  let rows: Pick<CashTransactionRow, 'transaction_type' | 'amount'>[];
+  try {
+    rows = await fetchAllSupabasePages<Pick<CashTransactionRow, 'transaction_type' | 'amount'>>(() =>
+      supabase
+        .from('site_cash_transactions')
+        .select('transaction_type, amount')
+        .eq('site_id', siteId),
+    );
+  } catch (error) {
     throw new Error(formatDatabaseError(error, 'Failed to compute cash book summary.'));
   }
 
-  const rows = data ?? [];
-  const totalInward = rows
-    .filter((r) => r.transaction_type === 'INWARD')
-    .reduce((sum, r) => sum + (r.amount ?? 0), 0);
-  const totalOutward = rows
-    .filter((r) => r.transaction_type === 'OUTWARD')
-    .reduce((sum, r) => sum + (r.amount ?? 0), 0);
-
-  return {
-    totalInward,
-    totalOutward,
-    cashOnHand: totalInward - totalOutward,
-  };
+  return computeCashBookSummaryFromRows(rows);
 }
 
 /**
@@ -358,25 +566,26 @@ export async function getCashBookSummary(siteId: string): Promise<CashBookSummar
  * Returns total inward minus total outward for transactions BEFORE the given date.
  */
 async function getBalanceBeforeDate(siteId: string, date: string): Promise<number> {
-  const { data, error } = await supabase
-    .from('site_cash_transactions')
-    .select('transaction_type, amount')
-    .eq('site_id', siteId)
-    .lt('transaction_date', date);
-
-  if (error) {
+  let rows: Pick<CashTransactionRow, 'transaction_type' | 'amount'>[];
+  try {
+    rows = await fetchAllSupabasePages<Pick<CashTransactionRow, 'transaction_type' | 'amount'>>(() =>
+      supabase
+        .from('site_cash_transactions')
+        .select('transaction_type, amount')
+        .eq('site_id', siteId)
+        .lt('transaction_date', date),
+    );
+  } catch (error) {
     throw new Error(formatDatabaseError(error, 'Failed to compute opening balance.'));
   }
+  let inwardPaise = 0;
+  let outwardPaise = 0;
+  for (const r of rows) {
+    if (r.transaction_type === 'INWARD') inwardPaise += toPaise(r.amount);
+    else if (r.transaction_type === 'OUTWARD') outwardPaise += toPaise(r.amount);
+  }
 
-  const rows = data ?? [];
-  const inward = rows
-    .filter((r) => r.transaction_type === 'INWARD')
-    .reduce((sum, r) => sum + (r.amount ?? 0), 0);
-  const outward = rows
-    .filter((r) => r.transaction_type === 'OUTWARD')
-    .reduce((sum, r) => sum + (r.amount ?? 0), 0);
-
-  return inward - outward;
+  return fromPaise(inwardPaise - outwardPaise);
 }
 
 /**
@@ -403,14 +612,16 @@ export async function getCashBookPeriodSummary(
   }
 
   const rows = periodData.data ?? [];
-  const periodInward = rows
-    .filter((r) => r.transaction_type === 'INWARD')
-    .reduce((sum, r) => sum + (r.amount ?? 0), 0);
-  const periodOutward = rows
-    .filter((r) => r.transaction_type === 'OUTWARD')
-    .reduce((sum, r) => sum + (r.amount ?? 0), 0);
+  let periodInwardPaise = 0;
+  let periodOutwardPaise = 0;
+  for (const r of rows) {
+    if (r.transaction_type === 'INWARD') periodInwardPaise += toPaise(r.amount);
+    else if (r.transaction_type === 'OUTWARD') periodOutwardPaise += toPaise(r.amount);
+  }
 
-  const closingBalance = openingBalance + periodInward - periodOutward;
+  const periodInward = fromPaise(periodInwardPaise);
+  const periodOutward = fromPaise(periodOutwardPaise);
+  const closingBalance = fromPaise(toPaise(openingBalance) + periodInwardPaise - periodOutwardPaise);
 
   return {
     openingBalance,
@@ -431,11 +642,16 @@ export async function createCashTransaction(
   params: Omit<CashTransactionInsert, 'owner_id' | 'id'>,
   userId?: string,
 ): Promise<CashTransactionRow> {
+  const amt = Number(params.amount);
+  if (!Number.isFinite(amt) || amt <= 0) {
+    throw new Error('Cash transaction amount must be a valid number greater than 0.');
+  }
   const currentUserId = await verifyAuthenticatedUser(userId);
   const isConnected = networkStatus.getNetworkState().isConnected;
   const clientUUID = generateUUID();
 
   if (!isConnected) {
+    bumpMutationEpoch(currentUserId, 'site_cash');
     const localRecord: CashTransactionRow = {
       id: clientUUID,
       owner_id: currentUserId,
@@ -443,7 +659,7 @@ export async function createCashTransaction(
       transaction_date: params.transaction_date,
       transaction_type: params.transaction_type,
       particulars: params.particulars,
-      amount: params.amount,
+      amount: amt,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -453,15 +669,14 @@ export async function createCashTransaction(
       entity_type: 'site_cash',
       entity_id: clientUUID,
       operation_type: 'create',
-      payload: { ...params, owner_id: currentUserId },
+      payload: { ...params, amount: amt, owner_id: currentUserId },
       parent_id: params.site_id,
     });
 
-    // Update offline cache for this site's general transactions list
-    const cacheKey = `cash_tx_${params.site_id}_all_all_all`;
-    const cached = await offlineStorage.get<CashTransactionRow[]>(currentUserId, cacheKey);
-    const existing = cached?.data ?? [];
-    await offlineStorage.set(currentUserId, cacheKey, [localRecord, ...existing]);
+    await updateCashSiteCaches(currentUserId, params.site_id, (rows) => [
+      localRecord,
+      ...rows.filter((t) => t.id !== localRecord.id),
+    ]);
 
     dataSync.notify({ entity: 'site_cash', action: 'create', payload: localRecord });
     return localRecord;
@@ -515,10 +730,11 @@ export async function createCashTransaction(
       throw new Error(formatDatabaseError(error, 'Failed to add cash transaction.'));
     }
 
-    const cacheKey = `cash_tx_${params.site_id}_all_all_all`;
-    const cached = await offlineStorage.get<CashTransactionRow[]>(currentUserId, cacheKey);
-    const existing = (cached?.data ?? []).filter((t) => t.id !== data.id);
-    await offlineStorage.set(currentUserId, cacheKey, [data, ...existing]);
+    bumpMutationEpoch(currentUserId, 'site_cash');
+    await updateCashSiteCaches(currentUserId, params.site_id, (rows) => [
+      data,
+      ...rows.filter((t) => t.id !== data.id),
+    ]);
 
     dataSync.notify({ entity: 'site_cash', action: 'create', payload: data });
 
@@ -567,17 +783,31 @@ export async function updateCashTransaction(
   params: Pick<CashTransactionUpdate, 'transaction_type' | 'transaction_date' | 'particulars' | 'amount'>,
   userId?: string,
 ): Promise<CashTransactionRow> {
+  if (params.amount !== undefined) {
+    const amt = Number(params.amount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      throw new Error('Cash transaction amount must be a valid number greater than 0.');
+    }
+  }
   const currentUserId = await verifyAuthenticatedUser(userId);
+  const siteId = await findCashSiteIdInCache(currentUserId, id);
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (!isConnected) {
+    bumpMutationEpoch(currentUserId, 'site_cash');
     await offlineQueue.enqueue({
       owner_id: currentUserId,
       entity_type: 'site_cash',
       entity_id: id,
       operation_type: 'update',
       payload: params,
+      parent_id: siteId,
     });
+    if (siteId) {
+      await updateCashSiteCaches(currentUserId, siteId, (rows) =>
+        rows.map((t) => (t.id === id ? { ...t, ...params, updated_at: new Date().toISOString() } : t)),
+      );
+    }
     dataSync.notify({ entity: 'site_cash', action: 'update', payload: { id, ...params } as any });
     return { id, ...params } as any;
   }
@@ -595,17 +825,28 @@ export async function updateCashTransaction(
       throw new Error(formatDatabaseError(error, 'Failed to update cash transaction.'));
     }
 
+    bumpMutationEpoch(currentUserId, 'site_cash');
+    await updateCashSiteCaches(currentUserId, data.site_id, (rows) =>
+      rows.map((t) => (t.id === data.id ? data : t)),
+    );
     dataSync.notify({ entity: 'site_cash', action: 'update', payload: data });
     return data;
   } catch (err: any) {
     if (currentUserId && !networkStatus.getNetworkState().isConnected) {
+      bumpMutationEpoch(currentUserId, 'site_cash');
       await offlineQueue.enqueue({
         owner_id: currentUserId,
         entity_type: 'site_cash',
         entity_id: id,
         operation_type: 'update',
         payload: params,
+        parent_id: siteId,
       });
+      if (siteId) {
+        await updateCashSiteCaches(currentUserId, siteId, (rows) =>
+          rows.map((t) => (t.id === id ? { ...t, ...params, updated_at: new Date().toISOString() } : t)),
+        );
+      }
       dataSync.notify({ entity: 'site_cash', action: 'update', payload: { id, ...params } as any });
       return { id, ...params } as any;
     }
@@ -619,16 +860,25 @@ export async function updateCashTransaction(
  */
 export async function deleteCashTransaction(id: string, userId?: string): Promise<void> {
   const currentUserId = await verifyAuthenticatedUser(userId);
+  const siteId = await findCashSiteIdInCache(currentUserId, id);
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (!isConnected) {
-    await offlineQueue.enqueue({
-      owner_id: currentUserId,
-      entity_type: 'site_cash',
-      entity_id: id,
-      operation_type: 'delete',
-      payload: {},
-    });
+    bumpMutationEpoch(currentUserId, 'site_cash');
+    const cancelledLocal = await offlineQueue.cancelUnsyncedEntity(currentUserId, 'site_cash', id);
+    if (!cancelledLocal) {
+      await offlineQueue.enqueue({
+        owner_id: currentUserId,
+        entity_type: 'site_cash',
+        entity_id: id,
+        operation_type: 'delete',
+        payload: {},
+        parent_id: siteId,
+      });
+    }
+    if (siteId) {
+      await updateCashSiteCaches(currentUserId, siteId, (rows) => rows.filter((t) => t.id !== id));
+    }
     dataSync.notify({ entity: 'site_cash', action: 'delete', payload: { id } });
     return;
   }
@@ -641,6 +891,11 @@ export async function deleteCashTransaction(id: string, userId?: string): Promis
 
   if (error) {
     throw new Error(formatDatabaseError(error, 'Failed to delete cash transaction.'));
+  }
+
+  bumpMutationEpoch(currentUserId, 'site_cash');
+  if (siteId) {
+    await updateCashSiteCaches(currentUserId, siteId, (rows) => rows.filter((t) => t.id !== id));
   }
 
   dataSync.notify({ entity: 'site_cash', action: 'delete', payload: { id } });
@@ -661,14 +916,14 @@ export function computeRunningBalance(
     return a.created_at.localeCompare(b.created_at);
   });
 
-  let balance = openingBalance;
+  let balancePaise = toPaise(openingBalance);
   const result = sorted.map((t) => {
     if (t.transaction_type === 'INWARD') {
-      balance += t.amount;
+      balancePaise += toPaise(t.amount);
     } else {
-      balance -= t.amount;
+      balancePaise -= toPaise(t.amount);
     }
-    return { ...t, runningBalance: balance };
+    return { ...t, runningBalance: fromPaise(balancePaise) };
   });
 
   // Return in display order: newest first

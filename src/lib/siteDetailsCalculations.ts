@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import { MaterialItem } from '@/types/dashboard';
 import { ExpenseWithSite } from '@/services/expenses';
 import { calculateRecordLaborCost, calculateRecordLaborCount } from '@/services/siteLabor';
+import { calculateMaterialCost, fromPaise, roundCurrency, sumCurrency, toPaise } from '@/lib/finance';
 import { SiteLaborDailyRow } from '@/types/database';
 
 export interface MaterialFormValues {
@@ -41,15 +42,19 @@ export function filterSiteMaterials(materials: MaterialItem[], searchQuery: stri
 }
 
 export function computeSiteExpenseTotals(expenses: ExpenseWithSite[]) {
-  let totalSiteExpenses = 0;
-  let pendingSiteExpenses = 0;
+  let totalPaise = 0;
+  let pendingPaise = 0;
   for (const e of expenses) {
-    totalSiteExpenses += e.amount;
+    const amtPaise = toPaise(e.amount);
+    totalPaise += amtPaise;
     if (e.payment_status === 'Pending') {
-      pendingSiteExpenses += e.amount;
+      pendingPaise += amtPaise;
     }
   }
-  return { totalSiteExpenses, pendingSiteExpenses };
+  return {
+    totalSiteExpenses: fromPaise(totalPaise),
+    pendingSiteExpenses: fromPaise(pendingPaise),
+  };
 }
 
 export function getSelectedDateExpenses(
@@ -64,11 +69,23 @@ export function getSelectedDateMaterials(
   selectedDate: string
 ): MaterialItem[] {
   return materials.filter((m) => {
-    const dateStr = m.createdAt || m.lastUpdated;
-    if (!dateStr) return false;
-    if (dateStr.startsWith(selectedDate)) return true;
+    const rawDate = m.purchaseDate || m.createdAt || m.lastUpdated;
+    if (!rawDate) return false;
+    const trimmed = rawDate.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed === selectedDate;
+    const parsed = new Date(trimmed);
+    if (!isNaN(parsed.getTime())) {
+      const istDate = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(parsed);
+      return istDate === selectedDate;
+    }
+    if (trimmed.startsWith(selectedDate)) return true;
     try {
-      return dayjs(dateStr).format('YYYY-MM-DD') === selectedDate;
+      return dayjs(trimmed).format('YYYY-MM-DD') === selectedDate;
     } catch {
       return false;
     }
@@ -99,33 +116,27 @@ export function computeDailySpendMetrics(params: {
   const todayWorkersCount = labor ? calculateRecordLaborCount(labor) : 0;
   const todayLaborCost = labor ? calculateRecordLaborCost(labor) : 0;
 
-  const selectedDateMaterialTotal = selectedDateMaterials.reduce(
-    (sum, m) => sum + (m.totalCost || 0),
-    0
-  );
-  const selectedDateExpenseTotal = selectedDateExpenses.reduce(
-    (sum, e) => sum + (e.amount || 0),
-    0
-  );
+  const selectedDateMaterialTotal = sumCurrency(selectedDateMaterials.map((m) => m.totalCost));
+  const selectedDateExpenseTotal = sumCurrency(selectedDateExpenses.map((e) => e.amount));
 
-  const dailyTotalSpend = todayLaborCost + selectedDateMaterialTotal + selectedDateExpenseTotal;
+  const dailyTotalSpend = sumCurrency([todayLaborCost, selectedDateMaterialTotal, selectedDateExpenseTotal]);
 
-  const materialEntryTotal = (parseFloat(matQuantity) || 0) * (parseFloat(matUnitPrice) || 0);
+  const materialEntryTotal = calculateMaterialCost(parseFloat(matQuantity) || 0, parseFloat(matUnitPrice) || 0);
   const editingMaterialTotal = editingMaterialId
     ? selectedDateMaterials.find((item) => item.id === editingMaterialId)?.totalCost || 0
     : 0;
   const projectedMaterialDailyTotal = Math.max(
     0,
-    dailyTotalSpend - editingMaterialTotal + materialEntryTotal
+    fromPaise(toPaise(dailyTotalSpend) - toPaise(editingMaterialTotal) + toPaise(materialEntryTotal))
   );
 
-  const expenseEntryTotal = parseFloat(expAmount) || 0;
+  const expenseEntryTotal = roundCurrency(parseFloat(expAmount) || 0);
   const editingExpenseTotal = editingExpenseId
     ? selectedDateExpenses.find((item) => item.id === editingExpenseId)?.amount || 0
     : 0;
   const projectedExpenseDailyTotal = Math.max(
     0,
-    dailyTotalSpend - editingExpenseTotal + expenseEntryTotal
+    fromPaise(toPaise(dailyTotalSpend) - toPaise(editingExpenseTotal) + toPaise(expenseEntryTotal))
   );
 
   return {

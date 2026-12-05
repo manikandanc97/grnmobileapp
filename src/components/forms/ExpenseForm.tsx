@@ -36,6 +36,7 @@ import { BottomActionBar } from '@/components/ui/BottomActionBar';
 import { Button } from '@/components/ui/Button';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { toast } from '@/lib/toast';
 
 import {
@@ -103,9 +104,11 @@ export function ExpenseForm({
   });
 
   const [isLoadingInitial, setIsLoadingInitial] = useState(isEdit && !initialData);
+  const [notFound, setNotFound] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [errorDialogMessage, setErrorDialogMessage] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<'load' | 'save' | null>(null);
   const [showSuccess, setShowSuccess] = useState(false);
   const [savedExpenseTitle, setSavedExpenseTitle] = useState('');
 
@@ -116,6 +119,7 @@ export function ExpenseForm({
   const vendorInputRef = useRef<TextInput>(null);
   const referenceInputRef = useRef<TextInput>(null);
   const notesInputRef = useRef<TextInput>(null);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     if (initialData?.site_id) {
@@ -134,8 +138,14 @@ export function ExpenseForm({
       (async () => {
         try {
           setIsLoadingInitial(true);
+          setNotFound(false);
           const data = await getExpenseById(expenseId);
-          if (isMounted && data) {
+          if (!isMounted) return;
+          if (!data) {
+            setNotFound(true);
+            return;
+          }
+          if (data) {
             const loadedAmount = String(data.amount);
             const loadedCategory = data.category as ExpenseCategory;
             const loadedVendor = data.vendor ?? '';
@@ -167,6 +177,7 @@ export function ExpenseForm({
         } catch (err) {
           console.error('[ExpenseForm] Load error:', err);
           if (isMounted) {
+            setErrorKind('load');
             setErrorDialogMessage('Failed to load expense details.');
           }
         } finally {
@@ -203,8 +214,9 @@ export function ExpenseForm({
   }, [title, amount, effectiveSiteId]);
 
   const handleSave = useCallback(async () => {
-    if (!validate() || saving) return;
+    if (savingRef.current || saving || !validate()) return;
 
+    savingRef.current = true;
     setSaving(true);
     const expenseTitle = title.trim();
     // Use local Date formatting to avoid timezone shift
@@ -245,6 +257,7 @@ export function ExpenseForm({
       }
 
       Keyboard.dismiss();
+      savingRef.current = false;
       setSaving(false);
       setSavedExpenseTitle(expenseTitle);
       toast.success(
@@ -256,12 +269,14 @@ export function ExpenseForm({
         onSuccess(result);
       }
     } catch (err) {
+      savingRef.current = false;
       const message =
         err instanceof Error
           ? err.message
           : isEdit
           ? 'Failed to update expense.'
           : 'Failed to add expense.';
+      setErrorKind('save');
       setErrorDialogMessage(message);
       setSaving(false);
     }
@@ -325,6 +340,23 @@ export function ExpenseForm({
         showBack
       >
         <ExpenseFormSkeleton />
+      </FormScreen>
+    );
+  }
+
+  if (isEdit && notFound) {
+    return (
+      <FormScreen
+        title="Expense Not Found"
+        subtitle="This expense record is no longer available."
+        showBack
+      >
+        <EmptyState
+          title="Expense not found"
+          description="It may have been deleted or belongs to a removed site."
+          actionLabel="Go Back"
+          onAction={() => router.back()}
+        />
       </FormScreen>
     );
   }
@@ -527,8 +559,11 @@ export function ExpenseForm({
       <ErrorDialog
         visible={Boolean(errorDialogMessage)}
         message={errorDialogMessage || 'Something went wrong.'}
-        onClose={() => setErrorDialogMessage(null)}
-        onRetry={handleSave}
+        onClose={() => {
+          setErrorDialogMessage(null);
+          setErrorKind(null);
+        }}
+        onRetry={errorKind === 'save' ? handleSave : undefined}
       />
     </FormScreen>
   );

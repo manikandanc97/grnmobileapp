@@ -44,41 +44,56 @@ export default function SmartSearchScreen() {
   const [activeTab, setActiveTab] = useState<SearchTab>('purchase');
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [limit, setLimit] = useState(PAGE_SIZE);
   const searchRequestIdRef = useRef(0);
+  const cursorRef = useRef<{ sortKey: string; id: string } | null>(null);
+  const stockAllRef = useRef<SearchResultItem[]>([]);
+  const isFetchingMoreRef = useRef(false);
 
   // 300ms debounce
   useEffect(() => {
     const t = setTimeout(() => {
       setDebouncedQuery(query.trim());
-      setLimit(PAGE_SIZE);
     }, 300);
     return () => clearTimeout(t);
   }, [query]);
 
-  const runSearch = useCallback(async () => {
-    const myRequestId = ++searchRequestIdRef.current;
-    setLoading(true);
-    setSearchError(null);
-    try {
+  const fetchSearchPage = useCallback(
+    async (cursor: { sortKey: string; id: string } | null): Promise<{
+      items: SearchResultItem[];
+      hasMore: boolean;
+      nextCursor: { sortKey: string; id: string } | null;
+    }> => {
       const q = debouncedQuery;
       if (activeTab === 'purchase') {
         let req = supabase
           .from('materials')
-          .select('*, sites!inner(name, deleted_at)')
+          .select(
+            'id, site_id, name, category, quantity, unit, status, used, received, unit_price, total_cost, supplier, purchase_date, last_updated, created_at, sites!inner(name, deleted_at)',
+          )
           .is('deleted_at', null)
           .is('sites.deleted_at', null)
           .order('created_at', { ascending: false })
-          .limit(limit);
+          .order('id', { ascending: false })
+          .limit(PAGE_SIZE + 1);
         const orFilter = buildPostgrestIlikeOrFilter(['name', 'supplier', 'category'], q);
         if (orFilter) {
           req = req.or(orFilter);
         }
+        if (cursor) {
+          req = req.or(
+            `created_at.lt.${cursor.sortKey},and(created_at.eq.${cursor.sortKey},id.lt.${cursor.id})`,
+          );
+        }
         const { data, error } = await req;
         if (error) throw error;
-        if (searchRequestIdRef.current !== myRequestId) return;
-        const mapped: SearchResultItem[] = (data || []).map((row) => {
+        const rows = data || [];
+        const more = rows.length > PAGE_SIZE;
+        const sliced = more ? rows.slice(0, PAGE_SIZE) : rows;
+        const last = sliced[sliced.length - 1] as { created_at?: string; id?: string } | undefined;
+        const items: SearchResultItem[] = sliced.map((row) => {
           const item = transformMaterialRow(row as any);
           return {
             id: item.id,
@@ -92,11 +107,15 @@ export default function SmartSearchScreen() {
             amount: item.totalCost,
           };
         });
-        setResults(mapped);
+        return {
+          items,
+          hasMore: more,
+          nextCursor: more && last?.created_at && last?.id ? { sortKey: last.created_at, id: last.id } : null,
+        };
       } else if (activeTab === 'stock') {
         let req = supabase
           .from('materials')
-          .select('*, sites!inner(name, deleted_at)')
+          .select('id, site_id, name, category, quantity, unit, used, received, unit_price, total_cost, sites!inner(name, deleted_at)')
           .is('deleted_at', null)
           .is('sites.deleted_at', null)
           .limit(200);
@@ -106,10 +125,9 @@ export default function SmartSearchScreen() {
         }
         const [matRes, movements] = await Promise.all([req, getMaterialMovements()]);
         if (matRes.error) throw matRes.error;
-        if (searchRequestIdRef.current !== myRequestId) return;
         const items = (matRes.data || []).map((row) => transformMaterialRow(row as any));
         const stock = computeSiteStockSummary(items, movements);
-        const mapped: SearchResultItem[] = stock.slice(0, limit).map((s) => ({
+        const mapped: SearchResultItem[] = stock.map((s) => ({
           id: s.key,
           kind: 'stock',
           title: s.name,
@@ -120,23 +138,37 @@ export default function SmartSearchScreen() {
           rateText: s.latestUnitPrice > 0 ? `Latest ${formatCurrency(s.latestUnitPrice)}` : undefined,
           amount: s.totalPurchaseCost,
         }));
-        setResults(mapped);
+        stockAllRef.current = mapped;
+        return {
+          items: mapped.slice(0, PAGE_SIZE),
+          hasMore: mapped.length > PAGE_SIZE,
+          nextCursor: null,
+        };
       } else {
         let req = supabase
           .from('expenses')
-          .select('*, sites!inner(name, deleted_at)')
+          .select('id, site_id, title, category, amount, payment_status, expense_date, sites!inner(name, deleted_at)')
           .is('deleted_at', null)
           .is('sites.deleted_at', null)
           .order('expense_date', { ascending: false })
-          .limit(limit);
+          .order('id', { ascending: false })
+          .limit(PAGE_SIZE + 1);
         const orFilter = buildPostgrestIlikeOrFilter(['title', 'category', 'vendor', 'notes'], q);
         if (orFilter) {
           req = req.or(orFilter);
         }
+        if (cursor) {
+          req = req.or(
+            `expense_date.lt.${cursor.sortKey},and(expense_date.eq.${cursor.sortKey},id.lt.${cursor.id})`,
+          );
+        }
         const { data, error } = await req;
         if (error) throw error;
-        if (searchRequestIdRef.current !== myRequestId) return;
-        const mapped: SearchResultItem[] = (data || []).map((e: any) => {
+        const rows = data || [];
+        const more = rows.length > PAGE_SIZE;
+        const sliced = more ? rows.slice(0, PAGE_SIZE) : rows;
+        const last = sliced[sliced.length - 1] as { expense_date?: string; id?: string } | undefined;
+        const items: SearchResultItem[] = sliced.map((e: any) => {
           const siteName = Array.isArray(e.sites) ? e.sites[0]?.name : e.sites?.name;
           return {
             id: e.id,
@@ -150,8 +182,28 @@ export default function SmartSearchScreen() {
             amount: Number(e.amount || 0),
           };
         });
-        setResults(mapped);
+        return {
+          items,
+          hasMore: more,
+          nextCursor: more && last?.expense_date && last?.id ? { sortKey: last.expense_date, id: last.id } : null,
+        };
       }
+    },
+    [debouncedQuery, activeTab],
+  );
+
+  const runSearch = useCallback(async () => {
+    const myRequestId = ++searchRequestIdRef.current;
+    setLoading(true);
+    setSearchError(null);
+    cursorRef.current = null;
+    setHasMore(false);
+    try {
+      const page = await fetchSearchPage(null);
+      if (searchRequestIdRef.current !== myRequestId) return;
+      cursorRef.current = page.nextCursor;
+      setHasMore(page.hasMore);
+      setResults(page.items);
     } catch (err) {
       if (searchRequestIdRef.current !== myRequestId) return;
       setResults([]);
@@ -161,7 +213,36 @@ export default function SmartSearchScreen() {
         setLoading(false);
       }
     }
-  }, [debouncedQuery, activeTab, limit]);
+  }, [fetchSearchPage]);
+
+  const loadMoreResults = useCallback(async () => {
+    if (loading || loadingMore || !hasMore || isFetchingMoreRef.current) return;
+    if (activeTab === 'stock') {
+      const nextSlice = stockAllRef.current.slice(results.length, results.length + PAGE_SIZE);
+      setResults((prev) => [...prev, ...nextSlice]);
+      setHasMore(results.length + nextSlice.length < stockAllRef.current.length);
+      return;
+    }
+    if (!cursorRef.current) return;
+    const myRequestId = searchRequestIdRef.current;
+    isFetchingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const page = await fetchSearchPage(cursorRef.current);
+      if (searchRequestIdRef.current !== myRequestId) return;
+      cursorRef.current = page.nextCursor;
+      setHasMore(page.hasMore);
+      setResults((prev) => {
+        const seen = new Set(prev.map((r) => r.id));
+        return [...prev, ...page.items.filter((r) => !seen.has(r.id))];
+      });
+    } catch {
+      // Non-fatal pagination error
+    } finally {
+      setLoadingMore(false);
+      isFetchingMoreRef.current = false;
+    }
+  }, [loading, loadingMore, hasMore, activeTab, results.length, fetchSearchPage]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -206,7 +287,17 @@ export default function SmartSearchScreen() {
             return (
               <Pressable
                 key={t.key}
-                onPress={() => setActiveTab(t.key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={t.label}
+                onPress={() => {
+                  if (t.key !== activeTab) {
+                    setActiveTab(t.key);
+                    cursorRef.current = null;
+                    setHasMore(false);
+                    setResults([]);
+                  }
+                }}
                 style={[styles.tabBtn, active && styles.tabBtnActive]}
               >
                 <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
@@ -233,10 +324,12 @@ export default function SmartSearchScreen() {
           windowSize={7}
           contentContainerStyle={styles.listContent}
           onEndReached={() => {
-            if (results.length >= limit) setLimit((l) => l + PAGE_SIZE);
+            if (hasMore && !loadingMore) {
+              void loadMoreResults();
+            }
           }}
           onEndReachedThreshold={0.4}
-          ListFooterComponent={loading && results.length > 0 ? <SearchResultsSkeleton count={2} /> : null}
+          ListFooterComponent={loadingMore ? <SearchResultsSkeleton count={2} /> : null}
           renderItem={({ item }) => (
             <Pressable
               onPress={() => handlePressResult(item)}

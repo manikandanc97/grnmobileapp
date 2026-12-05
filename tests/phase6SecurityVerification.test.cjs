@@ -120,7 +120,7 @@ test('Phase 6: getMaterialsWithCache filters soft-deleted sites online and offli
 
   const onlineResult = await getMaterialsWithCache(undefined, userId);
   assert.equal(onlineResult.data.length, 1);
-  assert.equal(capturedSelects[0], '*, sites!inner(name, deleted_at)');
+  assert.ok(capturedSelects[0].includes('sites!inner(name, deleted_at)'));
   assert.deepEqual(capturedIsCalls, [
     ['deleted_at', null],
     ['sites.deleted_at', null],

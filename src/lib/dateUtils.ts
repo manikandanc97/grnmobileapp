@@ -1,7 +1,22 @@
-import { parseISO, startOfMonth, startOfWeek, endOfWeek, addMonths, subMonths } from 'date-fns';
+import { parseISO, startOfMonth, startOfWeek, endOfWeek, addMonths, subMonths, subDays } from 'date-fns';
 import { toZonedTime, formatInTimeZone } from 'date-fns-tz';
 
 const TIMEZONE = 'Asia/Kolkata';
+
+/**
+ * Strictly validates a calendar date (year, month 1-12, day 1-31) including leap years.
+ */
+export function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) {
+    return false;
+  }
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const daysInMonth = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= daysInMonth[month - 1];
+}
 
 /**
  * Returns the current date in the target timezone as a local Date object 
@@ -53,13 +68,14 @@ export const parseSafeDate = (dateStr?: string | null): Date | null => {
   if (!trimmed) return null;
 
   try {
-    // If format is strictly YYYY-MM-DD, treat as a local calendar date
+    // If format is strictly YYYY-MM-DD, validate calendar date and treat as a local calendar date
     const exactMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (exactMatch) {
       const year = parseInt(exactMatch[1], 10);
-      const month = parseInt(exactMatch[2], 10) - 1;
+      const month = parseInt(exactMatch[2], 10);
       const day = parseInt(exactMatch[3], 10);
-      return new Date(year, month, day, 0, 0, 0, 0);
+      if (!isValidCalendarDate(year, month, day)) return null;
+      return new Date(year, month - 1, day, 0, 0, 0, 0);
     }
     const parsed = parseISO(trimmed);
     if (!isNaN(parsed.getTime())) {
@@ -91,15 +107,21 @@ export const isDateWithinInterval = (
 
 /**
  * Normalizes any date input (string YYYY-MM-DD or ISO) into a strict local DATE string 'YYYY-MM-DD'
- * in Asia/Kolkata timezone.
+ * in Asia/Kolkata timezone. Rejects impossible calendar dates (e.g. 2026-02-31).
  */
 export const normalizeExpenseDateStr = (dateStr?: string | null): string | null => {
   if (!dateStr || typeof dateStr !== 'string') return null;
   const trimmed = dateStr.trim();
   if (!trimmed) return null;
-  // Only treat exact YYYY-MM-DD as a pure calendar date; full ISO timestamps must be converted to local timezone
+  // Only treat exact YYYY-MM-DD as a pure calendar date; full ISO timestamps must be converted to Asia/Kolkata
   const exactMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (exactMatch) return `${exactMatch[1]}-${exactMatch[2]}-${exactMatch[3]}`;
+  if (exactMatch) {
+    const year = parseInt(exactMatch[1], 10);
+    const month = parseInt(exactMatch[2], 10);
+    const day = parseInt(exactMatch[3], 10);
+    if (!isValidCalendarDate(year, month, day)) return null;
+    return `${exactMatch[1]}-${exactMatch[2]}-${exactMatch[3]}`;
+  }
   const parsed = parseISO(trimmed);
   if (!isNaN(parsed.getTime())) {
     return formatInTimeZone(parsed, TIMEZONE, 'yyyy-MM-dd');
@@ -108,6 +130,44 @@ export const normalizeExpenseDateStr = (dateStr?: string | null): string | null 
   if (!isNaN(fallback.getTime())) {
     return formatInTimeZone(fallback, TIMEZONE, 'yyyy-MM-dd');
   }
+  return null;
+};
+
+/**
+ * Strictly parses user date input (DD/MM/YYYY, YYYY-MM-DD, or ISO timestamp) into YYYY-MM-DD
+ * in Asia/Kolkata timezone, validating calendar bounds and leap years.
+ */
+export const parseStrictDateInput = (value?: string | null): string | null => {
+  if (!value || typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  // DD/MM/YYYY, DD-MM-YYYY, or DD.MM.YYYY
+  const dmyMatch = trimmed.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (dmyMatch) {
+    const day = parseInt(dmyMatch[1], 10);
+    const month = parseInt(dmyMatch[2], 10);
+    const year = parseInt(dmyMatch[3], 10);
+    if (!isValidCalendarDate(year, month, day)) return null;
+    return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
+  // YYYY/MM/DD, YYYY-MM-DD, or YYYY.MM.DD
+  const ymdMatch = trimmed.match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/);
+  if (ymdMatch) {
+    const year = parseInt(ymdMatch[1], 10);
+    const month = parseInt(ymdMatch[2], 10);
+    const day = parseInt(ymdMatch[3], 10);
+    if (!isValidCalendarDate(year, month, day)) return null;
+    return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
+  // Full ISO timestamp -> convert to Asia/Kolkata calendar date
+  const parsed = parseISO(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    return formatInTimeZone(parsed, TIMEZONE, 'yyyy-MM-dd');
+  }
+
   return null;
 };
 
@@ -207,18 +267,15 @@ export const formatLocalDateStr = (d: Date): string => {
 };
 
 /**
- * Returns today's local date as YYYY-MM-DD.
+ * Returns today's business date as YYYY-MM-DD in Asia/Kolkata timezone.
  */
-export const getTodayLocalDateStr = (): string => formatLocalDateStr(new Date());
+export const getTodayLocalDateStr = (): string => formatInTimeZone(new Date(), TIMEZONE, 'yyyy-MM-dd');
 
 /**
- * Returns yesterday's local date as YYYY-MM-DD.
+ * Returns yesterday's business date as YYYY-MM-DD in Asia/Kolkata timezone.
  */
-export const getYesterdayLocalDateStr = (): string => {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  return formatLocalDateStr(d);
-};
+export const getYesterdayLocalDateStr = (): string =>
+  formatInTimeZone(subDays(new Date(), 1), TIMEZONE, 'yyyy-MM-dd');
 
 /**
  * Formats a YYYY-MM-DD string as human-readable e.g. "03 Dec 2026".

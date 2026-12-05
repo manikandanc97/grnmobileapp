@@ -8,6 +8,7 @@ import {
   RefreshControl,
   Modal,
   TextInput,
+  ActivityIndicator,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -69,8 +70,23 @@ export default function MaterialsScreen() {
   const [activeCategory, setActiveCategory] = useState<string>('All');
   const allCategories = useMemo(() => ['All', ...categories], [categories]);
 
-  const { materials, loading: materialsLoading, refreshing, error, isOffline, isCached, lastUpdated, onRefresh, refetch } =
-    useMaterials(selectedSiteId || undefined, { enabled: Boolean(selectedSiteId) });
+  const {
+    materials,
+    loading: materialsLoading,
+    loadingMore,
+    hasMore,
+    refreshing,
+    error,
+    isOffline,
+    isCached,
+    lastUpdated,
+    onRefresh,
+    refetch,
+    loadMore,
+  } = useMaterials(selectedSiteId || undefined, {
+    enabled: Boolean(selectedSiteId),
+    paginated: activeTab === 'history',
+  });
   const loading = (!selectedSiteId && sitesLoading) || materialsLoading;
 
   const [movements, setMovements] = useState<MaterialMovementRow[]>([]);
@@ -139,11 +155,22 @@ export default function MaterialsScreen() {
   const [movementQty, setMovementQty] = useState('');
   const [movementRemarks, setMovementRemarks] = useState('');
   const [savingMovement, setSavingMovement] = useState(false);
+  const savingMovementRef = useRef(false);
 
   const handleSaveMovement = async () => {
-    if (!movementTarget || savingMovement) return;
-    const qty = parseFloat(movementQty);
-    if (!Number.isFinite(qty) || qty <= 0) {
+    if (!movementTarget || savingMovementRef.current || savingMovement) return;
+    const trimmedQty = movementQty.trim();
+    const isSignedPattern = movementType === 'ADJUSTMENT' ? /^-?\d+(\.\d+)?$/ : /^\d+(\.\d+)?$/;
+    const qty = Number(trimmedQty);
+    if (!trimmedQty || !isSignedPattern.test(trimmedQty) || !Number.isFinite(qty)) {
+      toast.error('Invalid Quantity', 'Enter a valid quantity.');
+      return;
+    }
+    if (movementType === 'ADJUSTMENT' && qty === 0) {
+      toast.error('Invalid Quantity', 'Adjustment quantity cannot be zero.');
+      return;
+    }
+    if (movementType !== 'ADJUSTMENT' && qty <= 0) {
       toast.error('Invalid Quantity', 'Enter a positive quantity.');
       return;
     }
@@ -151,6 +178,11 @@ export default function MaterialsScreen() {
       toast.error('Insufficient Stock', `Only ${movementTarget.availableQuantity} ${movementTarget.unit} available.`);
       return;
     }
+    if (movementType === 'ADJUSTMENT' && qty < 0 && movementTarget.availableQuantity + qty < 0) {
+      toast.error('Insufficient Stock', `Only ${movementTarget.availableQuantity} ${movementTarget.unit} available.`);
+      return;
+    }
+    savingMovementRef.current = true;
     setSavingMovement(true);
     try {
       await recordMaterialMovement({
@@ -169,6 +201,7 @@ export default function MaterialsScreen() {
     } catch (err) {
       toast.error('Update Failed', parseAppError(err, 'Could not record stock movement.').message);
     } finally {
+      savingMovementRef.current = false;
       setSavingMovement(false);
     }
   };
@@ -320,6 +353,19 @@ export default function MaterialsScreen() {
               </View>
             </View>
           )}
+          onEndReached={() => {
+            if (hasMore && !loadingMore) {
+              void loadMore();
+            }
+          }}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={{ paddingVertical: Spacing.md, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color={Colors.light.brand} />
+              </View>
+            ) : null
+          }
           ListEmptyComponent={
             <EmptyState
               title="No stock items"
@@ -368,6 +414,19 @@ export default function MaterialsScreen() {
               </View>
             </View>
           )}
+          onEndReached={() => {
+            if (hasMore && !loadingMore) {
+              void loadMore();
+            }
+          }}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={{ paddingVertical: Spacing.md, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color={Colors.light.brand} />
+              </View>
+            ) : null
+          }
           ListEmptyComponent={
             <EmptyState
               title="No purchases found"

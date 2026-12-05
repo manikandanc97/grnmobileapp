@@ -6,7 +6,7 @@ import { offlineQueue } from './offlineQueue';
 import { networkStatus } from './networkStatus';
 import { calculateRecordLaborCount, hasExtraLaborShifts, WORKER_ROLES } from '@/lib/laborShifts';
 import { dataSync } from '@/lib/dataSync';
-import { dedupeInFlight, getWithShortTtl } from '@/lib/requestCache';
+import { dedupeInFlight, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
 
 export {
   WORKER_ROLES,
@@ -17,15 +17,23 @@ export {
   readLumpSumEntries,
 } from '@/lib/laborShifts';
 
+export const SITE_LABOR_COLUMNS =
+  'id, owner_id, site_id, work_date, mason_count, mason_rate, men_helper_count, men_helper_rate, women_helper_count, women_helper_rate, painter_count, painter_rate, carpenter_count, carpenter_rate, plumber_count, plumber_rate, electrician_count, electrician_rate, bar_bender_count, bar_bender_rate, welder_count, welder_rate, flooring_count, flooring_rate, shift_counts, lump_sum_entries, created_at, updated_at';
+
 export type SiteLaborDailyRow = Database['public']['Tables']['site_labor_daily']['Row'];
 export type SiteLaborDailyInsert = Database['public']['Tables']['site_labor_daily']['Insert'];
 export type SiteLaborDailyUpdate = Database['public']['Tables']['site_labor_daily']['Update'];
 
 async function resolveUserId(userId?: string): Promise<string> {
-  if (userId) return userId;
   try {
-    const { data } = await supabase.auth.getSession();
-    return data.session?.user?.id || '';
+    const authApi = (supabase as unknown as { auth?: { getSession?: () => Promise<{ data?: { session?: { user?: { id?: string } } } }> } })?.auth;
+    if (!authApi?.getSession) return userId || '';
+    const { data } = await authApi.getSession();
+    const sessionUserId = data?.session?.user?.id || '';
+    if (userId && sessionUserId && userId !== sessionUserId) {
+      return '';
+    }
+    return sessionUserId || userId || '';
   } catch {
     return '';
   }
@@ -55,7 +63,7 @@ export async function getSiteLaborByDate(
       try {
         const { data, error } = await supabase
           .from('site_labor_daily')
-          .select('*')
+          .select(SITE_LABOR_COLUMNS)
           .eq('site_id', siteId)
           .eq('work_date', dateStr)
           .maybeSingle();
@@ -129,7 +137,7 @@ export async function getSiteLaborHistory(
         try {
           let query = supabase
             .from('site_labor_daily')
-            .select('*')
+            .select(SITE_LABOR_COLUMNS)
             .eq('site_id', siteId)
             .order('work_date', { ascending: false });
 
@@ -434,7 +442,7 @@ export async function updateSiteLabor(id: string, data: SiteLaborDailyUpdate, us
 export async function getMostRecentSiteLabor(siteId: string): Promise<SiteLaborDailyRow | null> {
   const { data, error } = await supabase
     .from('site_labor_daily')
-    .select('*')
+    .select(SITE_LABOR_COLUMNS)
     .eq('site_id', siteId)
     .order('work_date', { ascending: false })
     .limit(1)
@@ -467,47 +475,57 @@ export async function getMostRecentSiteLabor(siteId: string): Promise<SiteLaborD
   };
 }
 
+const WAGE_RATE_CACHE_TTL_MS = 5 * 60 * 1000;
+
 /**
  * Get site-specific default wage rates.
- * Checks site-specific persistent storage first, then falls back to the most recent labor entry for this specific site,
- * ensuring each site has its own completely independent rate setup.
+ * Refreshes from server when online if cache is missing, stale, or expired,
+ * while falling back to site-isolated durable cache when offline.
+ * Never retroactively alters historical attendance records.
  */
 export async function getSiteWageRates(
   siteId: string,
-  userId?: string
+  userId?: string,
+  forceRefresh = false,
 ): Promise<Record<string, number>> {
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `site_wage_rates_${siteId}`;
+  const cached = currentUserId
+    ? await offlineStorage.get<Record<string, number>>(currentUserId, cacheKey)
+    : null;
 
-  // 1. Check site-isolated local durable cache
-  if (currentUserId) {
-    const cached = await offlineStorage.get<Record<string, number>>(currentUserId, cacheKey);
-    if (cached && cached.data) {
-      return cached.data;
-    }
-  }
+  const isConnected = networkStatus.getNetworkState().isConnected;
+  const cachedAtMs = cached?.cachedAt ? Date.parse(cached.cachedAt) : NaN;
+  const isExpired = !Number.isFinite(cachedAtMs) || Date.now() - cachedAtMs > WAGE_RATE_CACHE_TTL_MS;
+  const shouldFetchOnline =
+    isConnected && (forceRefresh || dataSync.isStale('site_labor') || !cached?.data || isExpired);
 
-  // 2. Query recent labor entry for this specific site
-  try {
-    const recent = await getMostRecentSiteLabor(siteId);
-    if (recent) {
-      const rates: Record<string, number> = {};
-      WORKER_ROLES.forEach((role) => {
-        const val = Number((recent as any)[role.rateKey]);
-        rates[role.rateKey] = Number.isFinite(val) && val > 0 ? val : role.defaultRate;
-      });
-      if (currentUserId) {
-        await offlineStorage.set(currentUserId, cacheKey, rates);
+  if (shouldFetchOnline) {
+    try {
+      const recent = await getMostRecentSiteLabor(siteId);
+      if (recent) {
+        const rates: Record<string, number> = {};
+        WORKER_ROLES.forEach((role) => {
+          const val = Number((recent as any)[role.rateKey]);
+          rates[role.rateKey] = Number.isFinite(val) && val > 0 ? val : role.defaultRate;
+        });
+        if (currentUserId) {
+          await offlineStorage.set(currentUserId, cacheKey, rates);
+        }
+        return rates;
       }
-      return rates;
-    }
-  } catch (err) {
-    if (__DEV__) {
-      console.warn('[siteLabor] Error fetching recent rates for site:', siteId, err);
+    } catch (err) {
+      if (__DEV__) {
+        console.warn('[siteLabor] Error fetching recent rates for site:', siteId, err);
+      }
     }
   }
 
-  // 3. Fallback to default roles
+  if (cached && cached.data) {
+    return cached.data;
+  }
+
+  // Fallback to default roles
   const defaultRates: Record<string, number> = {};
   WORKER_ROLES.forEach((role) => {
     defaultRates[role.rateKey] = role.defaultRate;
@@ -517,6 +535,7 @@ export async function getSiteWageRates(
 
 /**
  * Save site-specific wage rates so that ONLY this particular site's default rates are updated.
+ * Historical attendance records retain their own stored rates.
  */
 export async function saveSiteWageRates(
   siteId: string,
@@ -528,6 +547,8 @@ export async function saveSiteWageRates(
 
   if (currentUserId) {
     await offlineStorage.set(currentUserId, cacheKey, rates);
+    invalidateRequestCache(`site_wage_rates_${siteId}`, currentUserId);
+    invalidateRequestCache(`site_labor_`, currentUserId);
   }
 
   dataSync.notify({

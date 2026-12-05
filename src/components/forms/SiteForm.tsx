@@ -128,12 +128,22 @@ export function SiteForm({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [errorDialogMessage, setErrorDialogMessage] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<'load' | 'photo' | 'submit' | null>(null);
   const [showSuccess, setShowSuccess] = useState(false);
   const [savedSiteName, setSavedSiteName] = useState('');
 
   // Field refs for focus chaining
   const locationInputRef = useRef<TextInput>(null);
   const budgetInputRef = useRef<TextInput>(null);
+  const isMountedRef = useRef(true);
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Fetch initial site data if editing and not provided
   useEffect(() => {
@@ -166,6 +176,7 @@ export function SiteForm({
         } catch (err) {
           console.error('[SiteForm] Load error:', err);
           if (isMounted) {
+            setErrorKind('load');
             setErrorDialogMessage('Failed to load site information.');
           }
         } finally {
@@ -210,8 +221,9 @@ export function SiteForm({
   };
 
   const handleSubmit = async () => {
-    if (!validate() || isSubmitting) return;
+    if (submittingRef.current || isSubmitting || !validate()) return;
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     const siteName = name.trim();
 
@@ -226,7 +238,7 @@ export function SiteForm({
           location: location.trim(),
           type: projectType,
           startDate: startDate.trim() || undefined,
-          expectedCompletion: expectedCompletion.trim() || undefined,
+          expectedCompletion: expectedCompletion.trim(),
           budget: budget.trim() || undefined,
         });
 
@@ -273,8 +285,10 @@ export function SiteForm({
             const newPath = await uploadAndAttachSiteCoverImage(result.id, pendingLocalUri);
             result = { ...result, cover_image_path: newPath };
           } catch (uploadErr) {
+            if (!isMountedRef.current) return;
             setRetrySiteId(result.id);
             setUploadingPhoto(false);
+            submittingRef.current = false;
             setIsSubmitting(false);
             const uploadMsg =
               uploadErr instanceof Error ? uploadErr.message : 'Failed to upload site photo.';
@@ -300,12 +314,14 @@ export function SiteForm({
             );
             return;
           } finally {
-            setUploadingPhoto(false);
+            if (isMountedRef.current) setUploadingPhoto(false);
           }
         }
       }
 
+      if (!isMountedRef.current) return;
       Keyboard.dismiss();
+      submittingRef.current = false;
       setIsSubmitting(false);
       setSavedSiteName(siteName);
       toast.success(
@@ -317,12 +333,15 @@ export function SiteForm({
         onSuccess(result);
       }
     } catch (err) {
+      submittingRef.current = false;
+      if (!isMountedRef.current) return;
       const msg =
         err instanceof Error
           ? err.message
           : isEdit
           ? 'Failed to update site.'
           : 'Failed to create site.';
+      setErrorKind('submit');
       setErrorDialogMessage(msg);
       setIsSubmitting(false);
     }
@@ -365,6 +384,22 @@ export function SiteForm({
     removeRequested,
   ]);
 
+  const hasUnsavedChanges = isEdit
+    ? hasChanges
+    : Boolean(name.trim() || location.trim() || budget.trim() || startDate.trim() || expectedCompletion.trim() || pendingLocalUri);
+
+  const handleCancel = () => {
+    if (isSubmitting) return;
+    if (hasUnsavedChanges) {
+      Alert.alert('Discard Changes?', 'You have unsaved changes. Are you sure you want to leave?', [
+        { text: 'Keep Editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: () => router.back() },
+      ]);
+      return;
+    }
+    router.back();
+  };
+
   if (isLoadingInitial) {
     return (
       <FormScreen
@@ -391,7 +426,7 @@ export function SiteForm({
           <Button
             title="Cancel"
             variant="secondary"
-            onPress={() => router.back()}
+            onPress={handleCancel}
             disabled={isSubmitting}
           />
           <Button
@@ -605,8 +640,11 @@ export function SiteForm({
       <ErrorDialog
         visible={Boolean(errorDialogMessage)}
         message={errorDialogMessage || 'Something went wrong.'}
-        onClose={() => setErrorDialogMessage(null)}
-        onRetry={handleSubmit}
+        onClose={() => {
+          setErrorDialogMessage(null);
+          setErrorKind(null);
+        }}
+        onRetry={errorKind === 'submit' ? handleSubmit : undefined}
       />
 
       <SiteImageActionSheet
@@ -621,6 +659,7 @@ export function SiteForm({
               setRemoveRequested(false);
             }
           } catch (err) {
+            setErrorKind('photo');
             setErrorDialogMessage(err instanceof Error ? err.message : 'Unable to capture photo.');
           }
         }}
@@ -632,10 +671,14 @@ export function SiteForm({
               setRemoveRequested(false);
             }
           } catch (err) {
+            setErrorKind('photo');
             setErrorDialogMessage(err instanceof Error ? err.message : 'Unable to select photo.');
           }
         }}
-        onRemovePhoto={() => setShowRemovePhotoConfirm(true)}
+        onRemovePhoto={() => {
+          setPhotoSheetVisible(false);
+          setShowRemovePhotoConfirm(true);
+        }}
       />
 
       <ConfirmDeleteDialog

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -39,6 +39,7 @@ import { formatLocalDateStr } from '@/lib/dateUtils';
 import {
   PeriodFilter,
   computeReportDateRange,
+  validateReportDateRange,
   isMaterialInReportRange,
   isDateStrInRange,
   aggregateSiteCostSummary,
@@ -84,6 +85,11 @@ export default function ReportsScreen() {
   const [customEnd, setCustomEnd] = useState<string>(() => formatLocalDateStr(new Date()));
   const [pickingDateFor, setPickingDateFor] = useState<'start' | 'end' | null>(null);
 
+  const dateRangeValidation = useMemo(() => {
+    if (period !== 'custom') return { valid: true };
+    return validateReportDateRange(customStart, customEnd);
+  }, [period, customStart, customEnd]);
+
   const dateRange = useMemo(
     () => computeReportDateRange(period, customStart, customEnd),
     [period, customStart, customEnd]
@@ -97,9 +103,19 @@ export default function ReportsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const hasLoadedOnceRef = useRef(false);
+  const requestIdRef = useRef(0);
 
   const fetchReportData = useCallback(async () => {
-    setLoading(true);
+    if (period === 'custom' && !dateRangeValidation.valid) {
+      setError(dateRangeValidation.error || 'Start date cannot be after end date.');
+      setLoading(false);
+      return;
+    }
+    const myRequestId = ++requestIdRef.current;
+    if (!hasLoadedOnceRef.current) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const siteFilter = selectedSiteId === 'all' ? undefined : selectedSiteId;
@@ -123,6 +139,7 @@ export default function ReportsScreen() {
           : getSitesWithCache(userId).then((r) => r.data),
       ]);
 
+      if (requestIdRef.current !== myRequestId) return;
       if (laborRes.error) throw laborRes.error;
 
       const mats = matsRes.data;
@@ -139,16 +156,19 @@ export default function ReportsScreen() {
         )
       );
       setExpenses(
-        exps.filter(
-          (e) => activeSiteIds.has(e.site_id) && isDateStrInRange(e.expense_date, dateRange)
-        )
+        exps.filter((e) => activeSiteIds.has(e.site_id) && isDateStrInRange(e.expense_date, dateRange))
       );
+      hasLoadedOnceRef.current = true;
     } catch (err) {
-      setError(parseAppError(err, 'Failed to load report data.').message);
+      if (requestIdRef.current === myRequestId) {
+        setError(parseAppError(err, 'Failed to load report data.').message);
+      }
     } finally {
-      setLoading(false);
+      if (requestIdRef.current === myRequestId) {
+        setLoading(false);
+      }
     }
-  }, [selectedSiteId, dateRange, userId]);
+  }, [selectedSiteId, dateRange, userId, period, dateRangeValidation]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect

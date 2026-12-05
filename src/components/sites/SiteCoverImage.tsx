@@ -14,7 +14,7 @@ interface SiteCoverImageProps {
   fallback?: React.ReactNode;
 }
 
-export function SiteCoverImage({
+export const SiteCoverImage = React.memo(function SiteCoverImage({
   coverImagePath,
   fallbackUrl,
   localUri,
@@ -86,7 +86,7 @@ export function SiteCoverImage({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrap: {

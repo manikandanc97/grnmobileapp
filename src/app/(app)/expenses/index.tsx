@@ -5,6 +5,9 @@ import {
   FlatList,
   RefreshControl,
   Pressable,
+  Platform,
+  ActivityIndicator,
+  Text,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Plus, IndianRupee } from 'lucide-react-native';
@@ -108,6 +111,8 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
     router.push({ pathname: '/(app)/expenses/edit', params: { id: expense.id } } as never);
   }, []);
 
+  const expenseKeyExtractor = useCallback((item: ExpenseItem) => item.id, []);
+
   const handleDeleteExpensePress = useCallback((expense: ExpenseItem) => {
     setExpenseToDelete(expense);
   }, []);
@@ -132,14 +137,19 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
   const {
     expenses,
     loading,
-    error,
+    loadingMore,
+    hasMore,
     refreshing,
+    error,
     isOffline,
     isCached,
+    isPartialCache,
+    summaryStats,
     lastUpdated,
     refetch,
     onRefresh,
-  } = useExpenses(siteId);
+    loadMore,
+  } = useExpenses(siteId, { paginated: true });
 
   // Map to ExpenseItem for the existing UI components, excluding soft-deleted sites
   const mappedExpenses = useMemo<ExpenseItem[]>(() => {
@@ -195,8 +205,11 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
     });
   }, [mappedExpenses, selectedCategory, selectedPaymentStatus, siteId, searchQuery, selectedPeriod, customStartDate, customEndDate]);
 
-  // Derived state (stats)
+  // Derived state (stats) — prefer full-dataset server summary when paginated; never compute complete totals from a truncated offline cache
   const stats = useMemo(() => {
+    if (summaryStats) {
+      return summaryStats;
+    }
     const totalAmount = mappedExpenses.reduce((sum, e) => sum + (e.amount || 0), 0);
     const thisMonthAmount = mappedExpenses
       .filter((e) => isDateInCurrentMonth(e.expenseDate))
@@ -207,7 +220,7 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
     const activeSites = new Set(mappedExpenses.map((e) => e.siteId).filter(Boolean)).size;
 
     return { totalAmount, thisMonthAmount, pendingAmount, activeSites };
-  }, [mappedExpenses]);
+  }, [mappedExpenses, summaryStats]);
 
   const renderExpense = ({ item }: { item: ExpenseItem }) => (
     <ExpenseCard
@@ -220,9 +233,15 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
 
   const renderHeader = () => {
     if (loading || error) return null;
+
     return (
       <View style={styles.listHeaderContainer}>
-        {!siteId && (
+        {isPartialCache && !summaryStats && (
+          <Text style={{ color: Colors.light.textMuted, fontSize: 12, marginBottom: Spacing.xs }}>
+            Showing partial offline cache (latest 500 records). Connect to refresh complete totals.
+          </Text>
+        )}
+        {!siteId && !(isPartialCache && !summaryStats) && (
           <ExpenseSummaryCard
             {...stats}
             isThisMonthSelected={selectedPeriod === 'This Month'}
@@ -324,11 +343,12 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
           )}
           <FlatList
             data={filteredExpenses}
-            keyExtractor={(item) => item.id}
+            keyExtractor={expenseKeyExtractor}
             renderItem={renderExpense}
             initialNumToRender={10}
             maxToRenderPerBatch={10}
             windowSize={7}
+            removeClippedSubviews={Platform.OS === 'android'}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
             ListHeaderComponent={renderHeader}
@@ -339,6 +359,19 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
                 tintColor={Colors.light.primary}
                 colors={[Colors.light.primary]}
               />
+            }
+            onEndReached={() => {
+              if (hasMore && !loadingMore) {
+                void loadMore();
+              }
+            }}
+            onEndReachedThreshold={0.4}
+            ListFooterComponent={
+              loadingMore ? (
+                <View style={{ paddingVertical: Spacing.md, alignItems: 'center' }}>
+                  <ActivityIndicator size="small" color={Colors.light.primary} />
+                </View>
+              ) : null
             }
             ListEmptyComponent={() => (
               <View style={styles.emptyContainer}>

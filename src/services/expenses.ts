@@ -2,7 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { Database, SiteRow } from '@/types/database';
 import { formatDatabaseError } from './sites';
 import { dataSync } from '@/lib/dataSync';
-import { getWithShortTtl } from '@/lib/requestCache';
+import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
 import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
@@ -37,10 +37,13 @@ export function getExpenseSiteName(expense: ExpenseWithSite): string {
  */
 
 async function resolveUserId(userId?: string): Promise<string> {
-  if (userId) return userId;
   try {
     const { data } = await supabase.auth.getSession();
-    return data.session?.user?.id || '';
+    const sessionUserId = data.session?.user?.id || '';
+    if (userId && sessionUserId && userId !== sessionUserId) {
+      return '';
+    }
+    return sessionUserId || userId || '';
   } catch {
     return '';
   }
@@ -50,6 +53,8 @@ export interface ExpensesFetchResult {
   data: ExpenseWithSite[];
   isCached: boolean;
   cachedAt: string | null;
+  isPartialCache?: boolean;
+  totalCount?: number;
 }
 
 async function filterCachedExpensesByActiveSites(
@@ -57,22 +62,157 @@ async function filterCachedExpensesByActiveSites(
   items: ExpenseWithSite[],
 ): Promise<ExpenseWithSite[]> {
   try {
-    const sitesCached = await offlineStorage.get<SiteRow[]>(userId, 'sites_list');
+    const [sitesCached, pendingDeletes] = await Promise.all([
+      offlineStorage.get<SiteRow[]>(userId, 'sites_list'),
+      offlineQueue.getPendingDeleteIds ? offlineQueue.getPendingDeleteIds(userId, 'expenses') : Promise.resolve(new Set<string>()),
+    ]);
+    let filtered = items;
+    if (pendingDeletes.size > 0) {
+      filtered = filtered.filter((e) => !pendingDeletes.has(e.id));
+    }
     if (!sitesCached || !Array.isArray(sitesCached.data)) {
-      return items;
+      return filtered;
     }
     const activeSiteIds = new Set(
       sitesCached.data.filter((s) => !s.deleted_at).map((s) => s.id),
     );
-    return items.filter((e) => activeSiteIds.has(e.site_id));
+    return filtered.filter((e) => activeSiteIds.has(e.site_id));
   } catch {
     return items;
+  }
+}
+
+async function upsertExpenseInOfflineCaches(userId: string, row: ExpenseWithSite): Promise<void> {
+  if (!userId || !row?.id) return;
+  try {
+    await offlineStorage.set(userId, `expense_${row.id}`, row);
+    const listKeys = ['expenses_all', ...(row.site_id ? [`expenses_${row.site_id}`] : [])];
+    await Promise.all(
+      listKeys.map(async (key) => {
+        const cached = await offlineStorage.get<ExpenseWithSite[]>(userId, key);
+        const list = Array.isArray(cached?.data) ? cached.data : [];
+        const exists = list.some((e) => e.id === row.id);
+        const nextList = exists
+          ? list.map((e) => (e.id === row.id ? { ...e, ...row } : e))
+          : [row, ...list];
+        await offlineStorage.set(userId, key, nextList);
+      }),
+    );
+  } catch {
+    // Non-fatal cache sync error
+  }
+}
+
+async function removeExpenseFromOfflineCaches(userId: string, id: string, siteId?: string): Promise<void> {
+  if (!userId || !id) return;
+  try {
+    await offlineStorage.remove(userId, `expense_${id}`);
+    const listKeys = ['expenses_all', ...(siteId ? [`expenses_${siteId}`] : [])];
+    await Promise.all(
+      listKeys.map(async (key) => {
+        const cached = await offlineStorage.get<ExpenseWithSite[]>(userId, key);
+        if (!cached?.data || !Array.isArray(cached.data)) return;
+        await offlineStorage.set(
+          userId,
+          key,
+          cached.data.filter((e) => e.id !== id),
+        );
+      }),
+    );
+  } catch {
+    // Non-fatal cache cleanup error
   }
 }
 
 /**
  * Fetch all expenses with offline cache fallback, scoped to non-deleted sites.
  */
+export const EXPENSE_COLUMNS =
+  'id, owner_id, site_id, title, amount, category, vendor, payment_method, payment_status, reference, notes, expense_date, created_at, updated_at, deleted_at';
+
+export interface ExpensesPageResult {
+  items: ExpenseWithSite[];
+  nextCursor: { expenseDate: string; id: string } | null;
+  hasMore: boolean;
+}
+
+/**
+ * Fetch a deterministic cursor-paginated page of active expenses, reconciled with pending offline operations.
+ */
+export async function getExpensesPage(params?: {
+  siteId?: string;
+  userId?: string;
+  cursorDate?: string;
+  cursorId?: string;
+  limit?: number;
+}): Promise<ExpensesPageResult> {
+  const currentUserId = await resolveUserId(params?.userId);
+  const pageSize = Math.max(1, Math.min(params?.limit ?? 30, 100));
+  let query = supabase
+    .from('expenses')
+    .select(`${EXPENSE_COLUMNS}, sites!inner(name, deleted_at)`)
+    .is('deleted_at', null)
+    .is('sites.deleted_at', null)
+    .order('expense_date', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(pageSize + 1);
+
+  if (params?.siteId) {
+    query = query.eq('site_id', params.siteId);
+  }
+  if (params?.cursorDate && params?.cursorId) {
+    query = query.or(
+      `expense_date.lt.${params.cursorDate},and(expense_date.eq.${params.cursorDate},id.lt.${params.cursorId})`,
+    );
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(formatDatabaseError(error, 'Failed to fetch expenses page.'));
+  }
+
+  let items = ((data ?? []) as any[]) as ExpenseWithSite[];
+  const hasMore = items.length > pageSize;
+  items = hasMore ? items.slice(0, pageSize) : items;
+
+  if (currentUserId) {
+    const pendingDeletes = offlineQueue.getPendingDeleteIds
+      ? await offlineQueue.getPendingDeleteIds(currentUserId, 'expenses')
+      : new Set<string>();
+    if (pendingDeletes.size > 0) {
+      items = items.filter((e) => !pendingDeletes.has(e.id));
+    }
+    if (!params?.cursorDate && typeof offlineQueue.getQueue === 'function') {
+      const queue = await offlineQueue.getQueue(currentUserId);
+      const pendingCreates = queue
+        .filter(
+          (op) =>
+            op.entity_type === 'expenses' &&
+            op.operation_type === 'create' &&
+            (!params?.siteId || op.parent_id === params.siteId),
+        )
+        .map((op) => ({
+          ...op.payload,
+          id: op.entity_id,
+          owner_id: op.owner_id,
+          created_at: op.created_at,
+          updated_at: op.created_at,
+          deleted_at: null,
+          sites: { name: 'Site' },
+        })) as ExpenseWithSite[];
+      const seenIds = new Set(items.map((e) => e.id));
+      items = [...pendingCreates.filter((c) => !seenIds.has(c.id)), ...items];
+    }
+  }
+
+  const last = items[items.length - 1];
+  return {
+    items,
+    hasMore,
+    nextCursor: hasMore && last ? { expenseDate: last.expense_date, id: last.id } : null,
+  };
+}
+
 export async function getExpensesWithCache(
   siteId?: string,
   userId?: string,
@@ -92,30 +232,38 @@ export async function getExpensesWithCache(
       10_000,
       async () => {
         try {
-          let query = supabase
-            .from('expenses')
-            .select(`
-              *,
-              sites!inner (
-                name,
-                deleted_at
-              )
-            `)
-            .is('deleted_at', null)
-            .is('sites.deleted_at', null)
-            .order('expense_date', { ascending: false });
+          const startEpoch = getMutationEpoch(currentUserId, 'expenses');
+          let items = await fetchAllSupabasePages<ExpenseWithSite>(() => {
+            let query = supabase
+              .from('expenses')
+              .select(`${EXPENSE_COLUMNS}, sites!inner(name, deleted_at)`)
+              .is('deleted_at', null)
+              .is('sites.deleted_at', null)
+              .order('expense_date', { ascending: false })
+              .order('id', { ascending: false });
 
-          if (siteId) {
-            query = query.eq('site_id', siteId);
-          }
-
-          const { data, error } = await query;
-          if (error) throw error;
+            if (siteId) {
+              query = query.eq('site_id', siteId);
+            }
+            return query;
+          });
 
           networkStatus.confirmSupabaseReachable?.();
-          const items = (data as any) ?? [];
           if (currentUserId) {
-            await offlineStorage.set(currentUserId, cacheKey, items);
+            const pendingDeletes = offlineQueue.getPendingDeleteIds
+              ? await offlineQueue.getPendingDeleteIds(currentUserId, 'expenses')
+              : new Set<string>();
+            if (pendingDeletes.size > 0) {
+              items = items.filter((e) => !pendingDeletes.has(e.id));
+            }
+            if (getMutationEpoch(currentUserId, 'expenses') === startEpoch) {
+              await offlineStorage.set(currentUserId, cacheKey, items);
+            } else {
+              const newerCached = await offlineStorage.get<ExpenseWithSite[]>(currentUserId, cacheKey);
+              if (newerCached?.data) {
+                items = await filterCachedExpensesByActiveSites(currentUserId, newerCached.data);
+              }
+            }
           }
           return { data: items, isCached: false, cachedAt: null };
         } catch (err) {
@@ -126,7 +274,13 @@ export async function getExpensesWithCache(
             const cached = await offlineStorage.get<ExpenseWithSite[]>(currentUserId, cacheKey);
             if (cached && cached.data) {
               const scoped = await filterCachedExpensesByActiveSites(currentUserId, cached.data);
-              return { data: scoped, isCached: true, cachedAt: cached.cachedAt };
+              return {
+                data: scoped,
+                isCached: true,
+                cachedAt: cached.cachedAt,
+                isPartialCache: Boolean(cached.isTruncated),
+                totalCount: cached.totalCount,
+              };
             }
           }
           throw new Error(formatDatabaseError(err, 'Failed to fetch expenses.'));
@@ -205,11 +359,16 @@ export async function getExpenseById(id: string, userId?: string): Promise<Expen
  * Create a new expense with offline queue support
  */
 export async function createExpense(expense: ExpenseInsert, userId?: string): Promise<ExpenseWithSite> {
+  const amt = Number(expense.amount);
+  if (!Number.isFinite(amt) || amt <= 0) {
+    throw new Error('Expense amount must be a valid number greater than 0.');
+  }
   const currentUserId = await resolveUserId(userId || expense.owner_id);
   const expenseId = generateUUID();
 
   const insertPayload: ExpenseInsert = {
     ...expense,
+    amount: amt,
     id: expenseId,
     owner_id: currentUserId,
     category: normalizeExpenseCategory(expense.category),
@@ -218,6 +377,7 @@ export async function createExpense(expense: ExpenseInsert, userId?: string): Pr
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (!isConnected && currentUserId) {
+    bumpMutationEpoch(currentUserId, 'expenses');
     const optimisticRow: ExpenseWithSite = {
       ...(insertPayload as any),
       id: expenseId,
@@ -237,10 +397,9 @@ export async function createExpense(expense: ExpenseInsert, userId?: string): Pr
       parent_id: expense.site_id,
     });
 
-    const cacheKey = `expenses_${expense.site_id}`;
-    const cached = await offlineStorage.get<ExpenseWithSite[]>(currentUserId, cacheKey);
-    const list = cached?.data || [];
-    await offlineStorage.set(currentUserId, cacheKey, [optimisticRow, ...list]);
+    await upsertExpenseInOfflineCaches(currentUserId, optimisticRow);
+    invalidateRequestCache('expenses_', currentUserId);
+    invalidateRequestCache('dashboard_', currentUserId);
 
     dataSync.notify({ entity: 'expenses', action: 'create', payload: optimisticRow });
     return optimisticRow;
@@ -281,7 +440,10 @@ export async function createExpense(expense: ExpenseInsert, userId?: string): Pr
 
     const created = data as ExpenseWithSite;
     if (currentUserId) {
-      await offlineStorage.set(currentUserId, `expense_${created.id}`, created);
+      bumpMutationEpoch(currentUserId, 'expenses');
+      await upsertExpenseInOfflineCaches(currentUserId, created);
+      invalidateRequestCache('expenses_', currentUserId);
+      invalidateRequestCache('dashboard_', currentUserId);
     }
 
     dataSync.notify({ entity: 'expenses', action: 'create', payload: created });
@@ -302,6 +464,7 @@ export async function createExpense(expense: ExpenseInsert, userId?: string): Pr
       err?.message?.includes('timeout');
 
     if (isNetwork && currentUserId) {
+      bumpMutationEpoch(currentUserId, 'expenses');
       const optimisticRow: ExpenseWithSite = {
         ...(insertPayload as any),
         id: expenseId,
@@ -321,6 +484,10 @@ export async function createExpense(expense: ExpenseInsert, userId?: string): Pr
         parent_id: expense.site_id,
       });
 
+      await upsertExpenseInOfflineCaches(currentUserId, optimisticRow);
+      invalidateRequestCache('expenses_', currentUserId);
+      invalidateRequestCache('dashboard_', currentUserId);
+
       dataSync.notify({ entity: 'expenses', action: 'create', payload: optimisticRow });
       return optimisticRow;
     }
@@ -337,6 +504,12 @@ export async function updateExpense(
   params: Partial<ExpenseUpdate>,
   userId?: string,
 ): Promise<ExpenseWithSite> {
+  if (params.amount !== undefined) {
+    const amt = Number(params.amount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      throw new Error('Expense amount must be a valid number greater than 0.');
+    }
+  }
   const currentUserId = await resolveUserId(userId);
   const updatePayload: ExpenseUpdate = {
     ...params,
@@ -347,6 +520,7 @@ export async function updateExpense(
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (!isConnected && currentUserId) {
+    bumpMutationEpoch(currentUserId, 'expenses');
     await offlineQueue.enqueue({
       owner_id: currentUserId,
       entity_type: 'expenses',
@@ -358,7 +532,9 @@ export async function updateExpense(
 
     const cached = await offlineStorage.get<ExpenseWithSite>(currentUserId, `expense_${id}`);
     const updatedRow = { ...(cached?.data || {}), ...updatePayload, id } as ExpenseWithSite;
-    await offlineStorage.set(currentUserId, `expense_${id}`, updatedRow);
+    await upsertExpenseInOfflineCaches(currentUserId, updatedRow);
+    invalidateRequestCache('expenses_', currentUserId);
+    invalidateRequestCache('dashboard_', currentUserId);
 
     dataSync.notify({ entity: 'expenses', action: 'update', payload: updatedRow });
     return updatedRow;
@@ -399,7 +575,10 @@ export async function updateExpense(
 
   const updated = data as ExpenseWithSite;
   if (currentUserId) {
-    await offlineStorage.set(currentUserId, `expense_${id}`, updated);
+    bumpMutationEpoch(currentUserId, 'expenses');
+    await upsertExpenseInOfflineCaches(currentUserId, updated);
+    invalidateRequestCache('expenses_', currentUserId);
+    invalidateRequestCache('dashboard_', currentUserId);
   }
 
   dataSync.notify({ entity: 'expenses', action: 'update', payload: updated });
@@ -407,23 +586,84 @@ export async function updateExpense(
 }
 
 /**
- * Soft delete an expense by setting deleted_at to current timestamp.
+ * Soft delete an expense by setting deleted_at to current timestamp, with offline queue support.
  */
-export async function softDeleteExpense(id: string): Promise<void> {
-  const { error } = await supabase
-    .from('expenses')
-    .update({ deleted_at: new Date().toISOString() })
-    .eq('id', id);
+export async function softDeleteExpense(id: string, userId?: string): Promise<void> {
+  const currentUserId = await resolveUserId(userId);
+  const existingCached = currentUserId
+    ? await offlineStorage.get<ExpenseWithSite>(currentUserId, `expense_${id}`)
+    : null;
+  const siteId = existingCached?.data?.site_id;
+  const isConnected = networkStatus.getNetworkState().isConnected;
 
-  if (error) {
-    throw new Error(formatDatabaseError(error, 'Failed to delete expense.'));
+  if (!isConnected && currentUserId) {
+    bumpMutationEpoch(currentUserId, 'expenses');
+    const cancelledLocal = await offlineQueue.cancelUnsyncedEntity(currentUserId, 'expenses', id);
+    if (!cancelledLocal) {
+      await offlineQueue.enqueue({
+        owner_id: currentUserId,
+        entity_type: 'expenses',
+        entity_id: id,
+        operation_type: 'delete',
+        payload: {},
+        parent_id: siteId,
+      });
+    }
+    await removeExpenseFromOfflineCaches(currentUserId, id, siteId);
+    invalidateRequestCache('expenses_', currentUserId);
+    invalidateRequestCache('dashboard_', currentUserId);
+    dataSync.notify({ entity: 'expenses', action: 'delete', payload: { id } });
+    return;
   }
 
-  const currentUserId = await resolveUserId();
-  if (currentUserId) {
-    await offlineStorage.remove(currentUserId, `expense_${id}`);
-  }
+  try {
+    let query = supabase
+      .from('expenses')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('id', id);
+    if (currentUserId) {
+      query = query.eq('owner_id', currentUserId);
+    }
+    const { error } = await query;
 
-  dataSync.notify({ entity: 'expenses', action: 'delete', payload: { id } });
+    if (error) {
+      throw error;
+    }
+
+    if (currentUserId) {
+      bumpMutationEpoch(currentUserId, 'expenses');
+      await removeExpenseFromOfflineCaches(currentUserId, id, siteId);
+      invalidateRequestCache('expenses_', currentUserId);
+      invalidateRequestCache('dashboard_', currentUserId);
+    }
+
+    dataSync.notify({ entity: 'expenses', action: 'delete', payload: { id } });
+  } catch (err: any) {
+    const isNetwork =
+      err?.message?.includes('Network request failed') ||
+      err?.message?.includes('Failed to fetch') ||
+      err?.message?.includes('timeout');
+
+    if (isNetwork && currentUserId) {
+      bumpMutationEpoch(currentUserId, 'expenses');
+      const cancelledLocal = await offlineQueue.cancelUnsyncedEntity(currentUserId, 'expenses', id);
+      if (!cancelledLocal) {
+        await offlineQueue.enqueue({
+          owner_id: currentUserId,
+          entity_type: 'expenses',
+          entity_id: id,
+          operation_type: 'delete',
+          payload: {},
+          parent_id: siteId,
+        });
+      }
+      await removeExpenseFromOfflineCaches(currentUserId, id, siteId);
+      invalidateRequestCache('expenses_', currentUserId);
+      invalidateRequestCache('dashboard_', currentUserId);
+      dataSync.notify({ entity: 'expenses', action: 'delete', payload: { id } });
+      return;
+    }
+    throw new Error(formatDatabaseError(err, 'Failed to delete expense.'));
+  }
 }
 
