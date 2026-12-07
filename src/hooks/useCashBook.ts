@@ -25,6 +25,7 @@ export interface UseCashBookResult {
   periodSummary: CashBookPeriodSummary | null;
   loading: boolean;
   loadingMore: boolean;
+  loadMoreError: string | null;
   hasMore: boolean;
   refreshing: boolean;
   error: string | null;
@@ -59,7 +60,7 @@ export function useCashBook(
   options?: UseCashBookOptions,
 ): UseCashBookResult {
   const paginated = options?.paginated ?? false;
-  const pageSize = options?.pageSize ?? 30;
+  const pageSize = options?.pageSize ?? 20;
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
@@ -68,6 +69,7 @@ export function useCashBook(
   const [periodSummary, setPeriodSummary] = useState<CashBookPeriodSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -111,7 +113,8 @@ export function useCashBook(
           fromDate || toDate || filters?.searchQuery?.trim() || filters?.transactionType
         );
 
-        if (paginated && !filters?.searchQuery?.trim() && networkStatus.getNetworkState().isConnected) {
+        if (paginated && networkStatus.getNetworkState().isConnected) {
+          setLoadMoreError(null);
           try {
             const [page, summaryRes, rawPeriod] = await Promise.all([
               getCashTransactionsPage({
@@ -120,6 +123,7 @@ export function useCashBook(
                 fromDate,
                 toDate,
                 transactionType: filters?.transactionType,
+                searchQuery: filters?.searchQuery?.trim() || undefined,
                 limit: pageSize,
               }),
               getCashBookSummaryWithCache(targetSiteId, userId, forceRefresh),
@@ -268,15 +272,16 @@ export function useCashBook(
       !paginated ||
       !hasMore ||
       isFetchingMoreRef.current ||
-      !nextCursorRef.current ||
-      filters?.searchQuery?.trim()
+      !nextCursorRef.current
     ) {
       return;
     }
     if (!networkStatus.getNetworkState().isConnected) return;
+    const myRequestId = requestIdRef.current;
     const targetSiteId = siteId;
     isFetchingMoreRef.current = true;
     setLoadingMore(true);
+    setLoadMoreError(null);
     try {
       const page = await getCashTransactionsPage({
         siteId: targetSiteId,
@@ -284,12 +289,13 @@ export function useCashBook(
         fromDate: filters?.fromDate,
         toDate: filters?.toDate,
         transactionType: filters?.transactionType,
+        searchQuery: filters?.searchQuery?.trim() || undefined,
         cursorDate: nextCursorRef.current.transactionDate,
         cursorCreatedAt: nextCursorRef.current.createdAt,
         cursorId: nextCursorRef.current.id,
         limit: pageSize,
       });
-      if (!isMountedRef.current || activeSiteIdRef.current !== targetSiteId) return;
+      if (!isMountedRef.current || activeSiteIdRef.current !== targetSiteId || requestIdRef.current !== myRequestId) return;
       nextCursorRef.current = page.nextCursor;
       setHasMore(page.hasMore);
       setTransactions((prev) => {
@@ -297,8 +303,10 @@ export function useCashBook(
         const mergedRaw = [...prev, ...page.items.filter((t) => !seen.has(t.id))];
         return computeRunningBalance(mergedRaw, openingBalanceRef.current);
       });
-    } catch {
-      // Non-fatal pagination error
+    } catch (err) {
+      if (isMountedRef.current && requestIdRef.current === myRequestId) {
+        setLoadMoreError(err instanceof Error ? err.message : 'Failed to load more transactions');
+      }
     } finally {
       if (isMountedRef.current) {
         setLoadingMore(false);
@@ -313,6 +321,7 @@ export function useCashBook(
     periodSummary,
     loading,
     loadingMore,
+    loadMoreError,
     hasMore,
     refreshing,
     error,

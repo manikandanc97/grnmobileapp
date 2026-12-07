@@ -13,6 +13,23 @@ export function normalizeCategoryName(raw: string): string {
     .trim();
 }
 
+export function mergeUniqueCategories(...lists: readonly (readonly (string | null | undefined)[])[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const list of lists) {
+    for (const raw of list) {
+      const normalized = normalizeCategoryName(raw ?? '');
+      if (!normalized) continue;
+      const key = normalized.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(normalized);
+      }
+    }
+  }
+  return result;
+}
+
 export function validateCategoryName(
   raw: string,
   existingCategories: readonly string[],
@@ -49,7 +66,8 @@ export function useMasterData() {
       if (storedCategories) {
         const parsed = JSON.parse(storedCategories);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setCategories(parsed);
+          const deduped = mergeUniqueCategories(parsed);
+          setCategories(deduped.length > 0 ? deduped : DEFAULT_MATERIAL_CATEGORIES);
         } else {
           setCategories(DEFAULT_MATERIAL_CATEGORIES);
         }

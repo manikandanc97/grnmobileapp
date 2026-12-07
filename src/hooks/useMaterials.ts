@@ -12,6 +12,7 @@ export interface UseMaterialsResult {
   materials: MaterialItem[];
   loading: boolean;
   loadingMore: boolean;
+  loadMoreError: string | null;
   hasMore: boolean;
   refreshing: boolean;
   error: string | null;
@@ -28,18 +29,23 @@ export interface UseMaterialsOptions {
   enabled?: boolean;
   paginated?: boolean;
   pageSize?: number;
+  category?: string;
+  searchQuery?: string;
 }
 
 export function useMaterials(siteId?: string, options?: UseMaterialsOptions): UseMaterialsResult {
   const enabled = options?.enabled ?? true;
   const paginated = options?.paginated ?? false;
-  const pageSize = options?.pageSize ?? 30;
+  const pageSize = options?.pageSize ?? 20;
+  const category = options?.category && options.category !== 'All' ? options.category : undefined;
+  const searchQuery = options?.searchQuery?.trim() || undefined;
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
   const [materials, setMaterials] = useState<MaterialItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +73,7 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
 
       const myRequestId = ++requestIdRef.current;
       const targetSiteId = siteId;
+      setLoadMoreError(null);
 
       if (isRefresh) {
         setRefreshing(true);
@@ -96,7 +103,12 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
       try {
         if (paginated && networkStatus.getNetworkState().isConnected) {
           try {
-            const page = await getMaterialsPage({ siteId: targetSiteId, limit: pageSize });
+            const page = await getMaterialsPage({
+              siteId: targetSiteId,
+              category,
+              searchQuery,
+              limit: pageSize,
+            });
             if (
               !isMountedRef.current ||
               requestIdRef.current !== myRequestId ||
@@ -152,7 +164,7 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
         }
       }
     },
-    [siteId, userId, enabled, paginated, pageSize],
+    [siteId, userId, enabled, paginated, pageSize, category, searchQuery],
   );
 
   // Initial load & site switch — single authoritative fetch path with stale-response protection
@@ -239,37 +251,44 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
   const loadMore = useCallback(async () => {
     if (!enabled || !paginated || !hasMore || isFetchingMoreRef.current || !nextCursorRef.current) return;
     if (!networkStatus.getNetworkState().isConnected) return;
+    const myRequestId = requestIdRef.current;
     const targetSiteId = siteId;
     isFetchingMoreRef.current = true;
     setLoadingMore(true);
+    setLoadMoreError(null);
     try {
       const page = await getMaterialsPage({
         siteId: targetSiteId,
+        category,
+        searchQuery,
         cursorCreatedAt: nextCursorRef.current.createdAt,
         cursorId: nextCursorRef.current.id,
         limit: pageSize,
       });
-      if (!isMountedRef.current || activeSiteIdRef.current !== targetSiteId) return;
+      if (!isMountedRef.current || activeSiteIdRef.current !== targetSiteId || requestIdRef.current !== myRequestId) return;
       nextCursorRef.current = page.nextCursor;
       setHasMore(page.hasMore);
       setMaterials((prev) => {
         const seen = new Set(prev.map((m) => m.id));
         return [...prev, ...page.items.filter((m) => !seen.has(m.id))];
       });
-    } catch {
-      // Non-fatal pagination error
+    } catch (err) {
+      if (isMountedRef.current && requestIdRef.current === myRequestId) {
+        setLoadMoreError(err instanceof Error ? err.message : 'Failed to load more purchases');
+      }
     } finally {
       if (isMountedRef.current) {
         setLoadingMore(false);
       }
       isFetchingMoreRef.current = false;
     }
-  }, [enabled, paginated, hasMore, siteId, pageSize]);
+  }, [enabled, paginated, hasMore, siteId, pageSize, category, searchQuery]);
 
   return {
     materials,
     loading,
     loadingMore,
+    loadMoreError,
     hasMore,
     refreshing,
     error,

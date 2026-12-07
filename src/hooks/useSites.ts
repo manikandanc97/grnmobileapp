@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { SiteItem } from '@/types/dashboard';
 import { SiteRow } from '@/types/database';
-import { getSitesWithCache, getSitesPage, getSiteById, transformSiteRow } from '@/services/sites';
+import { getSitesWithCache, getSitesPage, getSiteById, transformSiteRow, SiteStatusFilter } from '@/services/sites';
 import { offlineStorage } from '@/services/offlineStorage';
 import { dataSync } from '@/lib/dataSync';
 import { useAuth } from '@/providers/AuthProvider';
@@ -14,6 +14,7 @@ export interface UseSitesResult {
   rawSites: SiteRow[];
   loading: boolean;
   loadingMore: boolean;
+  loadMoreError: string | null;
   hasMore: boolean;
   refreshing: boolean;
   error: string | null;
@@ -29,11 +30,15 @@ export interface UseSitesResult {
 export interface UseSitesOptions {
   paginated?: boolean;
   pageSize?: number;
+  statusFilter?: SiteStatusFilter;
+  searchQuery?: string;
 }
 
 export function useSites(options?: UseSitesOptions): UseSitesResult {
   const paginated = options?.paginated ?? false;
-  const pageSize = options?.pageSize ?? 30;
+  const pageSize = options?.pageSize ?? 20;
+  const statusFilter = options?.statusFilter;
+  const searchQuery = options?.searchQuery?.trim() || undefined;
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
@@ -44,6 +49,7 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
   const [rawSites, setRawSites] = useState<SiteRow[]>(initialMem?.data ?? []);
   const [loading, setLoading] = useState<boolean>(!initialMem?.data);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,13 +59,15 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
 
   const isFetchingRef = useRef(false);
   const isFetchingMoreRef = useRef(false);
+  const requestIdRef = useRef(0);
   const nextCursorRef = useRef<{ createdAt: string; id: string } | null>(null);
   const isMountedRef = useRef(true);
   const hasSitesRef = useRef(Boolean(initialMem?.data));
 
   const loadData = useCallback(async (isRefresh = false, isSilent = false, forceRefresh = isRefresh) => {
-    if (isFetchingRef.current) return;
+    const myRequestId = ++requestIdRef.current;
     isFetchingRef.current = true;
+    setLoadMoreError(null);
 
     if (isRefresh) {
       setRefreshing(true);
@@ -84,8 +92,8 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
     try {
       if (paginated && networkStatus.getNetworkState().isConnected) {
         try {
-          const page = await getSitesPage({ limit: pageSize });
-          if (isMountedRef.current) {
+          const page = await getSitesPage({ limit: pageSize, statusFilter, searchQuery });
+          if (isMountedRef.current && requestIdRef.current === myRequestId) {
             nextCursorRef.current = page.nextCursor;
             setHasMore(page.hasMore);
             setRawSites(page.items);
@@ -98,7 +106,7 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
             return;
           }
         } catch {
-          // Fall through to cache-aware getSitesWithCache when page query fails
+          // Fall through to full cache/offline fallback below
         }
       }
 
@@ -126,7 +134,7 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
       }
       isFetchingRef.current = false;
     }
-  }, [userId, paginated, pageSize]);
+  }, [userId, paginated, pageSize, statusFilter, searchQuery]);
 
   // Initial load — single authoritative fetch path
   useEffect(() => {
@@ -204,15 +212,19 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
   const loadMore = useCallback(async () => {
     if (!paginated || !hasMore || isFetchingMoreRef.current || !nextCursorRef.current) return;
     if (!networkStatus.getNetworkState().isConnected) return;
+    const myRequestId = requestIdRef.current;
     isFetchingMoreRef.current = true;
     setLoadingMore(true);
+    setLoadMoreError(null);
     try {
       const page = await getSitesPage({
         cursorCreatedAt: nextCursorRef.current.createdAt,
         cursorId: nextCursorRef.current.id,
         limit: pageSize,
+        statusFilter,
+        searchQuery,
       });
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || requestIdRef.current !== myRequestId) return;
       nextCursorRef.current = page.nextCursor;
       setHasMore(page.hasMore);
       setRawSites((prev) => {
@@ -221,21 +233,24 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
         setSites(merged.map(transformSiteRow));
         return merged;
       });
-    } catch {
-      // Non-fatal pagination error; user can scroll again
+    } catch (err) {
+      if (isMountedRef.current && requestIdRef.current === myRequestId) {
+        setLoadMoreError(err instanceof Error ? err.message : 'Failed to load more sites');
+      }
     } finally {
       if (isMountedRef.current) {
         setLoadingMore(false);
       }
       isFetchingMoreRef.current = false;
     }
-  }, [paginated, hasMore, pageSize]);
+  }, [paginated, hasMore, pageSize, statusFilter, searchQuery]);
 
   return {
     sites,
     rawSites,
     loading,
     loadingMore,
+    loadMoreError,
     hasMore,
     refreshing,
     error,

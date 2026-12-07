@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, Platform, Alert, ScrollView } from 'react-native';
+import { StyleSheet, Text, View, Platform, Alert, ScrollView, TextInput, Pressable } from 'react-native';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import * as Linking from 'expo-linking';
 import { GoogleSignin, isErrorWithCode, statusCodes } from '@react-native-google-signin/google-signin';
@@ -24,11 +24,47 @@ if (Platform.OS !== 'web') {
   }
 }
 
+const ISOLATED_SUPABASE_URL = 'https://cpyplqnjioamxudhaspn.supabase.co';
+const IS_DEV_ISOLATED_AUTH_ENABLED =
+  __DEV__ &&
+  process.env.NODE_ENV !== 'production' &&
+  process.env.EAS_BUILD_PROFILE !== 'preview' &&
+  process.env.EAS_BUILD_PROFILE !== 'production' &&
+  process.env.EXPO_PUBLIC_SUPABASE_URL === ISOLATED_SUPABASE_URL;
+
 export default function LoginScreen() {
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [devEmail, setDevEmail] = useState('');
+  const [devPassword, setDevPassword] = useState('');
+  const [devLoading, setDevLoading] = useState(false);
+  const [devError, setDevError] = useState<string | null>(null);
 
   const theme = useTheme();
   const textSecondaryColor = theme.textSecondary;
+
+  const handleDevIsolatedSignIn = async () => {
+    if (!IS_DEV_ISOLATED_AUTH_ENABLED) return;
+    setDevError(null);
+    const trimmedEmail = devEmail.trim();
+    if (!trimmedEmail || !devPassword) {
+      setDevError('Email and password are required.');
+      return;
+    }
+    setDevLoading(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: trimmedEmail,
+        password: devPassword,
+      });
+      if (error) {
+        setDevError(error.message);
+      }
+    } catch (err: any) {
+      setDevError(err?.message || 'Sign in failed.');
+    } finally {
+      setDevLoading(false);
+    }
+  };
 
   const handleContinueWithGoogle = async () => {
     setGoogleLoading(true);
@@ -142,6 +178,46 @@ export default function LoginScreen() {
                 Authorized access for GRN Constructions team
               </Text>
             </View>
+
+            {IS_DEV_ISOLATED_AUTH_ENABLED ? (
+              <View style={styles.devAuthBox} testID="dev-isolated-auth-box">
+                <Text style={styles.devAuthTitle}>DEV ISOLATED AUTH (cpyplqnjioamxudhaspn)</Text>
+                <TextInput
+                  testID="dev-auth-email"
+                  style={styles.devAuthInput}
+                  placeholder="Test account email"
+                  placeholderTextColor={Colors.light.textMuted}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  value={devEmail}
+                  onChangeText={setDevEmail}
+                />
+                <TextInput
+                  testID="dev-auth-password"
+                  style={styles.devAuthInput}
+                  placeholder="Password"
+                  placeholderTextColor={Colors.light.textMuted}
+                  secureTextEntry
+                  value={devPassword}
+                  onChangeText={setDevPassword}
+                />
+                {devError ? (
+                  <Text style={styles.devAuthError} testID="dev-auth-error">
+                    {devError}
+                  </Text>
+                ) : null}
+                <Pressable
+                  testID="dev-auth-submit"
+                  style={[styles.devAuthButton, devLoading && styles.devAuthButtonDisabled]}
+                  onPress={handleDevIsolatedSignIn}
+                  disabled={devLoading}
+                >
+                  <Text style={styles.devAuthButtonText}>
+                    {devLoading ? 'Signing In...' : 'Sign In (Dev Isolated)'}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
 
           <View style={styles.footer}>
@@ -233,5 +309,47 @@ const styles = StyleSheet.create({
   },
   footerText: {
     fontSize: 12,
+  },
+  devAuthBox: {
+    marginTop: Spacing.four,
+    paddingTop: Spacing.three,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.borderSubtle,
+    gap: 8,
+  },
+  devAuthTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.light.brand,
+    letterSpacing: 0.4,
+  },
+  devAuthInput: {
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    borderRadius: Radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: Colors.light.text,
+    backgroundColor: Colors.light.surface,
+  },
+  devAuthError: {
+    fontSize: 12,
+    color: Colors.light.error,
+    fontWeight: '500',
+  },
+  devAuthButton: {
+    backgroundColor: Colors.light.brand,
+    borderRadius: Radius.md,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  devAuthButtonDisabled: {
+    opacity: 0.6,
+  },
+  devAuthButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

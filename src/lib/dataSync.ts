@@ -1,17 +1,13 @@
-import { WorkerWithSite } from '@/services/workers';
-import { SiteRow, AttendanceRow, NotificationRow } from '@/types/database';
+import { SiteRow, NotificationRow } from '@/types/database';
 import { MaterialItem } from '@/types/dashboard';
 import { ExpenseWithSite } from '@/services/expenses';
 import { invalidateRequestCache, clearAllRequestCaches } from '@/lib/requestCache';
 import { offlineStorage } from '@/services/offlineStorage';
 
 export type SyncEntity =
-  | 'workers'
   | 'sites'
   | 'materials'
   | 'expenses'
-  | 'attendance'
-  | 'payroll'
   | 'site_labor'
   | 'site_budget'
   | 'site_cash'
@@ -21,12 +17,9 @@ export type SyncEntity =
 export type SyncAction = 'create' | 'update' | 'delete' | 'invalidate';
 
 export interface EntityPayloadMap {
-  workers: WorkerWithSite;
   sites: SiteRow;
   materials: MaterialItem;
   expenses: ExpenseWithSite;
-  attendance: AttendanceRow;
-  payroll: any;
   site_labor: any;
   site_budget: undefined;
   site_cash: any;
@@ -59,12 +52,9 @@ export type SyncEvent<E extends SyncEntity = SyncEntity> =
 export type SyncListener<E extends SyncEntity = SyncEntity> = (event: SyncEvent<E>) => void;
 
 const ENTITY_CACHE_PREFIXES: Record<SyncEntity, string[]> = {
-  workers: ['workers'],
   sites: ['sites_list', 'site_', 'dashboard_', 'expenses_', 'materials_'],
   materials: ['materials_', 'material_movements_', 'dashboard_'],
   expenses: ['expenses_', 'dashboard_'],
-  attendance: ['attendance_', 'dashboard_'],
-  payroll: ['payroll_'],
   site_labor: ['labor_', 'site_labor_', 'dashboard_'],
   site_budget: ['site_budget_'],
   site_cash: ['cash_tx_', 'cash_summary_'],
@@ -168,7 +158,7 @@ class DataSyncEngine {
     clearAllRequestCaches();
     offlineStorage.clearMemory();
     const allEntities: SyncEntity[] = [
-      'workers', 'sites', 'materials', 'expenses', 'attendance', 'payroll', 'site_labor', 'site_cash', 'dashboard', 'notifications'
+      'sites', 'materials', 'expenses', 'site_labor', 'site_cash', 'dashboard', 'notifications'
     ];
     allEntities.forEach(e => {
       this.staleEntities.add(e);

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   View,
   StyleSheet,
@@ -37,6 +37,7 @@ import { parseAppError } from '@/lib/errorHandler';
 
 import { EXPENSE_CATEGORIES } from '@/lib/constants/expenses';
 import {
+  formatLocalDateStr,
   isDateInCurrentMonth,
   isDateInPreviousMonth,
   isDateToday,
@@ -69,6 +70,11 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
   const siteId = effectiveSelectedSiteId === 'all' ? undefined : effectiveSelectedSiteId;
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearchQuery(searchQuery.trim()), 250);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
   const [selectedCategory, setSelectedCategory] = useState<'All' | ExpenseCategory>('All');
 
   const [prevPeriod, setPrevPeriod] = useState(period);
@@ -134,10 +140,42 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
     }
   }, [expenseToDelete]);
 
+  const serverDateRange = useMemo(() => {
+    const now = new Date();
+    if (selectedPeriod === 'Today') {
+      const today = formatLocalDateStr(now);
+      return { fromDate: today, toDate: today };
+    }
+    if (selectedPeriod === 'This Week') {
+      const d = new Date(now);
+      const day = d.getDay();
+      const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+      d.setDate(diff);
+      return { fromDate: formatLocalDateStr(d), toDate: formatLocalDateStr(now) };
+    }
+    if (selectedPeriod === 'This Month') {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      return { fromDate: formatLocalDateStr(start), toDate: formatLocalDateStr(now) };
+    }
+    if (selectedPeriod === 'Last Month') {
+      const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const end = new Date(now.getFullYear(), now.getMonth(), 0);
+      return { fromDate: formatLocalDateStr(start), toDate: formatLocalDateStr(end) };
+    }
+    if (selectedPeriod === 'Custom Range') {
+      return {
+        fromDate: formatLocalDateStr(customStartDate),
+        toDate: formatLocalDateStr(customEndDate),
+      };
+    }
+    return { fromDate: undefined, toDate: undefined };
+  }, [selectedPeriod, customStartDate, customEndDate]);
+
   const {
     expenses,
     loading,
     loadingMore,
+    loadMoreError,
     hasMore,
     refreshing,
     error,
@@ -149,7 +187,15 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
     refetch,
     onRefresh,
     loadMore,
-  } = useExpenses(siteId, { paginated: true });
+  } = useExpenses(siteId, {
+    paginated: true,
+    pageSize: 20,
+    category: selectedCategory,
+    paymentStatus: selectedPaymentStatus,
+    fromDate: serverDateRange.fromDate,
+    toDate: serverDateRange.toDate,
+    searchQuery: debouncedSearchQuery,
+  });
 
   // Map to ExpenseItem for the existing UI components, excluding soft-deleted sites
   const mappedExpenses = useMemo<ExpenseItem[]>(() => {
@@ -361,7 +407,7 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
               />
             }
             onEndReached={() => {
-              if (hasMore && !loadingMore) {
+              if (hasMore && !loadingMore && !loadMoreError) {
                 void loadMore();
               }
             }}
@@ -370,6 +416,25 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
               loadingMore ? (
                 <View style={{ paddingVertical: Spacing.md, alignItems: 'center' }}>
                   <ActivityIndicator size="small" color={Colors.light.primary} />
+                </View>
+              ) : loadMoreError ? (
+                <View style={{ paddingVertical: Spacing.md, alignItems: 'center', gap: 6 }}>
+                  <Text style={{ color: Colors.light.error, fontSize: 13 }}>{loadMoreError}</Text>
+                  <Pressable
+                    onPress={() => void loadMore()}
+                    accessibilityRole="button"
+                    accessibilityLabel="Retry loading more expenses"
+                    style={{
+                      paddingHorizontal: Spacing.md,
+                      paddingVertical: 8,
+                      borderRadius: Radius.md,
+                      backgroundColor: Colors.light.surfaceMuted,
+                      borderWidth: 1,
+                      borderColor: Colors.light.border,
+                    }}
+                  >
+                    <Text style={{ color: Colors.light.primary, fontWeight: '600', fontSize: 13 }}>Retry</Text>
+                  </Pressable>
                 </View>
               ) : null
             }

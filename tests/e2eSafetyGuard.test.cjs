@@ -195,15 +195,12 @@ test('rejects unsafe cleanup attempts (TRUNCATE, untracked ID, cross-owner stora
   );
 });
 
-test('covers workers, attendance, payroll, retained records, and partial failure FK cleanup order', async () => {
+test('covers active tables, retained records, and partial failure FK cleanup order', async () => {
   const env = validateE2EEnvironment(makeValidConfig(), makeApproval());
   const ctx = createE2ERunContext(env);
 
   ctx.trackStoragePath('site-images', `${ACCOUNT_A}/site-1/cover.jpg`, ACCOUNT_A);
   ctx.trackRecord('notifications', 'notif-1', ACCOUNT_A);
-  ctx.trackRecord('payroll_records', 'pay-1', ACCOUNT_A);
-  ctx.trackRecord('attendance', 'att-1', ACCOUNT_A);
-  ctx.trackRecord('workers', 'wrk-1', ACCOUNT_A);
   ctx.trackRecord('material_movements', 'mov-1', ACCOUNT_A);
   ctx.trackRecord('site_cash_transactions', 'cash-1', ACCOUNT_A);
   ctx.trackRecord('expenses', 'exp-1', ACCOUNT_A);
@@ -230,17 +227,16 @@ test('covers workers, attendance, payroll, retained records, and partial failure
   assert.deepEqual(calls, [
     `storage:site-images:${ACCOUNT_A}/site-1/cover.jpg`,
     'delete:notifications:notif-1',
-    'soft:workers:wrk-1',
     'delete:site_cash_transactions:cash-1',
     'soft:expenses:exp-1',
     'soft:materials:mat-1',
     'soft:sites:site-1',
   ]);
   assert.equal(result.deleted.length, 3);
-  assert.equal(result.softDeleted.length, 3);
+  assert.equal(result.softDeleted.length, 2);
   assert.deepEqual(
     result.retained.map((r) => r.target),
-    ['payroll_records', 'attendance', 'material_movements', 'site_labor_daily']
+    ['material_movements', 'site_labor_daily']
   );
   assert.equal(result.errors.length, 1);
   assert.equal(result.errors[0].target, 'expenses');

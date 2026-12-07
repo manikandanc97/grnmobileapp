@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TrendingUp, TrendingDown, IndianRupee, FileText } from 'lucide-react-native';
 
 import { createCashTransaction, getTodayLocalDate, TransactionType } from '@/services/cashBook';
+import { generateUUID } from '@/services/offlineQueue';
 
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -46,6 +47,8 @@ export default function AddCashTransactionScreen() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const savingRef = useRef(false);
+  const pendingCreateIdRef = useRef<string | null>(null);
+  const submittedCreateRef = useRef(false);
 
   const particularsRef = useRef<TextInput>(null);
   const amountRef = useRef<TextInput>(null);
@@ -57,6 +60,8 @@ export default function AddCashTransactionScreen() {
     setAmountStr('');
     setErrors({});
     setSaveError(null);
+    pendingCreateIdRef.current = null;
+    submittedCreateRef.current = false;
   }, []);
 
   // Ensure opening Add Transaction always displays clean defaults, even if the tab/stack screen stayed mounted
@@ -85,11 +90,14 @@ export default function AddCashTransactionScreen() {
   };
 
   const handleSave = async () => {
-    if (savingRef.current || saving || !validate()) return;
+    if (savingRef.current || saving || submittedCreateRef.current || !validate()) return;
     if (!siteId) return;
 
     const amt = Number(amountStr.replace(/[₹,\s]/g, ''));
     const trimmedParticulars = particulars.trim();
+    if (!pendingCreateIdRef.current) {
+      pendingCreateIdRef.current = generateUUID();
+    }
 
     savingRef.current = true;
     setSaving(true);
@@ -97,17 +105,20 @@ export default function AddCashTransactionScreen() {
 
     try {
       await createCashTransaction({
+        id: pendingCreateIdRef.current,
         site_id: siteId,
         transaction_type: transactionType,
         transaction_date: date,
         particulars: trimmedParticulars,
         amount: amt,
       });
+      submittedCreateRef.current = true;
       toast.success(
         isInward ? 'Inward Cash Recorded' : 'Outward Cash Recorded',
         `₹${amt.toLocaleString('en-IN')} • ${trimmedParticulars}`
       );
       resetForm();
+      submittedCreateRef.current = true;
       router.back();
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to save transaction.');

@@ -32,6 +32,7 @@ import {
 import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
 import { SiteImageActionSheet } from '@/components/sites/SiteImageActionSheet';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
+import { generateUUID } from '@/services/offlineQueue';
 
 
 // Shared UI Architecture
@@ -137,6 +138,8 @@ export function SiteForm({
   const budgetInputRef = useRef<TextInput>(null);
   const isMountedRef = useRef(true);
   const submittingRef = useRef(false);
+  const pendingCreateIdRef = useRef<string | null>(null);
+  const submittedCreateRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -221,7 +224,7 @@ export function SiteForm({
   };
 
   const handleSubmit = async () => {
-    if (submittingRef.current || isSubmitting || !validate()) return;
+    if (submittingRef.current || isSubmitting || (!isEdit && submittedCreateRef.current) || !validate()) return;
 
     submittingRef.current = true;
     setIsSubmitting(true);
@@ -268,7 +271,11 @@ export function SiteForm({
         if (targetSiteId) {
           result = (await getSiteById(targetSiteId)) || ({ id: targetSiteId, name: siteName } as SiteRow);
         } else {
+          if (!pendingCreateIdRef.current) {
+            pendingCreateIdRef.current = generateUUID();
+          }
           const payload: CreateSiteParams = {
+            id: pendingCreateIdRef.current,
             name: siteName,
             location: location.trim(),
             type: projectType,
@@ -277,6 +284,8 @@ export function SiteForm({
             budget: budget.trim() || undefined,
           };
           result = await createSite(payload);
+          submittedCreateRef.current = true;
+          setRetrySiteId(result.id);
         }
 
         if (pendingLocalUri) {
@@ -435,7 +444,7 @@ export function SiteForm({
             icon={<Check size={18} color={Colors.light.surface} />}
             onPress={handleSubmit}
             loading={isSubmitting}
-            disabled={!isFormValid || !hasChanges || isSubmitting}
+            disabled={!isFormValid || !hasChanges || isSubmitting || (!isEdit && showSuccess)}
             style={styles.actionBtn}
           />
         </BottomActionBar>

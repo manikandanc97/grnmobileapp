@@ -14,6 +14,7 @@ import { router } from 'expo-router';
 import { IndianRupee, User, Check, Building2 } from 'lucide-react-native';
 import { useSites } from '@/hooks/useSites';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
+import { generateUUID } from '@/services/offlineQueue';
 import {
   createExpense,
   updateExpense,
@@ -120,6 +121,8 @@ export function ExpenseForm({
   const referenceInputRef = useRef<TextInput>(null);
   const notesInputRef = useRef<TextInput>(null);
   const savingRef = useRef(false);
+  const pendingCreateIdRef = useRef<string | null>(null);
+  const submittedCreateRef = useRef(false);
 
   useEffect(() => {
     if (initialData?.site_id) {
@@ -214,7 +217,7 @@ export function ExpenseForm({
   }, [title, amount, effectiveSiteId]);
 
   const handleSave = useCallback(async () => {
-    if (savingRef.current || saving || !validate()) return;
+    if (savingRef.current || saving || (!isEdit && submittedCreateRef.current) || !validate()) return;
 
     savingRef.current = true;
     setSaving(true);
@@ -241,7 +244,11 @@ export function ExpenseForm({
         };
         result = await updateExpense(expenseId, updatePayload);
       } else {
+        if (!pendingCreateIdRef.current) {
+          pendingCreateIdRef.current = generateUUID();
+        }
         const insertPayload: ExpenseInsert = {
+          id: pendingCreateIdRef.current,
           site_id: effectiveSiteId,
           title: expenseTitle,
           amount: Number(amount),
@@ -254,6 +261,7 @@ export function ExpenseForm({
           expense_date: dateStr,
         };
         result = await createExpense(insertPayload);
+        submittedCreateRef.current = true;
       }
 
       Keyboard.dismiss();
@@ -384,7 +392,7 @@ export function ExpenseForm({
             icon={<Check size={18} color={Colors.light.surface} />}
             onPress={handleSave}
             loading={saving}
-            disabled={!isFormValid || !hasChanges || saving}
+            disabled={!isFormValid || !hasChanges || saving || (!isEdit && showSuccess)}
             style={styles.saveBtn}
           />
         </BottomActionBar>

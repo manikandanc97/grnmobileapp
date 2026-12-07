@@ -23,6 +23,10 @@ interface SiteMaterialsTabProps {
   onOpenAddMaterial: () => void;
   onOpenEditMaterial: (mat: MaterialItem) => void;
   onRequestDeleteMaterial: (mat: MaterialItem) => void;
+  hasMoreMaterials?: boolean;
+  loadingMoreMaterials?: boolean;
+  loadMoreMaterialsError?: string | null;
+  onLoadMoreMaterials?: () => void;
 }
 
 export function SiteMaterialsTab({
@@ -38,6 +42,10 @@ export function SiteMaterialsTab({
   onOpenAddMaterial,
   onOpenEditMaterial,
   onRequestDeleteMaterial,
+  hasMoreMaterials,
+  loadingMoreMaterials,
+  loadMoreMaterialsError,
+  onLoadMoreMaterials,
 }: SiteMaterialsTabProps) {
   return (
     <View style={styles.tabContent}>
@@ -193,6 +201,19 @@ export function SiteMaterialsTab({
                 </View>
               </Pressable>
             ))
+          )}
+          {(hasMoreMaterials || loadingMoreMaterials || loadMoreMaterialsError) && onLoadMoreMaterials && (
+            <View style={{ alignItems: 'center', paddingVertical: Spacing.xs, gap: 6 }}>
+              {loadMoreMaterialsError ? (
+                <Text style={{ color: Colors.light.error, fontSize: 12 }}>{loadMoreMaterialsError}</Text>
+              ) : null}
+              <Button
+                title={loadingMoreMaterials ? 'Loading...' : loadMoreMaterialsError ? 'Retry Load More' : 'Load More Purchases'}
+                variant="outline"
+                disabled={Boolean(loadingMoreMaterials)}
+                onPress={onLoadMoreMaterials}
+              />
+            </View>
           )}
         </>
       )}

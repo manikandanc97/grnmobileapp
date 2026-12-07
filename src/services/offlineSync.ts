@@ -120,6 +120,9 @@ class OfflineSyncEngine {
   private listeners: Set<SyncStateListener> = new Set();
   private autoSyncBound = false;
   private autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private signedInSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private networkUnsubscribe: (() => void) | null = null;
+  private authSubscription: { unsubscribe: () => void } | null = null;
   private wasDisconnected = false;
 
   constructor() {
@@ -156,7 +159,7 @@ class OfflineSyncEngine {
     if (this.autoSyncBound) return;
     this.autoSyncBound = true;
 
-    networkStatus.subscribe((state) => {
+    this.networkUnsubscribe = networkStatus.subscribe((state) => {
       if (!state.isConnected || state.status === 'disconnected') {
         this.wasDisconnected = true;
         if (this.autoSyncTimer) {
@@ -177,6 +180,46 @@ class OfflineSyncEngine {
         }, 1500);
       }
     });
+
+    if (typeof supabase?.auth?.onAuthStateChange === 'function') {
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_IN' && session?.user?.id) {
+          const targetUserId = session.user.id;
+          const net = networkStatus.getNetworkState();
+          if (net.isConnected && net.status !== 'disconnected') {
+            // Schedule outside GoTrue's onAuthStateChange callback to prevent auth lock deadlocks (DEF-74-001)
+            if (this.signedInSyncTimer) {
+              clearTimeout(this.signedInSyncTimer);
+            }
+            this.signedInSyncTimer = setTimeout(() => {
+              this.signedInSyncTimer = null;
+              void this.syncPendingOperations(targetUserId);
+            }, 0);
+          }
+        }
+      });
+      this.authSubscription = data?.subscription ?? null;
+    }
+  }
+
+  public disposeAutoSync(): void {
+    if (this.autoSyncTimer) {
+      clearTimeout(this.autoSyncTimer);
+      this.autoSyncTimer = null;
+    }
+    if (this.signedInSyncTimer) {
+      clearTimeout(this.signedInSyncTimer);
+      this.signedInSyncTimer = null;
+    }
+    if (this.networkUnsubscribe) {
+      this.networkUnsubscribe();
+      this.networkUnsubscribe = null;
+    }
+    if (this.authSubscription) {
+      this.authSubscription.unsubscribe();
+      this.authSubscription = null;
+    }
+    this.autoSyncBound = false;
   }
 
   private async handleReconnect(): Promise<void> {
@@ -604,8 +647,8 @@ class OfflineSyncEngine {
           const isMissingRpc =
             errCode === '42883' ||
             errCode === 'PGRST202' ||
-            errMsg.includes('Could not find the function') ||
-            errMsg.includes('record_material_movement_atomic');
+            (errMsg.includes('Could not find the function') && errMsg.includes('record_material_movement_atomic')) ||
+            (errMsg.includes('does not exist') && errMsg.includes('record_material_movement_atomic'));
           if (isMissingRpc) {
             throw new Error('Required database RPC record_material_movement_atomic is unavailable. Failing closed.');
           }

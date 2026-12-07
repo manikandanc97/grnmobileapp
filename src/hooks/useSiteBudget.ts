@@ -6,6 +6,7 @@ import { MaterialItem, SiteItem } from '@/types/dashboard';
 import { ExpenseWithSite } from '@/services/expenses';
 import { calculateBudgetSummary, BudgetSummary } from '@/lib/finance';
 import { getSiteLaborHistory, calculateRecordLaborCost } from '@/services/siteLabor';
+import { getSiteMaterialsTotalCost } from '@/services/materials';
 import { dataSync } from '@/lib/dataSync';
 import { parseBudgetInput } from '@/services/sites';
 
@@ -19,6 +20,8 @@ export interface PreloadedSiteBudgetData {
   expenses: ExpenseWithSite[];
   expensesLoading: boolean;
   refetchExpenses: () => Promise<void>;
+  expenseTotalOverride?: number | null;
+  materialsPaginated?: boolean;
 }
 
 export interface UseSiteBudgetResult {
@@ -48,20 +51,29 @@ export function useSiteBudget(
   
   const [payrollTotal, setPayrollTotal] = useState(0);
   const [payrollLoading, setPayrollLoading] = useState(true);
+  const [serverMaterialTotal, setServerMaterialTotal] = useState<number | null>(null);
+  const materialsPaginated = Boolean(preloaded?.materialsPaginated);
+  const expenseTotalOverride = preloaded?.expenseTotalOverride;
 
   const fetchPayroll = useCallback(async () => {
     if (!siteId) return;
     setPayrollLoading(true);
     try {
-      const history = await getSiteLaborHistory(siteId);
+      const [history, matTotal] = await Promise.all([
+        getSiteLaborHistory(siteId),
+        materialsPaginated ? getSiteMaterialsTotalCost(siteId).catch(() => null) : Promise.resolve(null),
+      ]);
       const totalLaborCost = history.reduce((sum, record) => sum + calculateRecordLaborCost(record), 0);
       setPayrollTotal(totalLaborCost);
+      if (matTotal !== null) {
+        setServerMaterialTotal(matTotal);
+      }
     } catch (e) {
       console.warn('Could not fetch site labor history for budget:', e);
     } finally {
       setPayrollLoading(false);
     }
-  }, [siteId]);
+  }, [siteId, materialsPaginated]);
 
   useEffect(() => {
     let isMounted = true;
@@ -71,10 +83,16 @@ export function useSiteBudget(
         return;
       }
       try {
-        const history = await getSiteLaborHistory(siteId);
+        const [history, matTotal] = await Promise.all([
+          getSiteLaborHistory(siteId),
+          materialsPaginated ? getSiteMaterialsTotalCost(siteId).catch(() => null) : Promise.resolve(null),
+        ]);
         if (isMounted) {
           const totalLaborCost = history.reduce((sum, record) => sum + calculateRecordLaborCost(record), 0);
           setPayrollTotal(totalLaborCost);
+          if (matTotal !== null) {
+            setServerMaterialTotal(matTotal);
+          }
         }
       } catch (e) {
         console.warn('Could not fetch site labor history for budget:', e);
@@ -88,20 +106,36 @@ export function useSiteBudget(
     return () => {
       isMounted = false;
     };
-  }, [siteId]);
+  }, [siteId, materialsPaginated]);
 
   useEffect(() => {
-    const unsub = dataSync.subscribe('site_labor', () => {
+    const unsubLabor = dataSync.subscribe('site_labor', () => {
       void fetchPayroll();
     });
-    return unsub;
-  }, [fetchPayroll]);
+    const unsubMat = materialsPaginated
+      ? dataSync.subscribe('materials', () => {
+          if (siteId) {
+            void getSiteMaterialsTotalCost(siteId).then((t) => setServerMaterialTotal(t)).catch(() => {});
+          }
+        })
+      : () => {};
+    return () => {
+      unsubLabor();
+      unsubMat();
+    };
+  }, [fetchPayroll, materialsPaginated, siteId]);
 
   const budgetSummary = useMemo(() => {
     if (!site) return null;
 
-    const materialCost = materials.reduce((acc, m) => acc + m.totalCost, 0);
-    const expenseCost = expenses.reduce((acc, e) => acc + e.amount, 0);
+    const materialCost =
+      materialsPaginated && serverMaterialTotal !== null
+        ? serverMaterialTotal
+        : materials.reduce((acc, m) => acc + m.totalCost, 0);
+    const expenseCost =
+      expenseTotalOverride !== undefined && expenseTotalOverride !== null
+        ? expenseTotalOverride
+        : expenses.reduce((acc, e) => acc + e.amount, 0);
 
     const parsedBudget = site.budget ? parseBudgetInput(site.budget) : 0;
 
@@ -111,7 +145,7 @@ export function useSiteBudget(
       payrollTotal,
       expenseCost
     );
-  }, [site, materials, expenses, payrollTotal]);
+  }, [site, materials, expenses, payrollTotal, materialsPaginated, serverMaterialTotal, expenseTotalOverride]);
 
   const loading = siteLoading || materialsLoading || expensesLoading || payrollLoading;
 

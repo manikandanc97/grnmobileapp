@@ -104,6 +104,7 @@ export default function CashBookScreen() {
     periodSummary,
     loading,
     loadingMore,
+    loadMoreError,
     hasMore,
     refreshing,
     error,
@@ -113,7 +114,7 @@ export default function CashBookScreen() {
     refetch,
     onRefresh,
     loadMore,
-  } = useCashBook(siteId, filters, { paginated: true });
+  } = useCashBook(siteId, filters, { paginated: true, pageSize: 20 });
 
   // Delete flow
   const [deleteTarget, setDeleteTarget] = useState<CashTransactionWithBalance | null>(null);
@@ -330,7 +331,7 @@ export default function CashBookScreen() {
             />
           }
           onEndReached={() => {
-            if (hasMore && !loadingMore) {
+            if (hasMore && !loadingMore && !loadMoreError) {
               void loadMore();
             }
           }}
@@ -339,6 +340,25 @@ export default function CashBookScreen() {
             loadingMore ? (
               <View style={{ paddingVertical: Spacing.md, alignItems: 'center' }}>
                 <ActivityIndicator size="small" color={Colors.light.brand} />
+              </View>
+            ) : loadMoreError ? (
+              <View style={{ paddingVertical: Spacing.md, alignItems: 'center', gap: 6 }}>
+                <Text style={{ color: Colors.light.error, fontSize: 13 }}>{loadMoreError}</Text>
+                <Pressable
+                  onPress={() => void loadMore()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry loading more cash transactions"
+                  style={{
+                    paddingHorizontal: Spacing.md,
+                    paddingVertical: 8,
+                    borderRadius: Radius.md,
+                    backgroundColor: Colors.light.surfaceMuted,
+                    borderWidth: 1,
+                    borderColor: Colors.light.border,
+                  }}
+                >
+                  <Text style={{ color: Colors.light.brand, fontWeight: '600', fontSize: 13 }}>Retry</Text>
+                </Pressable>
               </View>
             ) : null
           }

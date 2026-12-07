@@ -21,6 +21,7 @@ export interface UseExpensesResult {
   expenses: ExpenseWithSite[];
   loading: boolean;
   loadingMore: boolean;
+  loadMoreError: string | null;
   hasMore: boolean;
   refreshing: boolean;
   error: string | null;
@@ -38,18 +39,29 @@ export interface UseExpensesOptions {
   enabled?: boolean;
   paginated?: boolean;
   pageSize?: number;
+  category?: string;
+  paymentStatus?: string;
+  fromDate?: string;
+  toDate?: string;
+  searchQuery?: string;
 }
 
 export function useExpenses(siteId?: string, options?: UseExpensesOptions): UseExpensesResult {
   const enabled = options?.enabled ?? true;
   const paginated = options?.paginated ?? false;
-  const pageSize = options?.pageSize ?? 30;
+  const pageSize = options?.pageSize ?? 20;
+  const category = options?.category && options.category !== 'All' ? options.category : undefined;
+  const paymentStatus = options?.paymentStatus && options.paymentStatus !== 'All' ? options.paymentStatus : undefined;
+  const fromDate = options?.fromDate || undefined;
+  const toDate = options?.toDate || undefined;
+  const searchQuery = options?.searchQuery?.trim() || undefined;
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
   const [expenses, setExpenses] = useState<ExpenseWithSite[]>([]);
   const [loading, setLoading] = useState<boolean>(enabled);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,6 +80,7 @@ export function useExpenses(siteId?: string, options?: UseExpensesOptions): UseE
     async (isRefresh = false, isSilent = false, forceRefresh = isRefresh) => {
       const myRequestId = ++requestIdRef.current;
       const targetSiteId = siteId;
+      setLoadMoreError(null);
 
       if (isRefresh) {
         setRefreshing(true);
@@ -97,32 +110,41 @@ export function useExpenses(siteId?: string, options?: UseExpensesOptions): UseE
       try {
         if (paginated && networkStatus.getNetworkState().isConnected) {
           try {
-            const page = await getExpensesPage({ siteId: targetSiteId, limit: pageSize });
-            let computedSummary: ExpenseSummaryStats | null = null;
-            if (!targetSiteId) {
-              const rows = await fetchAllSupabasePages<{
-                amount: number;
-                expense_date: string;
-                payment_status: string;
-                site_id: string;
-              }>(() =>
-                supabase
-                  .from('expenses')
-                  .select('amount, expense_date, payment_status, site_id, sites!inner(deleted_at)')
-                  .is('deleted_at', null)
-                  .is('sites.deleted_at', null)
-                  .order('id', { ascending: true }),
-              );
-              const totalAmount = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
-              const thisMonthAmount = rows
-                .filter((r) => isDateInCurrentMonth(r.expense_date))
-                .reduce((s, r) => s + Number(r.amount || 0), 0);
-              const pendingAmount = rows
-                .filter((r) => r.payment_status === 'Pending')
-                .reduce((s, r) => s + Number(r.amount || 0), 0);
-              const activeSites = new Set(rows.map((r) => r.site_id).filter(Boolean)).size;
-              computedSummary = { totalAmount, thisMonthAmount, pendingAmount, activeSites };
-            }
+            const page = await getExpensesPage({
+              siteId: targetSiteId,
+              category,
+              paymentStatus,
+              fromDate,
+              toDate,
+              searchQuery,
+              limit: pageSize,
+            });
+            const rows = await fetchAllSupabasePages<{
+              amount: number;
+              expense_date: string;
+              payment_status: string;
+              site_id: string;
+            }>(() => {
+              let q = supabase
+                .from('expenses')
+                .select('amount, expense_date, payment_status, site_id, sites!inner(deleted_at)')
+                .is('deleted_at', null)
+                .is('sites.deleted_at', null)
+                .order('id', { ascending: true });
+              if (targetSiteId) {
+                q = q.eq('site_id', targetSiteId);
+              }
+              return q;
+            });
+            const totalAmount = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
+            const thisMonthAmount = rows
+              .filter((r) => isDateInCurrentMonth(r.expense_date))
+              .reduce((s, r) => s + Number(r.amount || 0), 0);
+            const pendingAmount = rows
+              .filter((r) => r.payment_status === 'Pending')
+              .reduce((s, r) => s + Number(r.amount || 0), 0);
+            const activeSites = new Set(rows.map((r) => r.site_id).filter(Boolean)).size;
+            const computedSummary: ExpenseSummaryStats = { totalAmount, thisMonthAmount, pendingAmount, activeSites };
             if (
               isMountedRef.current &&
               requestIdRef.current === myRequestId &&
@@ -178,7 +200,7 @@ export function useExpenses(siteId?: string, options?: UseExpensesOptions): UseE
         }
       }
     },
-    [siteId, userId, paginated, pageSize],
+    [siteId, userId, paginated, pageSize, category, paymentStatus, fromDate, toDate, searchQuery],
   );
 
   // Initial load — single authoritative fetch path with latest-request-wins
@@ -265,37 +287,47 @@ export function useExpenses(siteId?: string, options?: UseExpensesOptions): UseE
   const loadMore = useCallback(async () => {
     if (!enabled || !paginated || !hasMore || isFetchingMoreRef.current || !nextCursorRef.current) return;
     if (!networkStatus.getNetworkState().isConnected) return;
+    const myRequestId = requestIdRef.current;
     const targetSiteId = siteId;
     isFetchingMoreRef.current = true;
     setLoadingMore(true);
+    setLoadMoreError(null);
     try {
       const page = await getExpensesPage({
         siteId: targetSiteId,
+        category,
+        paymentStatus,
+        fromDate,
+        toDate,
+        searchQuery,
         cursorDate: nextCursorRef.current.expenseDate,
         cursorId: nextCursorRef.current.id,
         limit: pageSize,
       });
-      if (!isMountedRef.current || activeSiteIdRef.current !== targetSiteId) return;
+      if (!isMountedRef.current || activeSiteIdRef.current !== targetSiteId || requestIdRef.current !== myRequestId) return;
       nextCursorRef.current = page.nextCursor;
       setHasMore(page.hasMore);
       setExpenses((prev) => {
         const seen = new Set(prev.map((e) => e.id));
         return [...prev, ...page.items.filter((e) => !seen.has(e.id))];
       });
-    } catch {
-      // Non-fatal pagination error
+    } catch (err) {
+      if (isMountedRef.current && requestIdRef.current === myRequestId) {
+        setLoadMoreError(err instanceof Error ? err.message : 'Failed to load more expenses');
+      }
     } finally {
       if (isMountedRef.current) {
         setLoadingMore(false);
       }
       isFetchingMoreRef.current = false;
     }
-  }, [enabled, paginated, hasMore, siteId, pageSize]);
+  }, [enabled, paginated, hasMore, siteId, pageSize, category, paymentStatus, fromDate, toDate, searchQuery]);
 
   return {
     expenses,
     loading: enabled ? loading : false,
     loadingMore,
+    loadMoreError,
     hasMore,
     refreshing,
     error,

@@ -5,6 +5,7 @@ import { Database, SiteRow } from '@/types/database';
 import { SiteItem, SiteStatus, SiteType } from '@/types/dashboard';
 import { dataSync } from '@/lib/dataSync';
 import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
+import { buildPostgrestIlikeOrFilter } from '@/lib/searchFilter';
 import { parseStrictDateInput } from '@/lib/dateUtils';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
@@ -14,6 +15,7 @@ export type SiteInsert = Database['public']['Tables']['sites']['Insert'];
 export type SiteUpdate = Database['public']['Tables']['sites']['Update'];
 
 export interface CreateSiteParams {
+  id?: string;
   name: string;
   location: string;
   type: SiteType;
@@ -119,6 +121,8 @@ export interface SitesPageResult {
   hasMore: boolean;
 }
 
+export type SiteStatusFilter = 'All' | 'Active' | 'In Progress' | 'On Hold' | 'Completed';
+
 /**
  * Fetch a deterministic cursor-paginated page of active sites.
  */
@@ -126,8 +130,10 @@ export async function getSitesPage(params?: {
   cursorCreatedAt?: string;
   cursorId?: string;
   limit?: number;
+  statusFilter?: SiteStatusFilter;
+  searchQuery?: string;
 }): Promise<SitesPageResult> {
-  const pageSize = Math.max(1, Math.min(params?.limit ?? 25, 100));
+  const pageSize = Math.max(1, Math.min(params?.limit ?? 20, 100));
   let query = supabase
     .from('sites')
     .select(SITE_COLUMNS)
@@ -135,6 +141,21 @@ export async function getSitesPage(params?: {
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(pageSize + 1);
+
+  if (params?.statusFilter === 'In Progress') {
+    query = query.eq('status', 'In Progress');
+  } else if (params?.statusFilter === 'On Hold') {
+    query = query.eq('status', 'On Hold');
+  } else if (params?.statusFilter === 'Completed') {
+    query = query.eq('status', 'Completed');
+  } else if (params?.statusFilter === 'Active') {
+    query = query.not('status', 'in', '("Completed","On Hold")');
+  }
+
+  const orSearch = buildPostgrestIlikeOrFilter(['name', 'location', 'type', 'status'], params?.searchQuery ?? '');
+  if (orSearch) {
+    query = query.or(orSearch);
+  }
 
   if (params?.cursorCreatedAt && params?.cursorId) {
     query = query.or(
@@ -324,7 +345,7 @@ export async function createSite(params: CreateSiteParams, userId?: string): Pro
   }
 
   const currentUserId = await resolveCurrentUserId(userId);
-  const siteId = generateUUID();
+  const siteId = params.id?.trim() || generateUUID();
 
   const insertPayload: SiteInsert = {
     id: siteId,
@@ -608,7 +629,8 @@ export async function softDeleteSite(id: string, userId?: string): Promise<void>
         const isMissingRpc =
           errCode === '42883' ||
           errCode === 'PGRST202' ||
-          errMsg.includes('soft_delete_site_atomic');
+          (errMsg.includes('Could not find the function') && errMsg.includes('soft_delete_site_atomic')) ||
+          (errMsg.includes('does not exist') && errMsg.includes('soft_delete_site_atomic'));
         if (!isMissingRpc) {
           throw rpcError;
         }

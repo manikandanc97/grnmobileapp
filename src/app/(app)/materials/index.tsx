@@ -23,7 +23,7 @@ import { MaterialItem } from '@/types/dashboard';
 import { MaterialMovementRow } from '@/types/database';
 import { useSites } from '@/hooks/useSites';
 import { useMaterials } from '@/hooks/useMaterials';
-import { useMasterData } from '@/hooks/useMasterData';
+import { useMasterData, mergeUniqueCategories, normalizeCategoryName } from '@/hooks/useMasterData';
 import {
   softDeleteMaterial,
   getMaterialMovements,
@@ -66,14 +66,19 @@ export default function MaterialsScreen() {
 
   const [activeTab, setActiveTab] = useState<MaterialTab>('stock');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearchQuery(searchQuery.trim()), 250);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
   const { categories } = useMasterData();
   const [activeCategory, setActiveCategory] = useState<string>('All');
-  const allCategories = useMemo(() => ['All', ...categories], [categories]);
 
   const {
     materials,
     loading: materialsLoading,
     loadingMore,
+    loadMoreError,
     hasMore,
     refreshing,
     error,
@@ -86,7 +91,14 @@ export default function MaterialsScreen() {
   } = useMaterials(selectedSiteId || undefined, {
     enabled: Boolean(selectedSiteId),
     paginated: activeTab === 'history',
+    pageSize: 20,
+    category: activeTab === 'history' ? activeCategory : undefined,
+    searchQuery: activeTab === 'history' ? debouncedSearchQuery : undefined,
   });
+  const allCategories = useMemo(
+    () => ['All', ...mergeUniqueCategories(categories, materials.map((m) => m.category))],
+    [categories, materials]
+  );
   const loading = (!selectedSiteId && sitesLoading) || materialsLoading;
 
   const [movements, setMovements] = useState<MaterialMovementRow[]>([]);
@@ -126,8 +138,11 @@ export default function MaterialsScreen() {
   const stockList = useMemo(() => {
     const computed = computeSiteStockSummary(materials, movements);
     const q = searchQuery.trim().toLowerCase();
+    const activeCatKey = normalizeCategoryName(activeCategory).toLowerCase();
     return computed.filter((item) => {
-      const matchesCat = activeCategory === 'All' || item.category === activeCategory;
+      const matchesCat =
+        activeCategory === 'All' ||
+        normalizeCategoryName(item.category).toLowerCase() === activeCatKey;
       const matchesSearch =
         !q ||
         item.name.toLowerCase().includes(q) ||
@@ -138,8 +153,11 @@ export default function MaterialsScreen() {
 
   const filteredPurchases = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const activeCatKey = normalizeCategoryName(activeCategory).toLowerCase();
     return materials.filter((m) => {
-      const matchesCat = activeCategory === 'All' || m.category === activeCategory;
+      const matchesCat =
+        activeCategory === 'All' ||
+        normalizeCategoryName(m.category).toLowerCase() === activeCatKey;
       const matchesSearch =
         !q ||
         m.name.toLowerCase().includes(q) ||
@@ -151,21 +169,49 @@ export default function MaterialsScreen() {
 
   // Usage / Adjustment Modal State
   const [movementTarget, setMovementTarget] = useState<MaterialStockSummary | null>(null);
+  const [movementModalKey, setMovementModalKey] = useState(0);
   const [movementType, setMovementType] = useState<'USAGE' | 'RETURN' | 'ADJUSTMENT'>('USAGE');
+  const [movementDirection, setMovementDirection] = useState<'add' | 'sub'>('add');
   const [movementQty, setMovementQty] = useState('');
   const [movementRemarks, setMovementRemarks] = useState('');
   const [savingMovement, setSavingMovement] = useState(false);
   const savingMovementRef = useRef(false);
 
+  const openMovementModal = useCallback((item: MaterialStockSummary) => {
+    if (savingMovementRef.current) return;
+    setMovementModalKey((k) => k + 1);
+    setMovementTarget(item);
+    setMovementType('USAGE');
+    setMovementDirection('add');
+    setMovementQty('');
+    setMovementRemarks('');
+  }, []);
+
+  const closeMovementModal = useCallback(() => {
+    if (savingMovementRef.current) return;
+    setMovementTarget(null);
+    setMovementType('USAGE');
+    setMovementDirection('add');
+    setMovementQty('');
+    setMovementRemarks('');
+  }, []);
+
   const handleSaveMovement = async () => {
     if (!movementTarget || savingMovementRef.current || savingMovement) return;
     const trimmedQty = movementQty.trim();
-    const isSignedPattern = movementType === 'ADJUSTMENT' ? /^-?\d+(\.\d+)?$/ : /^\d+(\.\d+)?$/;
-    const qty = Number(trimmedQty);
-    if (!trimmedQty || !isSignedPattern.test(trimmedQty) || !Number.isFinite(qty)) {
+    const isSignedPattern = movementType === 'ADJUSTMENT' ? /^[+-]?\d+(\.\d+)?$/ : /^\d+(\.\d+)?$/;
+    const rawNum = Number(trimmedQty);
+    if (!trimmedQty || !isSignedPattern.test(trimmedQty) || !Number.isFinite(rawNum)) {
       toast.error('Invalid Quantity', 'Enter a valid quantity.');
       return;
     }
+
+    const hasExplicitSign = trimmedQty.startsWith('-') || trimmedQty.startsWith('+');
+    const qty =
+      movementType === 'ADJUSTMENT' && !hasExplicitSign && movementDirection === 'sub'
+        ? -rawNum
+        : rawNum;
+
     if (movementType === 'ADJUSTMENT' && qty === 0) {
       toast.error('Invalid Quantity', 'Adjustment quantity cannot be zero.');
       return;
@@ -182,27 +228,32 @@ export default function MaterialsScreen() {
       toast.error('Insufficient Stock', `Only ${movementTarget.availableQuantity} ${movementTarget.unit} available.`);
       return;
     }
+
+    const targetSnapshot = movementTarget;
     savingMovementRef.current = true;
     setSavingMovement(true);
     try {
       await recordMaterialMovement({
-        site_id: movementTarget.siteId,
-        material_name: movementTarget.name,
-        unit: movementTarget.unit,
+        site_id: targetSnapshot.siteId,
+        material_name: targetSnapshot.name,
+        unit: targetSnapshot.unit,
         movement_type: movementType,
         quantity: qty,
         remarks: movementRemarks,
       });
-      toast.success('Stock Updated', `${movementType}: ${qty} ${movementTarget.unit} of ${movementTarget.name}`);
-      setMovementTarget(null);
-      setMovementQty('');
-      setMovementRemarks('');
-      await loadMovements();
-    } catch (err) {
-      toast.error('Update Failed', parseAppError(err, 'Could not record stock movement.').message);
-    } finally {
       savingMovementRef.current = false;
       setSavingMovement(false);
+      setMovementTarget(null);
+      setMovementType('USAGE');
+      setMovementDirection('add');
+      setMovementQty('');
+      setMovementRemarks('');
+      toast.success('Stock Updated', `${movementType}: ${qty} ${targetSnapshot.unit} of ${targetSnapshot.name}`);
+      await loadMovements();
+    } catch (err) {
+      savingMovementRef.current = false;
+      setSavingMovement(false);
+      toast.error('Update Failed', parseAppError(err, 'Could not record stock movement.').message);
     }
   };
 
@@ -339,12 +390,10 @@ export default function MaterialsScreen() {
                 <Text style={styles.metaText}>Purchased: {item.totalPurchased} {item.unit}</Text>
                 <Text style={styles.metaText}>Used: {item.totalUsed} {item.unit}</Text>
                 <Pressable
-                  onPress={() => {
-                    setMovementTarget(item);
-                    setMovementType('USAGE');
-                    setMovementQty('');
-                    setMovementRemarks('');
-                  }}
+                  testID={`log-usage-btn-${item.name}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Log Usage for ${item.name}`}
+                  onPress={() => openMovementModal(item)}
                   style={styles.adjustBtn}
                 >
                   <ArrowDownUp size={13} color={Colors.light.brand} />
@@ -353,19 +402,6 @@ export default function MaterialsScreen() {
               </View>
             </View>
           )}
-          onEndReached={() => {
-            if (hasMore && !loadingMore) {
-              void loadMore();
-            }
-          }}
-          onEndReachedThreshold={0.4}
-          ListFooterComponent={
-            loadingMore ? (
-              <View style={{ paddingVertical: Spacing.md, alignItems: 'center' }}>
-                <ActivityIndicator size="small" color={Colors.light.brand} />
-              </View>
-            ) : null
-          }
           ListEmptyComponent={
             <EmptyState
               title="No stock items"
@@ -415,7 +451,7 @@ export default function MaterialsScreen() {
             </View>
           )}
           onEndReached={() => {
-            if (hasMore && !loadingMore) {
+            if (hasMore && !loadingMore && !loadMoreError) {
               void loadMore();
             }
           }}
@@ -424,6 +460,25 @@ export default function MaterialsScreen() {
             loadingMore ? (
               <View style={{ paddingVertical: Spacing.md, alignItems: 'center' }}>
                 <ActivityIndicator size="small" color={Colors.light.brand} />
+              </View>
+            ) : loadMoreError ? (
+              <View style={{ paddingVertical: Spacing.md, alignItems: 'center', gap: 6 }}>
+                <Text style={{ color: Colors.light.error, fontSize: 13 }}>{loadMoreError}</Text>
+                <Pressable
+                  onPress={() => void loadMore()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry loading more purchases"
+                  style={{
+                    paddingHorizontal: Spacing.md,
+                    paddingVertical: 8,
+                    borderRadius: Radius.md,
+                    backgroundColor: Colors.light.surfaceMuted,
+                    borderWidth: 1,
+                    borderColor: Colors.light.border,
+                  }}
+                >
+                  <Text style={{ color: Colors.light.brand, fontWeight: '600', fontSize: 13 }}>Retry</Text>
+                </Pressable>
               </View>
             ) : null
           }
@@ -456,61 +511,114 @@ export default function MaterialsScreen() {
       </Pressable>
 
       {/* Stock Movement Modal */}
-      <Modal
-        visible={Boolean(movementTarget)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setMovementTarget(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Update Stock — {movementTarget?.name}</Text>
-              <Pressable onPress={() => setMovementTarget(null)}>
-                <X size={20} color={Colors.light.textSecondary} />
-              </Pressable>
-            </View>
-            <Text style={styles.modalSub}>
-              Available: {movementTarget?.availableQuantity} {movementTarget?.unit}
-            </Text>
-
-            <View style={styles.typeRow}>
-              {(['USAGE', 'RETURN', 'ADJUSTMENT'] as const).map((t) => (
+      {movementTarget ? (
+        <Modal
+          key={`stock-movement-modal-${movementModalKey}`}
+          visible
+          transparent
+          animationType="fade"
+          onRequestClose={closeMovementModal}
+        >
+          <View style={styles.modalBackdrop} testID="stock-movement-modal">
+            <View style={styles.modalCard}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Update Stock — {movementTarget.name}</Text>
                 <Pressable
-                  key={t}
-                  onPress={() => setMovementType(t)}
-                  style={[styles.typeChip, movementType === t && styles.typeChipActive]}
+                  testID="movement-modal-close"
+                  accessibilityRole="button"
+                  accessibilityLabel="Close stock movement modal"
+                  onPress={closeMovementModal}
+                  disabled={savingMovement}
                 >
-                  <Text style={[styles.typeChipText, movementType === t && styles.typeChipTextActive]}>
-                    {t}
-                  </Text>
+                  <X size={20} color={Colors.light.textSecondary} />
                 </Pressable>
-              ))}
+              </View>
+              <Text style={styles.modalSub}>
+                Available: {movementTarget.availableQuantity} {movementTarget.unit}
+              </Text>
+
+              <View style={styles.typeRow}>
+                {(['USAGE', 'RETURN', 'ADJUSTMENT'] as const).map((t) => (
+                  <Pressable
+                    key={t}
+                    testID={`movement-type-${t}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: movementType === t }}
+                    onPress={() => {
+                      setMovementType(t);
+                      if (t !== 'ADJUSTMENT' && movementQty.trim().startsWith('-')) {
+                        setMovementQty(movementQty.trim().slice(1));
+                      }
+                    }}
+                    style={[styles.typeChip, movementType === t && styles.typeChipActive]}
+                  >
+                    <Text style={[styles.typeChipText, movementType === t && styles.typeChipTextActive]}>
+                      {t}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              {movementType === 'ADJUSTMENT' && (
+                <View style={styles.typeRow}>
+                  <Pressable
+                    testID="adjustment-dir-add"
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: movementDirection === 'add' }}
+                    onPress={() => setMovementDirection('add')}
+                    style={[styles.typeChip, movementDirection === 'add' && styles.typeChipActive]}
+                  >
+                    <Text style={[styles.typeChipText, movementDirection === 'add' && styles.typeChipTextActive]}>
+                      + Increase
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    testID="adjustment-dir-sub"
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: movementDirection === 'sub' }}
+                    onPress={() => setMovementDirection('sub')}
+                    style={[styles.typeChip, movementDirection === 'sub' && styles.typeChipActive]}
+                  >
+                    <Text style={[styles.typeChipText, movementDirection === 'sub' && styles.typeChipTextActive]}>
+                      - Decrease
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+
+              <TextInput
+                testID="movement-qty-input"
+                accessibilityLabel="Stock movement quantity"
+                style={styles.modalInput}
+                keyboardType="decimal-pad"
+                placeholder={
+                  movementType === 'ADJUSTMENT'
+                    ? `${movementDirection === 'sub' ? 'Decrease' : 'Increase'} quantity (${movementTarget.unit})`
+                    : `Quantity (${movementTarget.unit})`
+                }
+                value={movementQty}
+                onChangeText={setMovementQty}
+              />
+              <TextInput
+                testID="movement-remarks-input"
+                accessibilityLabel="Stock movement remarks"
+                style={styles.modalInput}
+                placeholder="Remarks (optional)"
+                value={movementRemarks}
+                onChangeText={setMovementRemarks}
+              />
+
+              <Button
+                title={savingMovement ? 'Saving...' : 'Save Stock Movement'}
+                accessibilityLabel="Save Stock Movement"
+                onPress={handleSaveMovement}
+                loading={savingMovement}
+                disabled={savingMovement}
+              />
             </View>
-
-            <TextInput
-              style={styles.modalInput}
-              keyboardType="decimal-pad"
-              placeholder={`Quantity (${movementTarget?.unit || ''})`}
-              value={movementQty}
-              onChangeText={setMovementQty}
-            />
-            <TextInput
-              style={styles.modalInput}
-              placeholder="Remarks (optional)"
-              value={movementRemarks}
-              onChangeText={setMovementRemarks}
-            />
-
-            <Button
-              title={savingMovement ? 'Saving...' : 'Save Stock Movement'}
-              onPress={handleSaveMovement}
-              loading={savingMovement}
-              disabled={savingMovement}
-            />
           </View>
-        </View>
-      </Modal>
+        </Modal>
+      ) : null}
 
       <ConfirmDeleteDialog
         visible={Boolean(materialToDelete)}

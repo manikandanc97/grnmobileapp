@@ -3,6 +3,7 @@ import { Database } from '@/types/database';
 import { formatDatabaseError } from './sites';
 import { dataSync } from '@/lib/dataSync';
 import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
+import { buildPostgrestIlikeOrFilter } from '@/lib/searchFilter';
 import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
@@ -382,13 +383,14 @@ export async function getCashTransactionsPage(params: {
   fromDate?: string;
   toDate?: string;
   transactionType?: TransactionType;
+  searchQuery?: string;
   cursorDate?: string;
   cursorCreatedAt?: string;
   cursorId?: string;
   limit?: number;
 }): Promise<CashTransactionsPageResult> {
   const currentUserId = await resolveUserId(params.userId);
-  const pageSize = Math.max(1, Math.min(params.limit ?? 30, 100));
+  const pageSize = Math.max(1, Math.min(params.limit ?? 20, 100));
 
   let query = supabase
     .from('site_cash_transactions')
@@ -402,6 +404,10 @@ export async function getCashTransactionsPage(params: {
   if (params.fromDate) query = query.gte('transaction_date', params.fromDate);
   if (params.toDate) query = query.lte('transaction_date', params.toDate);
   if (params.transactionType) query = query.eq('transaction_type', params.transactionType);
+  const orSearch = buildPostgrestIlikeOrFilter(['particulars'], params.searchQuery ?? '');
+  if (orSearch) {
+    query = query.or(orSearch);
+  }
   if (params.cursorDate && params.cursorCreatedAt && params.cursorId) {
     query = query.or(
       `transaction_date.lt.${params.cursorDate},and(transaction_date.eq.${params.cursorDate},created_at.lt.${params.cursorCreatedAt}),and(transaction_date.eq.${params.cursorDate},created_at.eq.${params.cursorCreatedAt},id.lt.${params.cursorId})`,
@@ -639,7 +645,7 @@ export async function getCashBookPeriodSummary(
  * owner_id is derived from active session.
  */
 export async function createCashTransaction(
-  params: Omit<CashTransactionInsert, 'owner_id' | 'id'>,
+  params: Omit<CashTransactionInsert, 'owner_id' | 'id'> & { id?: string },
   userId?: string,
 ): Promise<CashTransactionRow> {
   const amt = Number(params.amount);
@@ -648,7 +654,8 @@ export async function createCashTransaction(
   }
   const currentUserId = await verifyAuthenticatedUser(userId);
   const isConnected = networkStatus.getNetworkState().isConnected;
-  const clientUUID = generateUUID();
+  const { id: providedId, ...restParams } = params;
+  const clientUUID = providedId?.trim() || generateUUID();
 
   if (!isConnected) {
     bumpMutationEpoch(currentUserId, 'site_cash');
@@ -669,7 +676,7 @@ export async function createCashTransaction(
       entity_type: 'site_cash',
       entity_id: clientUUID,
       operation_type: 'create',
-      payload: { ...params, amount: amt, owner_id: currentUserId },
+      payload: { ...restParams, amount: amt, owner_id: currentUserId },
       parent_id: params.site_id,
     });
 
@@ -701,7 +708,7 @@ export async function createCashTransaction(
     const insertPayload: CashTransactionInsert = {
       id: clientUUID,
       owner_id: currentUserId,
-      ...params,
+      ...restParams,
     };
 
     let { data, error } = await supabase

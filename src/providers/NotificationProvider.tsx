@@ -121,7 +121,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const page = await getNotificationsPage({ limit: 30 });
+        const page = await getNotificationsPage({ limit: 20 });
         const items = page.items;
 
         // Discard stale responses if user changed or a newer request started
@@ -359,7 +359,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       const page = await getNotificationsPage({
         cursorCreatedAt: nextCursorRef.current.createdAt,
         cursorId: nextCursorRef.current.id,
-        limit: 30,
+        limit: 20,
       });
       if (activeUserIdRef.current !== targetUserId) return;
       nextCursorRef.current = page.nextCursor;

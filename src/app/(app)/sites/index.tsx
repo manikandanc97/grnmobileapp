@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -39,6 +39,11 @@ export default function SitesListScreen() {
   const { filter } = useLocalSearchParams<{ filter?: string }>();
   const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearchQuery(searchQuery.trim()), 250);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
   const [userFilterSelection, setUserFilterSelection] = useState<{ routeFilter?: string; option: SiteFilterOption } | null>(null);
   const userFilter = userFilterSelection && userFilterSelection.routeFilter === filter ? userFilterSelection.option : null;
   const setUserFilter = useCallback(
@@ -59,6 +64,7 @@ export default function SitesListScreen() {
     sites,
     loading,
     loadingMore,
+    loadMoreError,
     hasMore,
     refreshing,
     error,
@@ -68,7 +74,12 @@ export default function SitesListScreen() {
     onRefresh,
     refetch,
     loadMore,
-  } = useSites({ paginated: true });
+  } = useSites({
+    paginated: true,
+    pageSize: 20,
+    statusFilter: activeFilter,
+    searchQuery: debouncedSearchQuery,
+  });
 
   const [siteToDelete, setSiteToDelete] = useState<SiteItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -227,7 +238,7 @@ export default function SitesListScreen() {
               />
             }
             onEndReached={() => {
-              if (hasMore && !loadingMore) {
+              if (hasMore && !loadingMore && !loadMoreError) {
                 void loadMore();
               }
             }}
@@ -236,6 +247,25 @@ export default function SitesListScreen() {
               loadingMore ? (
                 <View style={{ paddingVertical: Spacing.md, alignItems: 'center' }}>
                   <ActivityIndicator size="small" color={Colors.light.primary} />
+                </View>
+              ) : loadMoreError ? (
+                <View style={{ paddingVertical: Spacing.md, alignItems: 'center', gap: 6 }}>
+                  <Text style={{ color: Colors.light.error, fontSize: 13 }}>{loadMoreError}</Text>
+                  <Pressable
+                    onPress={() => void loadMore()}
+                    accessibilityRole="button"
+                    accessibilityLabel="Retry loading more sites"
+                    style={{
+                      paddingHorizontal: Spacing.md,
+                      paddingVertical: 8,
+                      borderRadius: Radius.md,
+                      backgroundColor: Colors.light.surfaceMuted,
+                      borderWidth: 1,
+                      borderColor: Colors.light.border,
+                    }}
+                  >
+                    <Text style={{ color: Colors.light.primary, fontWeight: '600', fontSize: 13 }}>Retry</Text>
+                  </Pressable>
                 </View>
               ) : null
             }

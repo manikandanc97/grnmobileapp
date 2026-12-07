@@ -103,6 +103,7 @@ export default function ReportsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [materialVisibleCount, setMaterialVisibleCount] = useState(20);
   const hasLoadedOnceRef = useRef(false);
   const requestIdRef = useRef(0);
 
@@ -384,7 +385,7 @@ export default function ReportsScreen() {
 
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Stock & Usage Summary</Text>
-                {materialStock.map((m) => (
+                {materialStock.slice(0, materialVisibleCount).map((m) => (
                   <View key={m.key} style={styles.rowItem}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.rowTitle}>{m.name}</Text>
@@ -397,6 +398,15 @@ export default function ReportsScreen() {
                     </Text>
                   </View>
                 ))}
+                {materialStock.length > materialVisibleCount && (
+                  <View style={{ marginTop: Spacing.sm, alignItems: 'center' }}>
+                    <Button
+                      title={`Show More (${materialStock.length - materialVisibleCount} remaining)`}
+                      variant="outline"
+                      onPress={() => setMaterialVisibleCount((prev) => prev + 20)}
+                    />
+                  </View>
+                )}
                 {materialStock.length === 0 && (
                   <Text style={styles.emptyText}>No material records in this date range.</Text>
                 )}

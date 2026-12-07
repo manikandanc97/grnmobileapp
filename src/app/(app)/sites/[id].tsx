@@ -13,7 +13,7 @@ import { useSiteLabourState } from '@/hooks/useSiteLabourState';
 import { useSiteOperationsModals } from '@/hooks/useSiteOperationsModals';
 import { useSiteActions } from '@/hooks/useSiteActions';
 
-import { getMaterialMovements, computeSiteStockSummary } from '@/services/materials';
+import { getMaterialMovements, computeSiteStockSummary, getSiteStockSummaryServer, MaterialStockSummary } from '@/services/materials';
 import { MaterialMovementRow } from '@/types/database';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
 import { dataSync } from '@/lib/dataSync';
@@ -64,13 +64,56 @@ export default function SiteDetailsScreen() {
   const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   const pathname = usePathname();
 
+  const [activeTab, setActiveTab] = useState<SiteTab>('overview');
+  const [materialSubTab, setMaterialSubTab] = useState<'stock' | 'history'>('stock');
+  const [materialSearchQuery, setMaterialSearchQuery] = useState('');
+  const [debouncedMaterialSearch, setDebouncedMaterialSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedMaterialSearch(materialSearchQuery.trim()), 250);
+    return () => clearTimeout(t);
+  }, [materialSearchQuery]);
+  const [materialMovements, setMaterialMovements] = useState<MaterialMovementRow[]>([]);
+  const [serverStockSummary, setServerStockSummary] = useState<MaterialStockSummary[] | null>(null);
+  const [showDatePickerModal, setShowDatePickerModal] = useState(false);
+
   const { site, loading, error, isOffline, isCached, lastUpdated, refetch: refetchSite } = useSiteDetails(id);
-  const { materials, loading: materialsLoading, refetch: refetchMaterials } = useMaterials(id);
-  const { expenses: siteExpenses, loading: expensesLoading, refetch: refetchExpenses } = useExpenses(id);
-  const { budgetSummary, loading: budgetLoading, refetch: refetchBudget } = useSiteBudget(id, {
-    site, siteLoading: loading, refetchSite, materials, materialsLoading, refetchMaterials, expenses: siteExpenses, expensesLoading, refetchExpenses,
+  const {
+    materials,
+    loading: materialsLoading,
+    loadingMore: loadingMoreMaterials,
+    loadMoreError: loadMoreMaterialsError,
+    hasMore: hasMoreMaterials,
+    refetch: refetchMaterials,
+    loadMore: loadMoreMaterials,
+  } = useMaterials(id, {
+    paginated: true,
+    pageSize: 10,
+    searchQuery: debouncedMaterialSearch,
   });
-  const { transactions: cashTransactions, summary: cashSummary, loading: cashLoading } = useCashBook(id);
+  const {
+    expenses: siteExpenses,
+    summaryStats: expenseSummaryStats,
+    loading: expensesLoading,
+    refetch: refetchExpenses,
+  } = useExpenses(id, { paginated: true, pageSize: 10 });
+  const { budgetSummary, loading: budgetLoading, refetch: refetchBudget } = useSiteBudget(id, {
+    site,
+    siteLoading: loading,
+    refetchSite,
+    materials,
+    materialsLoading,
+    refetchMaterials,
+    expenses: siteExpenses,
+    expensesLoading,
+    refetchExpenses,
+    expenseTotalOverride: expenseSummaryStats?.totalAmount ?? null,
+    materialsPaginated: true,
+  });
+  const { transactions: cashTransactions, summary: cashSummary, loading: cashLoading } = useCashBook(
+    id,
+    undefined,
+    { paginated: true, pageSize: 10 },
+  );
   const {
     labor,
     loading: laborLoading,
@@ -82,26 +125,21 @@ export default function SiteDetailsScreen() {
     setSelectedDate,
   } = useSiteLabor(id);
 
-  const [activeTab, setActiveTab] = useState<SiteTab>('overview');
-  const [materialSubTab, setMaterialSubTab] = useState<'stock' | 'history'>('stock');
-  const [materialSearchQuery, setMaterialSearchQuery] = useState('');
-  const [materialMovements, setMaterialMovements] = useState<MaterialMovementRow[]>([]);
-  const [showDatePickerModal, setShowDatePickerModal] = useState(false);
-
   useEffect(() => {
     if (!id) return;
     let active = true;
-    const loadMovements = (force = false) => {
+    const loadMovementsAndStock = (force = false) => {
       getMaterialMovements(id, undefined, force).then((rows) => { if (active) setMaterialMovements(rows); }).catch(() => {});
+      getSiteStockSummaryServer(id).then((rows) => { if (active) setServerStockSummary(rows); }).catch(() => {});
     };
-    loadMovements(false);
-    const unsub = dataSync.subscribe('materials', () => loadMovements(true));
+    loadMovementsAndStock(false);
+    const unsub = dataSync.subscribe('materials', () => loadMovementsAndStock(true));
     return () => { active = false; unsub(); };
   }, [id]);
 
   const siteStockList = useMemo(
-    () => computeSiteStockSummary(materials, materialMovements),
-    [materials, materialMovements]
+    () => serverStockSummary ?? computeSiteStockSummary(materials, materialMovements),
+    [serverStockSummary, materials, materialMovements]
   );
 
   const labourState = useSiteLabourState({
@@ -131,10 +169,15 @@ export default function SiteDetailsScreen() {
     [materials, materialSearchQuery]
   );
 
-  const { totalSiteExpenses, pendingSiteExpenses } = useMemo(
-    () => computeSiteExpenseTotals(siteExpenses),
-    [siteExpenses]
-  );
+  const { totalSiteExpenses, pendingSiteExpenses } = useMemo(() => {
+    if (expenseSummaryStats) {
+      return {
+        totalSiteExpenses: expenseSummaryStats.totalAmount,
+        pendingSiteExpenses: expenseSummaryStats.pendingAmount,
+      };
+    }
+    return computeSiteExpenseTotals(siteExpenses);
+  }, [expenseSummaryStats, siteExpenses]);
 
   const selectedDateExpenses = useMemo(
     () => getSelectedDateExpenses(siteExpenses, selectedDate),
@@ -351,6 +394,10 @@ export default function SiteDetailsScreen() {
             onOpenAddMaterial={opsModals.handleOpenAddMaterialModal}
             onOpenEditMaterial={opsModals.handleOpenEditMaterialModal}
             onRequestDeleteMaterial={opsModals.setMaterialToDelete}
+            hasMoreMaterials={hasMoreMaterials}
+            loadingMoreMaterials={loadingMoreMaterials}
+            loadMoreMaterialsError={loadMoreMaterialsError}
+            onLoadMoreMaterials={() => void loadMoreMaterials()}
           />
         )}
 

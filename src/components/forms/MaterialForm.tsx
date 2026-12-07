@@ -15,13 +15,14 @@ import { router } from 'expo-router';
 import { Check, Building2 } from 'lucide-react-native';
 import { useSites } from '@/hooks/useSites';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
+import { generateUUID } from '@/services/offlineQueue';
 import {
   createMaterial,
   updateMaterial,
   getMaterialById,
   CreateMaterialParams,
 } from '@/services/materials';
-import { useMasterData, validateCategoryName } from '@/hooks/useMasterData';
+import { useMasterData, validateCategoryName, mergeUniqueCategories } from '@/hooks/useMasterData';
 import { MaterialItem, MaterialCategory, MaterialUnit, MaterialStatus } from '@/types/dashboard';
 import { calculateMaterialCost } from '@/lib/finance';
 import { parseSafeDate } from '@/lib/dateUtils';
@@ -152,6 +153,8 @@ export function MaterialForm({
   const notesInputRef = useRef<TextInput>(null);
   const isMountedRef = useRef(true);
   const savingRef = useRef(false);
+  const pendingCreateIdRef = useRef<string | null>(null);
+  const submittedCreateRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -268,7 +271,7 @@ export function MaterialForm({
   };
 
   const handleSave = async () => {
-    if (savingRef.current || isSaving || !validateForm()) return;
+    if (savingRef.current || isSaving || (!isEdit && submittedCreateRef.current) || !validateForm()) return;
 
     savingRef.current = true;
     setIsSaving(true);
@@ -306,7 +309,11 @@ export function MaterialForm({
           purchase_date: purchaseDate ? formatLocalYmd(purchaseDate) : undefined,
         });
       } else {
+        if (!pendingCreateIdRef.current) {
+          pendingCreateIdRef.current = generateUUID();
+        }
         const payload: CreateMaterialParams = {
+          id: pendingCreateIdRef.current,
           name: materialName,
           category,
           site_id: effectiveSiteId,
@@ -323,6 +330,7 @@ export function MaterialForm({
           created_at: purchaseDate ? purchaseDate.toISOString() : undefined,
         };
         result = await createMaterial(payload);
+        submittedCreateRef.current = true;
       }
 
       if (!isMountedRef.current) return;
@@ -392,8 +400,12 @@ export function MaterialForm({
     [sites, isEdit, effectiveSiteId]
   );
   const categoryOptions: SelectOption[] = useMemo(
-    () => categories.map((c) => ({ label: c, value: c })),
-    [categories]
+    () =>
+      mergeUniqueCategories(categories, category ? [category] : []).map((c) => ({
+        label: c,
+        value: c,
+      })),
+    [categories, category]
   );
   const unitOptions: SelectOption[] = useMemo(
     () => units.map((u) => ({ label: u, value: u })),
@@ -493,7 +505,7 @@ export function MaterialForm({
             icon={<Check size={18} color={Colors.light.surface} />}
             onPress={handleSave}
             loading={isSaving}
-            disabled={!isFormValid || !hasChanges || isSaving}
+            disabled={!isFormValid || !hasChanges || isSaving || (!isEdit && showSuccess)}
             style={styles.saveBtn}
           />
         </BottomActionBar>

@@ -21,9 +21,6 @@ const INDEPENDENT_APPROVAL_BRAND = Symbol('GRN_E2E_INDEPENDENT_APPROVAL');
 const CLEANUP_DEPENDENCY_ORDER = [
   'storage:site-images',
   'notifications',
-  'payroll_records',
-  'attendance',
-  'workers',
   'material_movements',
   'site_cash_transactions',
   'expenses',
@@ -40,11 +37,8 @@ const TABLE_CLEANUP_MODE = {
   sites: 'soft_delete',
   materials: 'soft_delete',
   expenses: 'soft_delete',
-  workers: 'soft_delete',
   material_movements: 'retain',
   site_labor_daily: 'retain',
-  attendance: 'retain',
-  payroll_records: 'retain',
 };
 
 const usedRunIds = new Set();

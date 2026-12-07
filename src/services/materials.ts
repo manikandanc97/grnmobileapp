@@ -4,6 +4,7 @@ import { formatDatabaseError } from './sites';
 import { MaterialItem, MaterialCategory, MaterialUnit, MaterialStatus } from '@/types/dashboard';
 import { dataSync } from '@/lib/dataSync';
 import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
+import { buildPostgrestIlikeOrFilter } from '@/lib/searchFilter';
 import { calculateMaterialCost, resolveMaterialTotalCost } from '@/lib/finance';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
 import { createNotification } from './notifications';
@@ -15,6 +16,7 @@ export type MaterialInsert = Database['public']['Tables']['materials']['Insert']
 export type MaterialUpdate = Database['public']['Tables']['materials']['Update'];
 
 export interface CreateMaterialParams {
+  id?: string;
   site_id: string;
   name: string;
   category: MaterialCategory;
@@ -181,12 +183,14 @@ export interface MaterialsPageResult {
 export async function getMaterialsPage(params?: {
   siteId?: string;
   userId?: string;
+  category?: string;
+  searchQuery?: string;
   cursorCreatedAt?: string;
   cursorId?: string;
   limit?: number;
 }): Promise<MaterialsPageResult> {
   const currentUserId = await resolveUserId(params?.userId);
-  const pageSize = Math.max(1, Math.min(params?.limit ?? 30, 100));
+  const pageSize = Math.max(1, Math.min(params?.limit ?? 20, 100));
   let query = supabase
     .from('materials')
     .select(`${MATERIAL_COLUMNS}, sites!inner(name, deleted_at)`)
@@ -198,6 +202,13 @@ export async function getMaterialsPage(params?: {
 
   if (params?.siteId) {
     query = query.eq('site_id', params.siteId);
+  }
+  if (params?.category && params.category !== 'All') {
+    query = query.ilike('category', normalizeMaterialCategory(params.category));
+  }
+  const orSearch = buildPostgrestIlikeOrFilter(['name', 'category', 'supplier'], params?.searchQuery ?? '');
+  if (orSearch) {
+    query = query.or(orSearch);
   }
   if (params?.cursorCreatedAt && params?.cursorId) {
     query = query.or(
@@ -399,8 +410,23 @@ export async function getMaterialById(id: string, userId?: string): Promise<Mate
   throw new Error('Unable to connect to fetch material details.');
 }
 
+export function normalizeMaterialCategory(raw: string): string {
+  const normalized = String(raw ?? '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized || normalized.length < 2) {
+    throw new Error('Material category must be at least 2 characters.');
+  }
+  if (normalized.length > 40) {
+    throw new Error('Material category must be 40 characters or less.');
+  }
+  return normalized;
+}
+
 export async function createMaterial(params: CreateMaterialParams, userId?: string): Promise<MaterialItem> {
   const currentUserId = await resolveUserId(userId);
+  const normalizedCategory = normalizeMaterialCategory(params.category) as MaterialCategory;
   if (!Number.isFinite(params.quantity) || params.quantity < 0) {
     throw new Error('Material quantity must be a valid non-negative number.');
   }
@@ -413,13 +439,13 @@ export async function createMaterial(params: CreateMaterialParams, userId?: stri
   if (params.total_cost !== undefined && (!Number.isFinite(params.total_cost) || params.total_cost < 0)) {
     throw new Error('Total cost must be a valid non-negative number.');
   }
-  const materialId = generateUUID();
+  const materialId = params.id?.trim() || generateUUID();
 
   const insertPayload: MaterialInsert = {
     id: materialId,
     site_id: params.site_id,
     name: params.name.trim(),
-    category: params.category,
+    category: normalizedCategory,
     quantity: params.quantity,
     unit: params.unit,
     status: params.status,
@@ -698,10 +724,16 @@ export async function updateMaterial(
   if (params.total_cost !== undefined && (!Number.isFinite(params.total_cost) || params.total_cost < 0)) {
     throw new Error('Total cost cannot be negative.');
   }
+  const normalizedCategory =
+    params.category !== undefined
+      ? (normalizeMaterialCategory(params.category) as MaterialCategory)
+      : undefined;
+  const normalizedUpdateParams: Partial<CreateMaterialParams> =
+    normalizedCategory !== undefined ? { ...params, category: normalizedCategory } : params;
 
   const currentUserId = await resolveUserId(userId);
-  const existingRaw = await findExistingMaterialRaw(id, currentUserId, params.site_id);
-  await validateMaterialUpdateAgainstStock(id, existingRaw, params, currentUserId);
+  const existingRaw = await findExistingMaterialRaw(id, currentUserId, normalizedUpdateParams.site_id);
+  await validateMaterialUpdateAgainstStock(id, existingRaw, normalizedUpdateParams, currentUserId);
 
   const existing = existingRaw ? transformMaterialRow(existingRaw) : null;
   const nextQty = params.quantity !== undefined ? params.quantity : existing?.quantity;
@@ -730,7 +762,7 @@ export async function updateMaterial(
   const updatePayload: MaterialUpdate = {
     ...(params.site_id ? { site_id: params.site_id } : {}),
     ...(params.name ? { name: params.name.trim() } : {}),
-    ...(params.category ? { category: params.category } : {}),
+    ...(normalizedCategory ? { category: normalizedCategory } : {}),
     ...(params.quantity !== undefined ? { quantity: params.quantity } : {}),
     ...(params.unit ? { unit: params.unit } : {}),
     ...(params.status ? { status: params.status } : {}),
@@ -921,26 +953,24 @@ export async function getMaterialMovements(
     10_000,
     async () => {
       try {
-        let query = supabase
-          .from('material_movements')
-          .select(MATERIAL_MOVEMENT_COLUMNS)
-          .order('movement_date', { ascending: false })
-          .order('created_at', { ascending: false });
-        if (siteId) query = query.eq('site_id', siteId);
-        const { data, error } = await query;
-        if (error) {
-          // Gracefully return empty if migration 014 not yet applied
-          if (String(error.code || '') === '42P01' || String(error.message || '').includes('does not exist')) {
-            return [];
-          }
-          throw error;
-        }
-        const rows = data || [];
+        const rows = await fetchAllSupabasePages<MaterialMovementRow>(() => {
+          let query = supabase
+            .from('material_movements')
+            .select(MATERIAL_MOVEMENT_COLUMNS)
+            .order('movement_date', { ascending: false })
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false });
+          if (siteId) query = query.eq('site_id', siteId);
+          return query;
+        });
         if (currentUserId) {
           await offlineStorage.set(currentUserId, cacheKey, rows);
         }
         return rows;
       } catch (err) {
+        if (String((err as any)?.code || '') === '42P01' || String((err as any)?.message || '').includes('does not exist')) {
+          return [];
+        }
         if (throwOnError) {
           throw new Error(formatDatabaseError(err, 'Unable to load material movements for stock verification.'));
         }
@@ -953,6 +983,142 @@ export async function getMaterialMovements(
     },
     forceRefresh || dataSync.isStale('materials'),
   );
+}
+
+export interface MaterialMovementsPageResult {
+  items: MaterialMovementRow[];
+  nextCursor: { movementDate: string; createdAt: string; id: string } | null;
+  hasMore: boolean;
+}
+
+/**
+ * Fetch a deterministic cursor-paginated page of material movements.
+ */
+export async function getMaterialMovementsPage(params?: {
+  siteId?: string;
+  searchQuery?: string;
+  cursorDate?: string;
+  cursorCreatedAt?: string;
+  cursorId?: string;
+  limit?: number;
+}): Promise<MaterialMovementsPageResult> {
+  const pageSize = Math.max(1, Math.min(params?.limit ?? 20, 100));
+  let query = supabase
+    .from('material_movements')
+    .select(MATERIAL_MOVEMENT_COLUMNS)
+    .order('movement_date', { ascending: false })
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(pageSize + 1);
+
+  if (params?.siteId) {
+    query = query.eq('site_id', params.siteId);
+  }
+  const orSearch = buildPostgrestIlikeOrFilter(['material_name', 'movement_type', 'notes'], params?.searchQuery ?? '');
+  if (orSearch) {
+    query = query.or(orSearch);
+  }
+  if (params?.cursorDate && params?.cursorCreatedAt && params?.cursorId) {
+    query = query.or(
+      `movement_date.lt.${params.cursorDate},and(movement_date.eq.${params.cursorDate},created_at.lt.${params.cursorCreatedAt}),and(movement_date.eq.${params.cursorDate},created_at.eq.${params.cursorCreatedAt},id.lt.${params.cursorId})`,
+    );
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    if (String(error.code || '') === '42P01' || String(error.message || '').includes('does not exist')) {
+      return { items: [], nextCursor: null, hasMore: false };
+    }
+    throw new Error(formatDatabaseError(error, 'Failed to fetch material movements page.'));
+  }
+
+  const rows = (data ?? []) as MaterialMovementRow[];
+  const hasMore = rows.length > pageSize;
+  const items = hasMore ? rows.slice(0, pageSize) : rows;
+  const last = items[items.length - 1];
+  return {
+    items,
+    hasMore,
+    nextCursor:
+      hasMore && last
+        ? { movementDate: last.movement_date, createdAt: last.created_at, id: last.id }
+        : null,
+  };
+}
+
+/**
+ * Fetch authoritative total material purchase cost for a site (across all pages),
+ * reconciled with pending offline creates/deletes.
+ */
+export async function getSiteMaterialsTotalCost(siteId: string, userId?: string): Promise<number> {
+  const currentUserId = await resolveUserId(userId);
+  if (!networkStatus.getNetworkState().isConnected) {
+    const res = await getMaterialsWithCache(siteId, currentUserId, false);
+    return res.data.reduce((sum, m) => sum + resolveMaterialTotalCost(m.totalCost, m.quantity, m.unitPrice), 0);
+  }
+
+  const rows = await fetchAllSupabasePages<{ id: string; quantity: number; unit_price: number; total_cost: number | null }>(() =>
+    supabase
+      .from('materials')
+      .select('id, quantity, unit_price, total_cost')
+      .eq('site_id', siteId)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false }),
+  );
+
+  let filtered = rows;
+  let pendingCreateSum = 0;
+  if (currentUserId) {
+    const pendingDeletes = offlineQueue.getPendingDeleteIds
+      ? await offlineQueue.getPendingDeleteIds(currentUserId, 'materials')
+      : new Set<string>();
+    if (pendingDeletes.size > 0) {
+      filtered = filtered.filter((r) => !pendingDeletes.has(r.id));
+    }
+    if (typeof offlineQueue.getQueue === 'function') {
+      const queue = await offlineQueue.getQueue(currentUserId);
+      const seen = new Set(filtered.map((r) => r.id));
+      for (const op of queue) {
+        if (op.entity_type === 'materials' && op.operation_type === 'create' && op.parent_id === siteId && !seen.has(op.entity_id)) {
+          pendingCreateSum += resolveMaterialTotalCost(op.payload?.total_cost, op.payload?.quantity, op.payload?.unit_price);
+        }
+      }
+    }
+  }
+
+  return (
+    filtered.reduce((sum, r) => sum + resolveMaterialTotalCost(r.total_cost, r.quantity, r.unit_price), 0) +
+    pendingCreateSum
+  );
+}
+
+/**
+ * Fetch authoritative site stock summary via server RPC when online,
+ * or compute from provided materials/movements when offline.
+ */
+export async function getSiteStockSummaryServer(siteId: string): Promise<MaterialStockSummary[] | null> {
+  if (!networkStatus.getNetworkState().isConnected) return null;
+  try {
+    const { data, error } = await (supabase.rpc as any)('get_site_stock_summary', { p_site_id: siteId });
+    if (error || !Array.isArray(data)) return null;
+    return data.map((row: any) => ({
+      key: `${row.site_id}::${String(row.material_name || '').trim().toLowerCase()}::${String(row.unit || '').trim().toLowerCase()}`,
+      siteId: row.site_id,
+      siteName: '',
+      name: row.material_name,
+      category: '',
+      unit: row.unit,
+      totalPurchased: Number(row.total_purchased || 0),
+      totalUsed: Number(row.total_used || 0),
+      availableQuantity: Number(row.available_quantity || 0),
+      totalPurchaseCost: Number(row.total_purchase_cost || 0),
+      latestUnitPrice: 0,
+      lastUpdated: '',
+    }));
+  } catch {
+    return null;
+  }
 }
 
 export async function recordMaterialMovement(params: {
@@ -1095,11 +1261,13 @@ export async function recordMaterialMovement(params: {
       const isMissingRpc =
         errCode === '42883' ||
         errCode === 'PGRST202' ||
-        errMsg.includes('record_material_movement_atomic');
+        (errMsg.includes('Could not find the function') && errMsg.includes('record_material_movement_atomic')) ||
+        (errMsg.includes('does not exist') && errMsg.includes('record_material_movement_atomic'));
 
-      if (!isMissingRpc) {
-        throw new Error(formatDatabaseError(rpcError, 'Failed to record stock movement.'));
+      if (isMissingRpc) {
+        throw new Error('Required database RPC record_material_movement_atomic is unavailable. Failing closed to protect stock integrity.');
       }
+      throw new Error(formatDatabaseError(rpcError, 'Failed to record stock movement.'));
     } catch (err: any) {
       const errMsg = String(err?.message || '');
       if (
@@ -1114,40 +1282,8 @@ export async function recordMaterialMovement(params: {
     }
   }
 
-  // Backward-compatible fallback for pre-018 DB: fail-closed client stock check before insert
-  if (params.movement_type === 'USAGE') {
-    const [matsRes, mvsRes] = await Promise.all([
-      getMaterialsWithCache(params.site_id, currentUserId, true),
-      getMaterialMovements(params.site_id, currentUserId, true, true),
-    ]);
-    if (!matsRes || !Array.isArray(matsRes.data) || !Array.isArray(mvsRes)) {
-      throw new Error('Unable to verify available stock. Please check your connection and try again.');
-    }
-    const summary = computeSiteStockSummary(matsRes.data, mvsRes);
-    const key = `${params.site_id}::${trimmedName.toLowerCase()}::${trimmedUnit.toLowerCase()}`;
-    const item = summary.find((s) => s.key === key);
-    const available = item ? item.availableQuantity : 0;
-    if (available - params.quantity < 0) {
-      throw new Error(`Insufficient stock: requested ${params.quantity} ${trimmedUnit}, available ${available} ${trimmedUnit}.`);
-    }
-  }
-
-  const payload = {
-    owner_id: currentUserId,
-    site_id: params.site_id,
-    material_name: trimmedName,
-    unit: trimmedUnit,
-    movement_type: params.movement_type,
-    quantity: params.quantity,
-    movement_date: movementDate,
-    remarks,
-  };
-
-  const { error } = await supabase.from('material_movements').insert(payload);
-  if (error) {
-    throw new Error(formatDatabaseError(error, 'Failed to record stock movement.'));
-  }
-  dataSync.notify({ entity: 'materials', action: 'invalidate' });
+  // Fail closed when atomic stock RPC is unavailable (no unsafe non-atomic fallback)
+  throw new Error('Required database RPC record_material_movement_atomic is unavailable. Failing closed to protect stock integrity.');
 }
 
 export function computeSiteStockSummary(
@@ -1200,8 +1336,25 @@ export function computeSiteStockSummary(
 
   movements.forEach((mv) => {
     const k = `${mv.site_id}::${mv.material_name.trim().toLowerCase()}::${mv.unit.trim().toLowerCase()}`;
-    const existing = map.get(k);
-    if (!existing) return;
+    let existing = map.get(k);
+    if (!existing) {
+      existing = {
+        key: k,
+        siteId: mv.site_id,
+        siteName: '',
+        name: mv.material_name.trim(),
+        category: 'Other',
+        unit: mv.unit.trim(),
+        totalPurchased: 0,
+        totalUsed: 0,
+        availableQuantity: 0,
+        isNegativeDeficit: false,
+        deficitQuantity: 0,
+        latestUnitPrice: 0,
+        totalPurchaseCost: 0,
+      };
+      map.set(k, existing);
+    }
     const rawMvQty = Number(mv.quantity);
     const qty = Number.isFinite(rawMvQty) ? rawMvQty : 0;
     if (mv.movement_type === 'USAGE') {

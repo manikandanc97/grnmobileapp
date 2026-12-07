@@ -3,6 +3,7 @@ import { Database, SiteRow } from '@/types/database';
 import { formatDatabaseError } from './sites';
 import { dataSync } from '@/lib/dataSync';
 import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
+import { buildPostgrestIlikeOrFilter } from '@/lib/searchFilter';
 import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
@@ -142,12 +143,17 @@ export interface ExpensesPageResult {
 export async function getExpensesPage(params?: {
   siteId?: string;
   userId?: string;
+  category?: string;
+  paymentStatus?: string;
+  fromDate?: string;
+  toDate?: string;
+  searchQuery?: string;
   cursorDate?: string;
   cursorId?: string;
   limit?: number;
 }): Promise<ExpensesPageResult> {
   const currentUserId = await resolveUserId(params?.userId);
-  const pageSize = Math.max(1, Math.min(params?.limit ?? 30, 100));
+  const pageSize = Math.max(1, Math.min(params?.limit ?? 20, 100));
   let query = supabase
     .from('expenses')
     .select(`${EXPENSE_COLUMNS}, sites!inner(name, deleted_at)`)
@@ -159,6 +165,22 @@ export async function getExpensesPage(params?: {
 
   if (params?.siteId) {
     query = query.eq('site_id', params.siteId);
+  }
+  if (params?.category && params.category !== 'All') {
+    query = query.eq('category', params.category);
+  }
+  if (params?.paymentStatus && params.paymentStatus !== 'All') {
+    query = query.eq('payment_status', params.paymentStatus);
+  }
+  if (params?.fromDate) {
+    query = query.gte('expense_date', params.fromDate);
+  }
+  if (params?.toDate) {
+    query = query.lte('expense_date', params.toDate);
+  }
+  const orSearch = buildPostgrestIlikeOrFilter(['title', 'category', 'vendor', 'notes', 'reference'], params?.searchQuery ?? '');
+  if (orSearch) {
+    query = query.or(orSearch);
   }
   if (params?.cursorDate && params?.cursorId) {
     query = query.or(
@@ -364,7 +386,7 @@ export async function createExpense(expense: ExpenseInsert, userId?: string): Pr
     throw new Error('Expense amount must be a valid number greater than 0.');
   }
   const currentUserId = await resolveUserId(userId || expense.owner_id);
-  const expenseId = generateUUID();
+  const expenseId = typeof expense.id === 'string' && expense.id.trim() ? expense.id.trim() : generateUUID();
 
   const insertPayload: ExpenseInsert = {
     ...expense,
