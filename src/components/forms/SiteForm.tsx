@@ -257,7 +257,7 @@ export function SiteForm({
           } finally {
             setUploadingPhoto(false);
           }
-        } else if (removeRequested && existingCoverPath) {
+        } else if (removeRequested) {
           setUploadingPhoto(true);
           try {
             await removeSiteCoverImage(siteId, existingCoverPath);

@@ -46,6 +46,15 @@ function getFinanceSafe(): typeof import('@/lib/finance') | null {
   }
 }
 
+function getSiteImagesSafe(): typeof import('./siteImages') | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('./siteImages') ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export interface SyncResult {
   synced: number;
   failed: number;
@@ -471,6 +480,10 @@ class OfflineSyncEngine {
 
       if (scheduleTransientRetryAttempt !== null && !authExpired) {
         this.scheduleRetryBackoff(userId, scheduleTransientRetryAttempt);
+      }
+
+      if (!authExpired && networkStatus.getNetworkState().isConnected) {
+        await getSiteImagesSafe()?.flushPendingSiteImageDeletions(userId).catch(() => {});
       }
 
       // Notify dataSync subscribers if changes were made
