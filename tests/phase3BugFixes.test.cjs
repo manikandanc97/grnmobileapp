@@ -375,6 +375,7 @@ test('Fix 5: offlineSync uses insert-only idempotent retry for notifications and
   assert.equal(res2.failed, 1);
   assert.deepEqual(removedIds, []);
   assert.ok(failedUpdates.some((u) => u.patch.last_error && u.patch.last_error.includes('duplicate conflict')));
+  offlineSyncMod.offlineSync.disposeAutoSync?.();
 });
 
 // ============================================================================

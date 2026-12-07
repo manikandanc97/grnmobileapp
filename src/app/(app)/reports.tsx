@@ -9,7 +9,16 @@ import {
   Modal,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { FileDown, FileSpreadsheet, Calendar as CalendarIcon, ArrowRight, ChevronDown, Check, X } from 'lucide-react-native';
+import {
+  FileDown,
+  FileSpreadsheet,
+  Calendar as CalendarIcon,
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  Check,
+  X,
+} from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePicker from 'react-native-ui-datepicker';
 import dayjs from 'dayjs';
@@ -24,18 +33,21 @@ import { ReportsSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { useAuth } from '@/providers/AuthProvider';
 import { useSites } from '@/hooks/useSites';
-import { getSitesWithCache } from '@/services/sites';
 import { supabase } from '@/lib/supabase';
 import { calculateRecordLaborCount } from '@/lib/laborShifts';
+import { computeSiteStockSummary } from '@/services/materials';
+import { ExpenseWithSite } from '@/services/expenses';
 import {
-  getMaterialsWithCache,
-  getMaterialMovements,
-  computeSiteStockSummary,
-} from '@/services/materials';
-import { getExpensesWithCache, ExpenseWithSite } from '@/services/expenses';
+  fetchSiteSummaryViaRpc,
+  fetchReportMaterials,
+  fetchReportMovements,
+  fetchReportExpenses,
+  invalidateReportsCache,
+  SiteCostSummaryRow,
+} from '@/services/reports';
 import { SiteLaborDailyRow, MaterialMovementRow } from '@/types/database';
 import { MaterialItem } from '@/types/dashboard';
-import { formatCurrency } from '@/lib/finance';
+import { formatCurrency, fromPaise, toPaise } from '@/lib/finance';
 import { formatLocalDateStr } from '@/lib/dateUtils';
 import {
   PeriodFilter,
@@ -51,9 +63,9 @@ import {
 import { exportHtmlAsPdf, exportRowsAsCsv } from '@/lib/exportUtils';
 import { dataSync } from '@/lib/dataSync';
 import { parseAppError } from '@/lib/errorHandler';
-import { fetchAllSupabasePages } from '@/lib/requestCache';
+import { fetchAllSupabasePages, getWithShortTtl } from '@/lib/requestCache';
 import { toast } from '@/lib/toast';
-import { Colors, Spacing, Typography, Radius, Shadows, TouchTargets } from '@/constants/theme';
+import { Colors, Spacing, Typography, Radius, TouchTargets } from '@/constants/theme';
 
 type ReportTab = 'site' | 'material' | 'labour' | 'expense';
 
@@ -64,6 +76,11 @@ const PERIOD_OPTIONS: { key: PeriodFilter; label: string }[] = [
   { key: 'all', label: 'All Time' },
   { key: 'custom', label: 'Custom' },
 ];
+
+const LABOR_REPORT_COLUMNS =
+  'id, site_id, work_date, mason_count, mason_rate, men_helper_count, men_helper_rate, women_helper_count, women_helper_rate, painter_count, painter_rate, carpenter_count, carpenter_rate, plumber_count, plumber_rate, electrician_count, electrician_rate, bar_bender_count, bar_bender_rate, welder_count, welder_rate, flooring_count, flooring_rate, shift_counts, lump_sum_entries';
+
+const PAGE_SIZE = 20;
 
 export default function ReportsScreen() {
   const params = useLocalSearchParams<{ siteId?: string }>();
@@ -94,139 +111,326 @@ export default function ReportsScreen() {
 
   const dateRange = useMemo(
     () => computeReportDateRange(period, customStart, customEnd),
-    [period, customStart, customEnd]
+    [period, customStart, customEnd],
   );
 
+  const filterKey = useMemo(
+    () => `${selectedSiteId}::${dateRange.isAllTime ? 'all' : `${dateRange.start}_${dateRange.end}`}`,
+    [selectedSiteId, dateRange],
+  );
+
+  const [siteSummaryRpc, setSiteSummaryRpc] = useState<SiteCostSummaryRow[] | null>(null);
   const [laborRows, setLaborRows] = useState<SiteLaborDailyRow[]>([]);
   const [materials, setMaterials] = useState<MaterialItem[]>([]);
   const [movements, setMovements] = useState<MaterialMovementRow[]>([]);
   const [expenses, setExpenses] = useState<ExpenseWithSite[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [materialVisibleCount, setMaterialVisibleCount] = useState(20);
-  const hasLoadedOnceRef = useRef(false);
+
+  const [siteVisibleCount, setSiteVisibleCount] = useState(PAGE_SIZE);
+  const [materialVisibleCount, setMaterialVisibleCount] = useState(PAGE_SIZE);
+
+  const [loadedTabs, setLoadedTabs] = useState<Set<ReportTab>>(() => new Set());
+  const loadedTabsRef = useRef<{ filterKey: string; tabs: Set<ReportTab> }>({
+    filterKey: '',
+    tabs: new Set(),
+  });
   const requestIdRef = useRef(0);
 
-  const fetchReportData = useCallback(async () => {
-    if (period === 'custom' && !dateRangeValidation.valid) {
-      setError(dateRangeValidation.error || 'Start date cannot be after end date.');
-      setLoading(false);
-      return;
-    }
-    const myRequestId = ++requestIdRef.current;
-    if (!hasLoadedOnceRef.current) {
-      setLoading(true);
-    }
-    setError(null);
-    try {
+  const activeSiteIds = useMemo(() => new Set(sites.map((s) => s.id)), [sites]);
+
+  const fetchLaborForRange = useCallback(
+    async (forceRefresh = false): Promise<SiteLaborDailyRow[]> => {
       const siteFilter = selectedSiteId === 'all' ? undefined : selectedSiteId;
+      const startKey = dateRange.isAllTime ? 'all' : dateRange.start;
+      const endKey = dateRange.isAllTime ? 'all' : dateRange.end;
+      const cacheKey = `report_labor_${siteFilter || 'all'}_${startKey}_${endKey}`;
 
-      const [laborData, matsRes, mvs, expsRes, activeSitesList] = await Promise.all([
-        fetchAllSupabasePages<SiteLaborDailyRow>(() => {
-          let laborQ = supabase
-            .from('site_labor_daily')
-            .select('*')
-            .order('work_date', { ascending: false })
-            .order('id', { ascending: false });
-          if (!dateRange.isAllTime) {
-            laborQ = laborQ.gte('work_date', dateRange.start).lte('work_date', dateRange.end);
-          }
-          if (siteFilter) laborQ = laborQ.eq('site_id', siteFilter);
-          return laborQ;
-        }),
-        getMaterialsWithCache(siteFilter, userId),
-        getMaterialMovements(siteFilter),
-        getExpensesWithCache(siteFilter, userId),
-        siteFilter
-          ? Promise.resolve([{ id: siteFilter }])
-          : getSitesWithCache(userId).then((r) => r.data),
-      ]);
-
-      if (requestIdRef.current !== myRequestId) return;
-
-      const mats = matsRes.data;
-      const exps = expsRes.data;
-      const activeSiteIds = new Set(activeSitesList.map((s: { id: string }) => s.id));
-
-      setLaborRows((laborData || []).filter((l) => activeSiteIds.has(l.site_id)));
-      setMaterials(
-        mats.filter((m) => activeSiteIds.has(m.siteId) && isMaterialInReportRange(m, dateRange))
+      const rows = await getWithShortTtl(
+        userId || '',
+        cacheKey,
+        20_000,
+        () =>
+          fetchAllSupabasePages<SiteLaborDailyRow>(() => {
+            let laborQ = supabase
+              .from('site_labor_daily')
+              .select(LABOR_REPORT_COLUMNS)
+              .order('work_date', { ascending: false })
+              .order('id', { ascending: false });
+            if (!dateRange.isAllTime) {
+              laborQ = laborQ.gte('work_date', dateRange.start).lte('work_date', dateRange.end);
+            }
+            if (siteFilter) laborQ = laborQ.eq('site_id', siteFilter);
+            return laborQ;
+          }),
+        forceRefresh,
       );
-      setMovements(
-        mvs.filter(
-          (mv) => activeSiteIds.has(mv.site_id) && isDateStrInRange(mv.movement_date, dateRange)
-        )
-      );
-      setExpenses(
-        exps.filter((e) => activeSiteIds.has(e.site_id) && isDateStrInRange(e.expense_date, dateRange))
-      );
-      hasLoadedOnceRef.current = true;
-    } catch (err) {
-      if (requestIdRef.current === myRequestId) {
-        setError(parseAppError(err, 'Failed to load report data.').message);
-      }
-    } finally {
-      if (requestIdRef.current === myRequestId) {
+
+      if (activeSiteIds.size === 0) return rows || [];
+      return (rows || []).filter((l) => activeSiteIds.has(l.site_id));
+    },
+    [selectedSiteId, dateRange, userId, activeSiteIds],
+  );
+
+  const fetchTabData = useCallback(
+    async (tab: ReportTab, forceRefresh = false) => {
+      if (period === 'custom' && !dateRangeValidation.valid) {
+        setError(dateRangeValidation.error || 'Start date cannot be after end date.');
         setLoading(false);
+        return;
       }
-    }
-  }, [selectedSiteId, dateRange, userId, period, dateRangeValidation]);
+
+      if (loadedTabsRef.current.filterKey !== filterKey) {
+        loadedTabsRef.current = { filterKey, tabs: new Set() };
+        setLoadedTabs(new Set());
+        setSiteSummaryRpc(null);
+        setLaborRows([]);
+        setMaterials([]);
+        setMovements([]);
+        setExpenses([]);
+        setSiteVisibleCount(PAGE_SIZE);
+        setMaterialVisibleCount(PAGE_SIZE);
+      }
+
+      if (!forceRefresh && loadedTabsRef.current.tabs.has(tab)) {
+        setLoading(false);
+        setError(null);
+        return;
+      }
+
+      const myRequestId = ++requestIdRef.current;
+      if (!forceRefresh) {
+        setLoading(true);
+      }
+      setError(null);
+
+      try {
+        const siteFilter = selectedSiteId === 'all' ? undefined : selectedSiteId;
+
+        if (tab === 'site') {
+          const rpcSummary = await fetchSiteSummaryViaRpc({
+            userId,
+            selectedSiteId,
+            dateRange,
+            forceRefresh,
+          });
+          if (requestIdRef.current !== myRequestId) return;
+
+          if (rpcSummary !== null) {
+            setSiteSummaryRpc(rpcSummary);
+          } else {
+            // Fallback when offline without RPC cache or RPC unavailable
+            const [laborData, mats, exps] = await Promise.all([
+              fetchLaborForRange(forceRefresh),
+              fetchReportMaterials({ userId, siteId: siteFilter, dateRange, forceRefresh }),
+              fetchReportExpenses({ userId, siteId: siteFilter, dateRange, forceRefresh }),
+            ]);
+            if (requestIdRef.current !== myRequestId) return;
+            setSiteSummaryRpc(null);
+            setLaborRows(laborData);
+            setMaterials(
+              mats.filter(
+                (m) =>
+                  (activeSiteIds.size === 0 || activeSiteIds.has(m.siteId)) &&
+                  isMaterialInReportRange(m, dateRange),
+              ),
+            );
+            setExpenses(
+              exps.filter(
+                (e) =>
+                  (activeSiteIds.size === 0 || activeSiteIds.has(e.site_id)) &&
+                  isDateStrInRange(e.expense_date, dateRange),
+              ),
+            );
+          }
+        } else if (tab === 'material') {
+          const [mats, mvs] = await Promise.all([
+            fetchReportMaterials({ userId, siteId: siteFilter, dateRange, forceRefresh }),
+            fetchReportMovements({ userId, siteId: siteFilter, dateRange, forceRefresh }),
+          ]);
+          if (requestIdRef.current !== myRequestId) return;
+          setMaterials(
+            mats.filter(
+              (m) =>
+                (activeSiteIds.size === 0 || activeSiteIds.has(m.siteId)) &&
+                isMaterialInReportRange(m, dateRange),
+            ),
+          );
+          setMovements(
+            mvs.filter(
+              (mv) =>
+                (activeSiteIds.size === 0 || activeSiteIds.has(mv.site_id)) &&
+                isDateStrInRange(mv.movement_date, dateRange),
+            ),
+          );
+        } else if (tab === 'labour') {
+          const laborData = await fetchLaborForRange(forceRefresh);
+          if (requestIdRef.current !== myRequestId) return;
+          setLaborRows(laborData);
+        } else if (tab === 'expense') {
+          const exps = await fetchReportExpenses({
+            userId,
+            siteId: siteFilter,
+            dateRange,
+            forceRefresh,
+          });
+          if (requestIdRef.current !== myRequestId) return;
+          setExpenses(
+            exps.filter(
+              (e) =>
+                (activeSiteIds.size === 0 || activeSiteIds.has(e.site_id)) &&
+                isDateStrInRange(e.expense_date, dateRange),
+            ),
+          );
+        }
+
+        loadedTabsRef.current.tabs.add(tab);
+        setLoadedTabs(new Set(loadedTabsRef.current.tabs));
+      } catch (err) {
+        if (requestIdRef.current === myRequestId) {
+          setError(parseAppError(err, 'Failed to load report data.').message);
+        }
+      } finally {
+        if (requestIdRef.current === myRequestId) {
+          setLoading(false);
+        }
+      }
+    },
+    [
+      period,
+      dateRangeValidation,
+      filterKey,
+      selectedSiteId,
+      userId,
+      dateRange,
+      fetchLaborForRange,
+      activeSiteIds,
+    ],
+  );
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchReportData();
-  }, [fetchReportData]);
+    void fetchTabData(activeTab);
+  }, [fetchTabData, activeTab]);
 
   useEffect(() => {
-    const unsub = dataSync.subscribe('materials', () => {
-      void fetchReportData();
-    });
-    return unsub;
-  }, [fetchReportData]);
+    const handleSync = () => {
+      invalidateReportsCache(userId);
+      loadedTabsRef.current.tabs.clear();
+      setLoadedTabs(new Set());
+      void fetchTabData(activeTab, true);
+    };
+    const unsubMat = dataSync.subscribe('materials', handleSync);
+    const unsubExp = dataSync.subscribe('expenses', handleSync);
+    const unsubLab = dataSync.subscribe('site_labor', handleSync);
+    return () => {
+      unsubMat();
+      unsubExp();
+      unsubLab();
+    };
+  }, [fetchTabData, activeTab, userId]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchReportData();
+    invalidateReportsCache(userId);
+    loadedTabsRef.current.tabs.clear();
+    setLoadedTabs(new Set());
+    await fetchTabData(activeTab, true);
     setRefreshing(false);
   };
 
-  const siteSummary = useMemo(
-    () => aggregateSiteCostSummary({ sites, selectedSiteId, laborRows, materials, expenses }),
-    [sites, selectedSiteId, laborRows, materials, expenses]
-  );
+  const siteSummary = useMemo(() => {
+    if (siteSummaryRpc !== null) {
+      return siteSummaryRpc;
+    }
+    return aggregateSiteCostSummary({ sites, selectedSiteId, laborRows, materials, expenses });
+  }, [siteSummaryRpc, sites, selectedSiteId, laborRows, materials, expenses]);
 
   const totals = useMemo(() => {
-    const labor = siteSummary.reduce((s, i) => s + i.labor, 0);
-    const material = siteSummary.reduce((s, i) => s + i.material, 0);
-    const expense = siteSummary.reduce((s, i) => s + i.expense, 0);
-    return { labor, material, expense, total: labor + material + expense };
+    let laborPaise = 0;
+    let materialPaise = 0;
+    let expensePaise = 0;
+    for (const s of siteSummary) {
+      laborPaise += toPaise(s.labor);
+      materialPaise += toPaise(s.material);
+      expensePaise += toPaise(s.expense);
+    }
+    const labor = fromPaise(laborPaise);
+    const material = fromPaise(materialPaise);
+    const expense = fromPaise(expensePaise);
+    return { labor, material, expense, total: fromPaise(laborPaise + materialPaise + expensePaise) };
   }, [siteSummary]);
+
+  const materialTotal = useMemo(() => {
+    if (siteSummaryRpc !== null && !loadedTabs.has('material')) {
+      return totals.material;
+    }
+    return fromPaise(materials.reduce((sum, m) => sum + toPaise(m.totalCost), 0));
+  }, [siteSummaryRpc, loadedTabs, totals.material, materials]);
+
+  const expenseTotal = useMemo(() => {
+    if (siteSummaryRpc !== null && !loadedTabs.has('expense')) {
+      return totals.expense;
+    }
+    return fromPaise(expenses.reduce((sum, e) => sum + toPaise(e.amount), 0));
+  }, [siteSummaryRpc, loadedTabs, totals.expense, expenses]);
 
   const labourByTrade = useMemo(() => aggregateLabourByTrade(laborRows), [laborRows]);
 
   const totalWorkerDays = useMemo(
     () => laborRows.reduce((sum, r) => sum + calculateRecordLaborCount(r), 0),
-    [laborRows]
+    [laborRows],
   );
+
+  const labourTotal = useMemo(() => {
+    if (loadedTabs.has('labour')) {
+      return fromPaise(labourByTrade.reduce((sum, t) => sum + toPaise(t.value), 0));
+    }
+    return totals.labor;
+  }, [loadedTabs, labourByTrade, totals.labor]);
 
   const materialStock = useMemo(
     () => computeSiteStockSummary(materials, movements),
-    [materials, movements]
+    [materials, movements],
   );
 
   const expenseByCategory = useMemo(() => aggregateExpensesByCategory(expenses), [expenses]);
+
+  const ensureSiteSummaryForExport = useCallback(async () => {
+    if (loadedTabsRef.current.tabs.has('site') && siteSummary.length > 0) {
+      return { summary: siteSummary, total: totals.total };
+    }
+    const rpcSummary = await fetchSiteSummaryViaRpc({
+      userId,
+      selectedSiteId,
+      dateRange,
+    });
+    if (rpcSummary !== null) {
+      const total = fromPaise(rpcSummary.reduce((sum, s) => sum + toPaise(s.total), 0));
+      return { summary: rpcSummary, total };
+    }
+    return { summary: siteSummary, total: totals.total };
+  }, [siteSummary, totals.total, userId, selectedSiteId, dateRange]);
 
   const handleExportPdf = async () => {
     if (exporting) return;
     setExporting(true);
     try {
+      const [{ summary, total }, laborData] = await Promise.all([
+        ensureSiteSummaryForExport(),
+        loadedTabsRef.current.tabs.has('labour')
+          ? Promise.resolve(laborRows)
+          : fetchLaborForRange(),
+      ]);
+      const workerDays = laborData.reduce((sum, r) => sum + calculateRecordLaborCount(r), 0);
       const html = buildCostReportPdfHtml({
-        siteSummary,
+        siteSummary: summary,
         dateRange,
-        grandTotal: totals.total,
-        totalWorkerDays,
+        grandTotal: total,
+        totalWorkerDays: workerDays,
       });
       const fileSuffix = dateRange.isAllTime
         ? 'All_Time'
@@ -243,10 +447,16 @@ export default function ReportsScreen() {
     if (exporting) return;
     setExporting(true);
     try {
+      const { summary } = await ensureSiteSummaryForExport();
+      const laborSum = fromPaise(summary.reduce((s, i) => s + toPaise(i.labor), 0));
+      const matSum = fromPaise(summary.reduce((s, i) => s + toPaise(i.material), 0));
+      const expSum = fromPaise(summary.reduce((s, i) => s + toPaise(i.expense), 0));
+      const grandSum = fromPaise(toPaise(laborSum) + toPaise(matSum) + toPaise(expSum));
+
       const headers = ['Site', 'Labour Cost', 'Material Cost', 'Expense Cost', 'Total Cost'];
       const rows = [
-        ...siteSummary.map((s) => [s.name, s.labor, s.material, s.expense, s.total]),
-        ['TOTAL', totals.labor, totals.material, totals.expense, totals.total],
+        ...summary.map((s) => [s.name, s.labor, s.material, s.expense, s.total]),
+        ['TOTAL', laborSum, matSum, expSum, grandSum],
       ];
       const fileSuffix = dateRange.isAllTime
         ? 'All_Time'
@@ -259,6 +469,9 @@ export default function ReportsScreen() {
       setExporting(false);
     }
   };
+
+  const visibleSites = siteSummary.slice(0, siteVisibleCount);
+  const visibleMaterials = materialStock.slice(0, materialVisibleCount);
 
   return (
     <ScreenWrapper>
@@ -322,13 +535,20 @@ export default function ReportsScreen() {
       </View>
 
       {loading && !refreshing ? (
-        <ReportsSkeleton tab={activeTab} />
+        <View style={styles.skeletonWrap}>
+          <ReportsSkeleton tab={activeTab} />
+        </View>
       ) : error ? (
-        <ErrorState title="Unable to load reports" message={error} onRetry={fetchReportData} />
+        <ErrorState
+          title="Unable to load reports"
+          message={error}
+          onRetry={() => void fetchTabData(activeTab, true)}
+        />
       ) : (
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
           {activeTab === 'site' && (
@@ -350,18 +570,50 @@ export default function ReportsScreen() {
               </View>
 
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Site Summary</Text>
-                {siteSummary.map((s) => (
-                  <View key={s.siteId} style={styles.rowItem}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.rowTitle}>{s.name}</Text>
-                      <Text style={styles.rowSub}>
+                <View style={styles.cardHeaderRow}>
+                  <Text style={styles.cardTitle}>Site Summary</Text>
+                  <View style={styles.countBadge}>
+                    <Text style={styles.countBadgeText}>
+                      {siteSummary.length} {siteSummary.length === 1 ? 'site' : 'sites'}
+                    </Text>
+                  </View>
+                </View>
+
+                {visibleSites.map((s, idx) => (
+                  <Pressable
+                    key={s.siteId}
+                    onPress={() => router.push(`/(app)/sites/${s.siteId}` as never)}
+                    style={({ pressed }) => [
+                      styles.rowItem,
+                      idx === visibleSites.length - 1 && styles.rowItemLast,
+                      pressed && styles.rowItemPressed,
+                    ]}
+                  >
+                    <View style={styles.rowTextWrap}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {s.name}
+                      </Text>
+                      <Text style={styles.rowSub} numberOfLines={1}>
                         Labour: {formatCurrency(s.labor)} • Mat: {formatCurrency(s.material)} • Exp: {formatCurrency(s.expense)}
                       </Text>
                     </View>
-                    <Text style={styles.rowAmount}>{formatCurrency(s.total)}</Text>
-                  </View>
+                    <View style={styles.rowRight}>
+                      <Text style={styles.rowAmount}>{formatCurrency(s.total)}</Text>
+                      <ChevronRight size={15} color={Colors.light.textMuted} />
+                    </View>
+                  </Pressable>
                 ))}
+
+                {siteSummary.length > siteVisibleCount && (
+                  <View style={styles.showMoreWrap}>
+                    <Button
+                      title={`Show More (${siteSummary.length - siteVisibleCount} remaining)`}
+                      variant="outline"
+                      onPress={() => setSiteVisibleCount((prev) => prev + PAGE_SIZE)}
+                    />
+                  </View>
+                )}
+
                 {siteSummary.length === 0 && (
                   <Text style={styles.emptyText}>No site records in this date range.</Text>
                 )}
@@ -373,17 +625,30 @@ export default function ReportsScreen() {
             <>
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Material Purchases ({materials.length})</Text>
-                <Text style={styles.bigMetric}>{formatCurrency(totals.material)}</Text>
+                <Text style={styles.bigMetric}>{formatCurrency(materialTotal)}</Text>
                 <Text style={styles.metricSub}>Total purchase value in selected period</Text>
               </View>
 
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Stock & Usage Summary</Text>
-                {materialStock.slice(0, materialVisibleCount).map((m) => (
-                  <View key={m.key} style={styles.rowItem}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.rowTitle}>{m.name}</Text>
-                      <Text style={styles.rowSub}>
+                <View style={styles.cardHeaderRow}>
+                  <Text style={styles.cardTitle}>Stock & Usage Summary</Text>
+                  <View style={styles.countBadge}>
+                    <Text style={styles.countBadgeText}>{materialStock.length} items</Text>
+                  </View>
+                </View>
+                {visibleMaterials.map((m, idx) => (
+                  <View
+                    key={m.key}
+                    style={[
+                      styles.rowItem,
+                      idx === visibleMaterials.length - 1 && styles.rowItemLast,
+                    ]}
+                  >
+                    <View style={styles.rowTextWrap}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {m.name}
+                      </Text>
+                      <Text style={styles.rowSub} numberOfLines={1}>
                         {m.siteName} • Purchased: {m.totalPurchased} {m.unit} • Used: {m.totalUsed} {m.unit}
                       </Text>
                     </View>
@@ -393,11 +658,11 @@ export default function ReportsScreen() {
                   </View>
                 ))}
                 {materialStock.length > materialVisibleCount && (
-                  <View style={{ marginTop: Spacing.sm, alignItems: 'center' }}>
+                  <View style={styles.showMoreWrap}>
                     <Button
                       title={`Show More (${materialStock.length - materialVisibleCount} remaining)`}
                       variant="outline"
-                      onPress={() => setMaterialVisibleCount((prev) => prev + 20)}
+                      onPress={() => setMaterialVisibleCount((prev) => prev + PAGE_SIZE)}
                     />
                   </View>
                 )}
@@ -419,7 +684,7 @@ export default function ReportsScreen() {
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
                     <Text style={styles.metricSub}>Total Labour Cost</Text>
-                    <Text style={styles.bigMetric}>{formatCurrency(totals.labor)}</Text>
+                    <Text style={styles.bigMetric}>{formatCurrency(labourTotal)}</Text>
                   </View>
                 </View>
                 <Button
@@ -440,8 +705,8 @@ export default function ReportsScreen() {
                 {labourByTrade.length > 0 ? (
                   <DonutChart
                     data={labourByTrade}
-                    totalValue={totals.labor}
-                    centerValue={formatCurrency(totals.labor)}
+                    totalValue={labourTotal}
+                    centerValue={formatCurrency(labourTotal)}
                     centerLabel="Labour"
                     size={136}
                     strokeWidth={14}
@@ -460,8 +725,8 @@ export default function ReportsScreen() {
                 {expenseByCategory.length > 0 ? (
                   <DonutChart
                     data={expenseByCategory}
-                    totalValue={totals.expense}
-                    centerValue={formatCurrency(totals.expense)}
+                    totalValue={expenseTotal}
+                    centerValue={formatCurrency(expenseTotal)}
                     centerLabel="Expenses"
                     size={136}
                     strokeWidth={14}
@@ -472,38 +737,54 @@ export default function ReportsScreen() {
               </View>
 
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Category Breakdown</Text>
-                {expenseByCategory.map((c) => (
-                  <View key={c.label} style={styles.rowItem}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.rowTitle}>{c.label}</Text>
-                      <Text style={styles.rowSub}>
+                <View style={styles.cardHeaderRow}>
+                  <Text style={styles.cardTitle}>Category Breakdown</Text>
+                  <View style={styles.countBadge}>
+                    <Text style={styles.countBadgeText}>{expenseByCategory.length} categories</Text>
+                  </View>
+                </View>
+                {expenseByCategory.map((c, idx) => (
+                  <View
+                    key={c.label}
+                    style={[
+                      styles.rowItem,
+                      idx === expenseByCategory.length - 1 && styles.rowItemLast,
+                    ]}
+                  >
+                    <View style={styles.rowTextWrap}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {c.label}
+                      </Text>
+                      <Text style={styles.rowSub} numberOfLines={1}>
                         Paid: {formatCurrency(c.paid)} • Pending: {formatCurrency(c.pending)}
                       </Text>
                     </View>
                     <Text style={styles.rowAmount}>{formatCurrency(c.value)}</Text>
                   </View>
                 ))}
+                {expenseByCategory.length === 0 && (
+                  <Text style={styles.emptyText}>No category breakdown for this date range.</Text>
+                )}
               </View>
             </>
           )}
         </ScrollView>
       )}
 
-      {!loading && !error && (
+      {!error && (
         <View style={styles.exportBar}>
           <Button
             title="Export PDF"
             variant="outline"
             onPress={handleExportPdf}
-            disabled={exporting}
+            disabled={exporting || loading}
             icon={<FileDown size={16} color={Colors.light.brand} />}
             style={{ flex: 1 }}
           />
           <Button
             title="Export Excel"
             onPress={handleExportCsv}
-            disabled={exporting}
+            disabled={exporting || loading}
             icon={<FileSpreadsheet size={16} color={Colors.light.onPrimary} />}
             style={{ flex: 1 }}
           />
@@ -587,21 +868,6 @@ const styles = StyleSheet.create({
     borderBottomColor: Colors.light.border,
     paddingBottom: 8,
   },
-  periodRow: { gap: 6 },
-  periodChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  periodChipActive: {
-    backgroundColor: Colors.light.brand,
-    borderColor: Colors.light.brand,
-  },
-  periodChipText: { ...Typography.caption, fontWeight: '600', color: Colors.light.textSecondary },
-  periodChipTextActive: { color: Colors.light.onPrimary },
   customDateRow: { flexDirection: 'row', gap: 8 },
   customDateBtn: {
     flex: 1,
@@ -617,9 +883,9 @@ const styles = StyleSheet.create({
   },
   customDateText: { ...Typography.caption, fontWeight: '600', color: Colors.light.text },
   reportTabs: { marginHorizontal: -Spacing.md, marginBottom: -Spacing.sm },
-  loadingWrap: { padding: Spacing.md, gap: Spacing.md },
-  scroll: { flex: 1 },
-  scrollContent: { padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xl },
+  skeletonWrap: { flex: 1 },
+  scroll: { flex: 1, backgroundColor: Colors.light.background },
+  scrollContent: { padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.lg },
   card: {
     backgroundColor: Colors.light.surface,
     borderRadius: Radius.lg,
@@ -627,9 +893,28 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.light.border,
     gap: 10,
-    ...Shadows.sm,
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   cardTitle: { ...Typography.cardTitle, color: Colors.light.brand },
+  countBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.light.surfaceMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.borderSubtle,
+  },
+  countBadgeText: {
+    ...Typography.caption,
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.light.textSecondary,
+  },
   bigMetric: { ...Typography.pageTitle, fontSize: 22, color: Colors.light.text },
   metricSub: { ...Typography.caption, color: Colors.light.textSecondary },
   statPair: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
@@ -637,14 +922,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 8,
+    paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: Colors.light.borderSubtle,
     gap: 8,
   },
+  rowItemLast: {
+    borderBottomWidth: 0,
+    paddingBottom: 2,
+  },
+  rowItemPressed: {
+    opacity: 0.72,
+  },
+  rowTextWrap: { flex: 1, minWidth: 0 },
+  rowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   rowTitle: { ...Typography.secondary, fontWeight: '700', color: Colors.light.text },
   rowSub: { ...Typography.caption, fontSize: 11, color: Colors.light.textSecondary, marginTop: 2 },
   rowAmount: { ...Typography.secondary, fontWeight: '700', color: Colors.light.brand },
+  showMoreWrap: { marginTop: Spacing.xs, alignItems: 'center' },
   emptyText: { ...Typography.secondary, color: Colors.light.textSecondary, textAlign: 'center', paddingVertical: 12 },
   exportBar: {
     flexDirection: 'row',
@@ -654,11 +953,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.surface,
     borderTopWidth: 1,
     borderTopColor: Colors.light.border,
-    shadowColor: Colors.light.text,
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 4,
   },
   modalBackdrop: { flex: 1, backgroundColor: Colors.light.backdrop, justifyContent: 'center', padding: Spacing.lg },
   dateCard: { backgroundColor: Colors.light.surface, borderRadius: Radius.xl, padding: Spacing.md, gap: Spacing.sm },
@@ -673,7 +967,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.surface,
     borderWidth: 1,
     borderColor: Colors.light.border,
-    ...Shadows.sm,
   },
   periodSelectText: { ...Typography.caption, fontWeight: '700', color: Colors.light.text },
   sheetBackdrop: { flex: 1, backgroundColor: Colors.light.backdrop, justifyContent: 'flex-end' },

@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable, BackHandler } from 'react-native';
 import { useLocalSearchParams, router, usePathname } from 'expo-router';
-import { CheckCircle2, RotateCcw, ArrowLeft } from 'lucide-react-native';
+import { CheckCircle2, RotateCcw, ArrowLeft, Plus, ArrowRight, ShoppingCart } from 'lucide-react-native';
 
 import { useSiteDetails } from '@/hooks/useSites';
 import { useMaterials } from '@/hooks/useMaterials';
@@ -49,6 +49,7 @@ import {
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { AppTabs } from '@/components/ui/AppTabs';
+import { Button } from '@/components/ui/Button';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { Colors, Spacing, Typography, Radius } from '@/constants/theme';
 
@@ -378,6 +379,40 @@ export default function SiteDetailsScreen() {
         )}
       </ScrollView>
 
+      {activeTab === 'labor' && (
+        <View style={styles.bottomActionBar}>
+          <Button
+            title="Weekly Report"
+            variant="outline"
+            onPress={() =>
+              router.push({
+                pathname: '/(app)/labor/weekly',
+                params: { siteId: site.id },
+              } as never)
+            }
+            icon={<ArrowRight size={15} color={Colors.light.brand} />}
+            style={{ flex: 1 }}
+          />
+          <Button
+            title={dailyMetrics.todayWorkersCount > 0 ? 'Edit' : 'Add'}
+            onPress={() => labourState.handleOpenLabourModal()}
+            icon={<Plus size={16} color={Colors.light.onPrimary} />}
+            style={{ flex: 1 }}
+          />
+        </View>
+      )}
+
+      {activeTab === 'materials' && (
+        <View style={styles.bottomActionBar}>
+          <Button
+            title="Add Purchase"
+            onPress={() => opsModals.handleOpenAddMaterialModal()}
+            icon={<ShoppingCart size={16} color={Colors.light.onPrimary} />}
+            style={{ flex: 1 }}
+          />
+        </View>
+      )}
+
       <SiteRatesModal
         visible={labourState.showRatesModal}
         siteName={site.name}
@@ -541,5 +576,14 @@ const styles = StyleSheet.create({
   backToOverviewText: {
     ...Typography.buttonCompact,
     color: Colors.light.brand,
+  },
+  bottomActionBar: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    backgroundColor: Colors.light.surface,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.border,
   },
 });

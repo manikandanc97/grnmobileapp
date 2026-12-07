@@ -342,6 +342,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     ...UiStyles.sectionTitle,
+    marginBottom: 0,
   },
   seeAllText: {
     ...Typography.caption,

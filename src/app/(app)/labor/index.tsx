@@ -1,7 +1,8 @@
-import React, { useState, useMemo } from 'react';
-import { View, Text, StyleSheet, Pressable, TextInput, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import React, { useState, useMemo, useCallback } from 'react';
+import { View, Text, StyleSheet, Pressable, TextInput, Platform, KeyboardAvoidingView, ScrollView, BackHandler } from 'react-native';
+import { router, useLocalSearchParams, usePathname, useFocusEffect } from 'expo-router';
 import { BarChart3, Check } from 'lucide-react-native';
+import { popPreviousRoute } from '@/lib/navigationHistory';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { LabourAttendanceGrid } from '@/components/labor/LabourAttendanceGrid';
@@ -24,7 +25,32 @@ import { Colors, Spacing, Typography, Radius } from '@/constants/theme';
 
 export default function LabourAttendanceScreen() {
   const params = useLocalSearchParams<{ siteId?: string; date?: string }>();
+  const pathname = usePathname();
   const { sites, loading: sitesLoading, error: sitesError, refetch: refetchSites } = useSites();
+
+  const handleBackNavigation = useCallback(() => {
+    let target = popPreviousRoute(pathname);
+    while (target === '/labor' || target === '/labor/weekly') {
+      const next = popPreviousRoute(target);
+      if (next === target) {
+        target = '/(app)';
+        break;
+      }
+      target = next;
+    }
+    if (params.siteId && (!target || target === '/(app)')) {
+      target = `/(app)/sites/${params.siteId}`;
+    }
+    router.replace((target || '/(app)') as never);
+    return true;
+  }, [pathname, params.siteId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', handleBackNavigation);
+      return () => sub.remove();
+    }, [handleBackNavigation]),
+  );
   const activeSites = useMemo(() => sites.filter((s) => s.status !== 'Completed'), [sites]);
   const [showDatePicker, setShowDatePicker] = useState(false);
 
@@ -45,6 +71,7 @@ export default function LabourAttendanceScreen() {
         subtitle={form.labor ? 'Saved record • Edit anytime' : 'New daily entry'}
         showMenu={!params.siteId}
         showBack={Boolean(params.siteId)}
+        onBack={handleBackNavigation}
         actionButton={
           <AppButton
             title="Weekly"

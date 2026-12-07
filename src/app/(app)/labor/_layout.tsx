@@ -5,6 +5,7 @@ import { Colors } from '@/constants/theme';
 export default function LaborLayout() {
   return (
     <Stack
+      initialRouteName="index"
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: Colors.light.background },

@@ -53,11 +53,16 @@ const reportsCalcs = loadTs('src/lib/reportsCalculations.ts', {
 });
 
 const offlineIndicator = loadTs('src/components/ui/OfflineIndicator.tsx', {
-  react: { createElement: () => null },
-  'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: (s) => s }, Pressable: 'Pressable' },
-  'lucide-react-native': { CloudOff: 'CloudOff', RefreshCw: 'RefreshCw' },
-  '@/constants/theme': { Typography: { caption: {} }, Radius: { md: 8, sm: 4 }, Colors: { light: {} } },
+  react: { createElement: () => null, useState: (v) => [v, () => {}] },
+  'react-native': { View: 'View', Text: 'Text', StyleSheet: { create: (s) => s }, Pressable: 'Pressable', Modal: 'Modal', ScrollView: 'ScrollView' },
+  'lucide-react-native': { CloudOff: 'CloudOff', RefreshCw: 'RefreshCw', AlertTriangle: 'AlertTriangle', X: 'X', Trash2: 'Trash2' },
+  'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
+  '@/constants/theme': { Typography: { caption: {}, buttonCompact: {} }, Radius: { md: 8, sm: 4 }, Colors: { light: {} }, Spacing: {}, Shadows: {}, TouchTargets: { min: 48 } },
   '@/hooks/useNetworkStatus': { useNetworkStatus: () => ({ isOffline: false }) },
+  '@/components/ui/Button': { AppButton: 'AppButton' },
+  '@/components/actions/ConfirmDeleteDialog': { ConfirmDeleteDialog: 'ConfirmDeleteDialog' },
+  '@/components/ui/ErrorDialog': { ErrorDialog: 'ErrorDialog' },
+  '@/services/offlineSync': { isPermanentSyncError: () => false },
 });
 
 // ============================================================================

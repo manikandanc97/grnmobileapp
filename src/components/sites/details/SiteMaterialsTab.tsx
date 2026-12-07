@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable, TextInput } from 'react-native';
 import { router } from 'expo-router';
-import { Package, ShoppingCart, Boxes, Pencil, Trash2, X } from 'lucide-react-native';
+import { Package, Boxes, Pencil, Trash2, X } from 'lucide-react-native';
 import { MaterialItem } from '@/types/dashboard';
 import { MaterialStockSummary } from '@/services/materials';
 import { Money } from '@/components/ui/Money';
@@ -196,12 +196,6 @@ export function SiteMaterialsTab({
           )}
         </>
       )}
-
-      <Button
-        title="Add Purchase"
-        onPress={onOpenAddMaterial}
-        icon={<ShoppingCart size={16} color={Colors.light.onPrimary} />}
-      />
     </View>
   );
 }

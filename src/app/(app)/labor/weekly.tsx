@@ -43,7 +43,7 @@ import { formatCurrency, sumCurrency } from '@/lib/finance';
 import { exportHtmlAsPdf, exportRowsAsCsv } from '@/lib/exportUtils';
 import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
-import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
+import { Colors, Spacing, Typography, Radius } from '@/constants/theme';
 
 export default function WeeklySalaryScreen() {
   const params = useLocalSearchParams<{ siteId?: string }>();
@@ -222,11 +222,13 @@ export default function WeeklySalaryScreen() {
               <Pressable
                 key={t.key}
                 onPress={() => setTradeFilter(t.key)}
-                style={[styles.filterChip, active && styles.filterChipActive]}
+                style={styles.filterChipTouch}
               >
-                <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
-                  {t.label}
-                </Text>
+                <View style={[styles.filterChip, active && styles.filterChipActive]}>
+                  <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                    {t.label}
+                  </Text>
+                </View>
               </Pressable>
             );
           })}
@@ -432,14 +434,17 @@ const styles = StyleSheet.create({
     color: Colors.light.text,
   },
   filterRow: {
-    gap: 6,
+    gap: 8,
   },
-  filterChip: {
+  filterChipTouch: {
     minHeight: 48,
     minWidth: 48,
     justifyContent: 'center',
+    alignItems: 'center',
+  },
+  filterChip: {
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 6,
     borderRadius: Radius.full,
     backgroundColor: Colors.light.surface,
     borderWidth: 1,
@@ -513,7 +518,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.light.border,
     gap: 8,
-    ...Shadows.sm,
   },
   sectionTitle: {
     ...Typography.cardTitle,
@@ -649,10 +653,5 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.surface,
     borderTopWidth: 1,
     borderTopColor: Colors.light.border,
-    shadowColor: Colors.light.text,
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 4,
   },
 });
