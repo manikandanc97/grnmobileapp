@@ -3,12 +3,18 @@ import { Database } from '@/types/database';
 import { formatDatabaseError } from './sites';
 import { dataSync } from '@/lib/dataSync';
 import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
-import { buildPostgrestIlikeOrFilter } from '@/lib/searchFilter';
+
 import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
 import { networkStatus } from './networkStatus';
 import { fromPaise, toPaise } from '@/lib/finance';
+
+function buildIlikeOr(columns: string[], rawQuery: string): string | null {
+  const safe = rawQuery.trim().replace(/[%_,()]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!safe) return null;
+  return columns.map((col) => `${col}.ilike.%${safe}%`).join(',');
+}
 
 async function resolveUserId(userId?: string): Promise<string> {
   try {
@@ -404,7 +410,7 @@ export async function getCashTransactionsPage(params: {
   if (params.fromDate) query = query.gte('transaction_date', params.fromDate);
   if (params.toDate) query = query.lte('transaction_date', params.toDate);
   if (params.transactionType) query = query.eq('transaction_type', params.transactionType);
-  const orSearch = buildPostgrestIlikeOrFilter(['particulars'], params.searchQuery ?? '');
+  const orSearch = buildIlikeOr(['particulars'], params.searchQuery ?? '');
   if (orSearch) {
     query = query.or(orSearch);
   }

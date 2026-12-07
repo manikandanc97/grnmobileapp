@@ -168,9 +168,9 @@ test('Batch 6: paginated hooks and screens wire cursor pagination and partial-ca
   assert.match(readText('src/hooks/useCashBook.ts'), /hasFilters\s*\|\|\s*txRes\.isPartialCache/);
   assert.match(readText('src/providers/NotificationProvider.tsx'), /getNotificationsPage/);
 
-  assert.match(readText('src/app/(app)/sites/index.tsx'), /useSites\(\{\s*paginated:\s*true\s*\}\)/);
-  assert.match(readText('src/app/(app)/expenses/index.tsx'), /useExpenses\(siteId,\s*\{\s*paginated:\s*true\s*\}\)/);
-  assert.match(readText('src/app/(app)/cash-book/index.tsx'), /useCashBook\(siteId,\s*filters,\s*\{\s*paginated:\s*true\s*\}\)/);
+  assert.match(readText('src/app/(app)/sites/index.tsx'), /useSites\(\{\s*paginated:\s*true/);
+  assert.match(readText('src/app/(app)/expenses/index.tsx'), /useExpenses\(siteId,\s*\{\s*paginated:\s*true/);
+  assert.match(readText('src/app/(app)/cash-book/index.tsx'), /useCashBook\(siteId,\s*filters,\s*\{\s*paginated:\s*true/);
   assert.match(readText('src/app/(app)/materials/index.tsx'), /paginated:\s*activeTab === 'history'/);
   assert.match(readText('src/app/(app)/more/notifications.tsx'), /loadMore/);
   assert.match(readText('src/app/(app)/search.tsx'), /loadMoreResults/);

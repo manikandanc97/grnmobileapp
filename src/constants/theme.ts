@@ -165,7 +165,10 @@ export const Typography = {
   secondary: { fontSize: 13, fontWeight: '500' as const },
   caption: { fontSize: 12, fontWeight: '500' as const },
   label: { fontSize: 12, fontWeight: '600' as const },
-  button: { fontSize: 15, lineHeight: 22, fontWeight: '600' as const },
+  button: { fontSize: 14, lineHeight: 20, fontWeight: '600' as const },
+  buttonCompact: { fontSize: 13, lineHeight: 18, fontWeight: '600' as const },
+  tab: { fontSize: 13, lineHeight: 18, fontWeight: '600' as const },
+  tabActive: { fontSize: 13, lineHeight: 18, fontWeight: '700' as const },
 } as const;
 
 export const Spacing = {
@@ -251,7 +254,32 @@ export const IconSizes = {
 } as const;
 
 export const TouchTargets = {
-  min: 44,
+  min: 48,
+  compactVisual: 36,
+} as const;
+
+export const ButtonTokens = {
+  standardHeight: 48,
+  compactHeight: 36,
+  paddingHorizontal: 16,
+  compactPaddingHorizontal: 12,
+  borderRadius: 12,
+  compactBorderRadius: 10,
+  iconSize: 16,
+  compactIconSize: 14,
+  iconGap: 8,
+  compactIconGap: 6,
+  disabledOpacity: 0.45,
+} as const;
+
+export const TabTokens = {
+  minHeight: 48,
+  paddingHorizontal: 12,
+  paddingVertical: 12,
+  indicatorHeight: 2,
+  borderBottomWidth: 1,
+  iconSize: 15,
+  iconGap: 6,
 } as const;
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;

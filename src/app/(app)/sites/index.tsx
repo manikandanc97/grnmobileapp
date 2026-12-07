@@ -69,7 +69,6 @@ export default function SitesListScreen() {
     refreshing,
     error,
     isOffline,
-    isCached,
     lastUpdated,
     onRefresh,
     refetch,
@@ -212,13 +211,11 @@ export default function SitesListScreen() {
         })()
       ) : (
         <>
-          {isCached && (
-            <OfflineIndicator
-              lastUpdated={lastUpdated}
-              onRetry={onRefresh}
-              style={{ marginHorizontal: Spacing.md, marginBottom: Spacing.sm }}
-            />
-          )}
+          <OfflineIndicator
+            lastUpdated={lastUpdated}
+            onRetry={onRefresh}
+            style={{ marginHorizontal: Spacing.md, marginBottom: Spacing.sm }}
+          />
           <FlatList
             data={filteredSites}
             keyExtractor={siteKeyExtractor}

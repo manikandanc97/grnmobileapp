@@ -27,10 +27,12 @@ import { useMasterData, mergeUniqueCategories, normalizeCategoryName } from '@/h
 import {
   softDeleteMaterial,
   getMaterialMovements,
+  getMaterialMovementsPage,
   recordMaterialMovement,
   computeSiteStockSummary,
   MaterialStockSummary,
 } from '@/services/materials';
+import { networkStatus } from '@/services/networkStatus';
 
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -46,12 +48,13 @@ import { MaterialsListSkeleton } from '@/components/skeletons/CoreScreenSkeleton
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
+import { AppTabs } from '@/components/ui/AppTabs';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
 import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
 
-type MaterialTab = 'stock' | 'history';
+type MaterialTab = 'stock' | 'history' | 'movements';
 
 export default function MaterialsScreen() {
   const params = useLocalSearchParams<{ siteId?: string }>();
@@ -83,7 +86,6 @@ export default function MaterialsScreen() {
     refreshing,
     error,
     isOffline,
-    isCached,
     lastUpdated,
     onRefresh,
     refetch,
@@ -95,14 +97,28 @@ export default function MaterialsScreen() {
     category: activeTab === 'history' ? activeCategory : undefined,
     searchQuery: activeTab === 'history' ? debouncedSearchQuery : undefined,
   });
+  const [knownCategories, setKnownCategories] = useState<string[]>([]);
+  useEffect(() => {
+    if (materials.length === 0) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setKnownCategories((prev) => mergeUniqueCategories(prev, materials.map((m) => m.category)));
+  }, [materials]);
   const allCategories = useMemo(
-    () => ['All', ...mergeUniqueCategories(categories, materials.map((m) => m.category))],
-    [categories, materials]
+    () => ['All', ...mergeUniqueCategories(categories, knownCategories)],
+    [categories, knownCategories],
   );
   const loading = (!selectedSiteId && sitesLoading) || materialsLoading;
 
   const [movements, setMovements] = useState<MaterialMovementRow[]>([]);
+  const [pagedMovements, setPagedMovements] = useState<MaterialMovementRow[]>([]);
+  const [movementsLoading, setMovementsLoading] = useState(false);
+  const [loadingMoreMovements, setLoadingMoreMovements] = useState(false);
+  const [loadMoreMovementsError, setLoadMoreMovementsError] = useState<string | null>(null);
+  const [hasMoreMovements, setHasMoreMovements] = useState(false);
+  const movementsCursorRef = useRef<{ movementDate: string; createdAt: string; id: string } | null>(null);
+  const isFetchingMoreMovementsRef = useRef(false);
   const movementsRequestIdRef = useRef(0);
+  const pagedMovementsRequestIdRef = useRef(0);
   const activeMovementSiteRef = useRef(selectedSiteId);
 
   const loadMovements = useCallback(async () => {
@@ -122,16 +138,115 @@ export default function MaterialsScreen() {
     setMovements(mv);
   }, [selectedSiteId]);
 
+  const loadPagedMovements = useCallback(async () => {
+    const targetSiteId = selectedSiteId;
+    if (!targetSiteId) {
+      setPagedMovements([]);
+      setHasMoreMovements(false);
+      movementsCursorRef.current = null;
+      return;
+    }
+    const myRequestId = ++pagedMovementsRequestIdRef.current;
+    setMovementsLoading(true);
+    setLoadMoreMovementsError(null);
+    movementsCursorRef.current = null;
+    try {
+      if (networkStatus.getNetworkState().isConnected) {
+        const page = await getMaterialMovementsPage({
+          siteId: targetSiteId,
+          searchQuery: debouncedSearchQuery || undefined,
+          limit: 20,
+        });
+        if (pagedMovementsRequestIdRef.current !== myRequestId || activeMovementSiteRef.current !== targetSiteId) return;
+        movementsCursorRef.current = page.nextCursor;
+        setHasMoreMovements(page.hasMore);
+        setPagedMovements(page.items);
+      } else {
+        const allMv = await getMaterialMovements(targetSiteId);
+        if (pagedMovementsRequestIdRef.current !== myRequestId || activeMovementSiteRef.current !== targetSiteId) return;
+        const q = debouncedSearchQuery.toLowerCase();
+        const filtered = q
+          ? allMv.filter(
+              (m) =>
+                m.material_name.toLowerCase().includes(q) ||
+                m.movement_type.toLowerCase().includes(q) ||
+                (m.remarks || '').toLowerCase().includes(q),
+            )
+          : allMv;
+        setHasMoreMovements(false);
+        movementsCursorRef.current = null;
+        setPagedMovements(filtered);
+      }
+    } catch (err) {
+      if (pagedMovementsRequestIdRef.current === myRequestId) {
+        setLoadMoreMovementsError(err instanceof Error ? err.message : 'Failed to load movement history.');
+      }
+    } finally {
+      if (pagedMovementsRequestIdRef.current === myRequestId) {
+        setMovementsLoading(false);
+      }
+    }
+  }, [selectedSiteId, debouncedSearchQuery]);
+
+  const loadMoreMovements = useCallback(async () => {
+    const targetSiteId = selectedSiteId;
+    if (!targetSiteId || !hasMoreMovements || isFetchingMoreMovementsRef.current || !movementsCursorRef.current) return;
+    if (!networkStatus.getNetworkState().isConnected) return;
+    const myRequestId = pagedMovementsRequestIdRef.current;
+    isFetchingMoreMovementsRef.current = true;
+    setLoadingMoreMovements(true);
+    setLoadMoreMovementsError(null);
+    try {
+      const page = await getMaterialMovementsPage({
+        siteId: targetSiteId,
+        searchQuery: debouncedSearchQuery || undefined,
+        cursorDate: movementsCursorRef.current.movementDate,
+        cursorCreatedAt: movementsCursorRef.current.createdAt,
+        cursorId: movementsCursorRef.current.id,
+        limit: 20,
+      });
+      if (pagedMovementsRequestIdRef.current !== myRequestId || activeMovementSiteRef.current !== targetSiteId) return;
+      movementsCursorRef.current = page.nextCursor;
+      setHasMoreMovements(page.hasMore);
+      setPagedMovements((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        return [...prev, ...page.items.filter((m) => !seen.has(m.id))];
+      });
+    } catch (err) {
+      if (pagedMovementsRequestIdRef.current === myRequestId) {
+        setLoadMoreMovementsError(err instanceof Error ? err.message : 'Failed to load more movements.');
+      }
+    } finally {
+      setLoadingMoreMovements(false);
+      isFetchingMoreMovementsRef.current = false;
+    }
+  }, [selectedSiteId, hasMoreMovements, debouncedSearchQuery]);
+
   useEffect(() => {
     activeMovementSiteRef.current = selectedSiteId;
     movementsRequestIdRef.current += 1;
+    pagedMovementsRequestIdRef.current += 1;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setMovements([]);
+    setPagedMovements([]);
+    movementsCursorRef.current = null;
+    setHasMoreMovements(false);
     void loadMovements();
   }, [selectedSiteId, loadMovements]);
 
+  useEffect(() => {
+    if (activeTab === 'movements') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void loadPagedMovements();
+    }
+  }, [activeTab, loadPagedMovements]);
+
   const handleRefreshAll = async () => {
-    await Promise.all([onRefresh(), loadMovements()]);
+    await Promise.all([
+      onRefresh(),
+      loadMovements(),
+      activeTab === 'movements' ? loadPagedMovements() : Promise.resolve(),
+    ]);
   };
 
   // Stock summary computed from purchases minus usage/movements
@@ -296,65 +411,89 @@ export default function MaterialsScreen() {
           selectedSiteId={selectedSiteId}
           onSelectSite={setUserSiteId}
         />
+      </View>
 
-        {/* Stock | Purchase History Tabs */}
-        <View style={styles.tabRow}>
-          <Pressable
-            onPress={() => setActiveTab('stock')}
-            style={[styles.tabBtn, activeTab === 'stock' && styles.tabBtnActive]}
-          >
-            <Boxes size={15} color={activeTab === 'stock' ? Colors.light.onPrimary : Colors.light.textSecondary} />
-            <Text style={[styles.tabText, activeTab === 'stock' && styles.tabTextActive]}>
-              Stock ({stockList.length})
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setActiveTab('history')}
-            style={[styles.tabBtn, activeTab === 'history' && styles.tabBtnActive]}
-          >
-            <ShoppingCart size={15} color={activeTab === 'history' ? Colors.light.onPrimary : Colors.light.textSecondary} />
-            <Text style={[styles.tabText, activeTab === 'history' && styles.tabTextActive]}>
-              Purchase History ({filteredPurchases.length})
-            </Text>
-          </Pressable>
-        </View>
+      {/* Stock | Purchase History | Movement History Tabs */}
+      <AppTabs
+        tabs={[
+          {
+            key: 'stock',
+            label: `Stock (${stockList.length})`,
+            icon: (active) => (
+              <Boxes
+                size={14}
+                color={active ? Colors.light.brand : Colors.light.textSecondary}
+              />
+            ),
+          },
+          {
+            key: 'history',
+            label: `Purchases (${filteredPurchases.length})`,
+            icon: (active) => (
+              <ShoppingCart
+                size={14}
+                color={active ? Colors.light.brand : Colors.light.textSecondary}
+              />
+            ),
+          },
+          {
+            key: 'movements',
+            label: 'Movements',
+            icon: (active) => (
+              <ArrowDownUp
+                size={14}
+                color={active ? Colors.light.brand : Colors.light.textSecondary}
+              />
+            ),
+          },
+        ]}
+        activeKey={activeTab}
+        onSelect={setActiveTab}
+        variant="equal"
+      />
 
+      <View style={styles.filterControls}>
         <SearchBar
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder="Search material or supplier..."
+          placeholder={activeTab === 'movements' ? 'Search material, type, or notes...' : 'Search material or supplier...'}
         />
 
-        <FlatList
-          horizontal
-          data={allCategories}
-          keyExtractor={(item) => item}
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.catList}
-          renderItem={({ item }) => {
-            const active = item === activeCategory;
-            return (
-              <Pressable
-                onPress={() => setActiveCategory(item)}
-                style={[styles.catChip, active && styles.catChipActive]}
-              >
-                <Text style={[styles.catChipText, active && styles.catChipTextActive]}>{item}</Text>
-              </Pressable>
-            );
-          }}
-        />
+        {activeTab !== 'movements' && (
+          <FlatList
+            horizontal
+            data={allCategories}
+            keyExtractor={(item) => item}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.catList}
+            renderItem={({ item }) => {
+              const active = item === activeCategory;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={`Filter category ${item}`}
+                  onPress={() => setActiveCategory(item)}
+                  style={styles.catChipTouch}
+                >
+                  <View style={[styles.catChip, active && styles.catChipActive]}>
+                    <Text style={[styles.catChipText, active && styles.catChipTextActive]}>{item}</Text>
+                  </View>
+                </Pressable>
+              );
+            }}
+          />
+        )}
       </View>
 
-      {isCached && (
-        <OfflineIndicator
-          lastUpdated={lastUpdated}
-          onRetry={handleRefreshAll}
-          style={{ marginHorizontal: Spacing.md, marginTop: Spacing.sm }}
-        />
-      )}
+      <OfflineIndicator
+        lastUpdated={lastUpdated}
+        onRetry={handleRefreshAll}
+        style={{ marginHorizontal: Spacing.md, marginTop: Spacing.sm }}
+      />
 
       {loading && !refreshing && materials.length === 0 ? (
-        <MaterialsListSkeleton tab={activeTab} count={4} />
+        <MaterialsListSkeleton tab={activeTab === 'stock' ? 'stock' : 'history'} count={4} />
       ) : error && materials.length === 0 ? (
         (() => {
           const parsed = parseAppError(error);
@@ -413,7 +552,7 @@ export default function MaterialsScreen() {
             />
           }
         />
-      ) : (
+      ) : activeTab === 'history' ? (
         <FlatList
           data={filteredPurchases}
           keyExtractor={(item) => item.id}
@@ -491,6 +630,79 @@ export default function MaterialsScreen() {
                 router.push({ pathname: '/(app)/materials/add', params: { siteId: selectedSiteId } } as never)
               }
             />
+          }
+        />
+      ) : (
+        <FlatList
+          data={pagedMovements}
+          keyExtractor={(item) => item.id}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          contentContainerStyle={styles.listContent}
+          refreshControl={<RefreshControl refreshing={refreshing || movementsLoading} onRefresh={handleRefreshAll} />}
+          renderItem={({ item }) => (
+            <View style={styles.card}>
+              <View style={styles.cardRow}>
+                <View style={styles.cardInfo}>
+                  <Text style={styles.cardTitle}>{item.material_name}</Text>
+                  <Text style={styles.cardSub}>
+                    {item.movement_date} • {item.movement_type}
+                  </Text>
+                  {item.remarks ? <Text style={styles.metaText}>{item.remarks}</Text> : null}
+                </View>
+                <View style={styles.stockBadge}>
+                  <Text style={styles.stockQty}>
+                    {item.quantity > 0 && item.movement_type === 'ADJUSTMENT' ? `+${item.quantity}` : item.quantity} {item.unit}
+                  </Text>
+                  <Text style={styles.stockLabel}>{item.movement_type}</Text>
+                </View>
+              </View>
+            </View>
+          )}
+          onEndReached={() => {
+            if (hasMoreMovements && !loadingMoreMovements && !loadMoreMovementsError) {
+              void loadMoreMovements();
+            }
+          }}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            loadingMoreMovements ? (
+              <View style={{ paddingVertical: Spacing.md, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color={Colors.light.brand} />
+              </View>
+            ) : loadMoreMovementsError ? (
+              <View style={{ paddingVertical: Spacing.md, alignItems: 'center', gap: 6 }}>
+                <Text style={{ color: Colors.light.error, fontSize: 13 }}>{loadMoreMovementsError}</Text>
+                <Pressable
+                  onPress={() => void loadMoreMovements()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry loading more movements"
+                  style={{
+                    minHeight: 48,
+                    justifyContent: 'center',
+                    paddingHorizontal: Spacing.md,
+                    paddingVertical: 8,
+                    borderRadius: Radius.md,
+                    backgroundColor: Colors.light.surfaceMuted,
+                    borderWidth: 1,
+                    borderColor: Colors.light.border,
+                  }}
+                >
+                  <Text style={{ color: Colors.light.brand, fontWeight: '600', fontSize: 13 }}>Retry</Text>
+                </Pressable>
+              </View>
+            ) : null
+          }
+          ListEmptyComponent={
+            movementsLoading ? (
+              <MaterialsListSkeleton tab="history" count={4} />
+            ) : (
+              <EmptyState
+                title="No movement history"
+                description="Log material usage, returns, or adjustments from the Stock tab."
+              />
+            )
           }
         />
       )}
@@ -648,46 +860,30 @@ const styles = StyleSheet.create({
   topControls: {
     paddingHorizontal: Spacing.md,
     paddingTop: Spacing.sm,
+    paddingBottom: Spacing.sm,
+    backgroundColor: Colors.light.background,
+  },
+  filterControls: {
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.sm,
     gap: 8,
     backgroundColor: Colors.light.background,
     borderBottomWidth: 1,
     borderBottomColor: Colors.light.border,
     paddingBottom: 8,
   },
-  tabRow: {
-    flexDirection: 'row',
+  catList: {
     gap: 8,
   },
-  tabBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
+  catChipTouch: {
+    minHeight: 48,
+    minWidth: 48,
     justifyContent: 'center',
-    gap: 6,
-    height: 40,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  tabBtnActive: {
-    backgroundColor: Colors.light.brand,
-    borderColor: Colors.light.brand,
-  },
-  tabText: {
-    ...Typography.caption,
-    fontWeight: '700',
-    color: Colors.light.textSecondary,
-  },
-  tabTextActive: {
-    color: Colors.light.onPrimary,
-  },
-  catList: {
-    gap: 6,
+    alignItems: 'center',
   },
   catChip: {
     paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderRadius: Radius.full,
     backgroundColor: Colors.light.surface,
     borderWidth: 1,
@@ -779,9 +975,11 @@ const styles = StyleSheet.create({
   adjustBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: Radius.sm,
     backgroundColor: Colors.light.brandBg,
   },
@@ -832,6 +1030,8 @@ const styles = StyleSheet.create({
   },
   typeChip: {
     flex: 1,
+    minHeight: 48,
+    justifyContent: 'center',
     paddingVertical: 8,
     borderRadius: Radius.sm,
     backgroundColor: Colors.light.surfaceMuted,

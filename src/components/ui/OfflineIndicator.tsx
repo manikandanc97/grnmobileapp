@@ -1,8 +1,14 @@
-import React from 'react';
-import { View, Text, StyleSheet, Pressable, Alert } from 'react-native';
-import { CloudOff, RefreshCw, AlertTriangle } from 'lucide-react-native';
-import { Typography, Radius, Colors } from '@/constants/theme';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, Pressable, Modal, ScrollView } from 'react-native';
+import { CloudOff, RefreshCw, AlertTriangle, X, Trash2 } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Typography, Radius, Colors, Spacing, Shadows, TouchTargets } from '@/constants/theme';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
+import { AppButton } from '@/components/ui/Button';
+import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
+import { ErrorDialog } from '@/components/ui/ErrorDialog';
+import { isPermanentSyncError } from '@/services/offlineSync';
+import type { EntityType, QueuedOperation } from '@/services/offlineQueue';
 
 function useOfflineSyncSafe(): ReturnType<typeof import('@/hooks/useOfflineSync').useOfflineSync> {
   try {
@@ -11,6 +17,8 @@ function useOfflineSyncSafe(): ReturnType<typeof import('@/hooks/useOfflineSync'
     return mod.useOfflineSync();
   } catch {
     return {
+      hydrated: false,
+      hydratedUserId: '',
       isSyncing: false,
       pendingCount: 0,
       failedCount: 0,
@@ -19,6 +27,7 @@ function useOfflineSyncSafe(): ReturnType<typeof import('@/hooks/useOfflineSync'
       failedOperations: [],
       syncNow: async () => ({ synced: 0, failed: 0, remaining: 0 }),
       retryFailedOperations: async () => ({ synced: 0, failed: 0, remaining: 0 }),
+      discardFailedOperation: async () => {},
       dismissCorruptionWarning: () => {},
     };
   }
@@ -30,6 +39,20 @@ export interface OfflineIndicatorProps {
   onRetry?: () => void;
   isRefreshing?: boolean;
   style?: any;
+}
+
+const ENTITY_LABELS: Record<EntityType, string> = {
+  sites: 'Sites',
+  materials: 'Materials',
+  material_movements: 'Material Stock Movement',
+  expenses: 'Expenses',
+  site_labor: 'Daily Labour',
+  site_cash: 'Cash Book',
+  notifications: 'Notifications',
+};
+
+export function formatEntityModule(entityType: EntityType): string {
+  return ENTITY_LABELS[entityType] || entityType;
 }
 
 export function formatCacheTime(isoString?: string | null): string | null {
@@ -64,29 +87,47 @@ export function OfflineIndicator({
   isRefreshing = false,
   style,
 }: OfflineIndicatorProps) {
+  const insets = useSafeAreaInsets();
   const { isOffline } = useNetworkStatus();
   const {
+    hydrated,
     isSyncing,
     pendingCount,
     failedCount,
     syncStatus,
     corruptionInfo,
+    failedOperations,
     retryFailedOperations,
+    discardFailedOperation,
     syncNow,
     dismissCorruptionWarning,
   } = useOfflineSyncSafe();
 
+  const [detailsVisible, setDetailsVisible] = useState(false);
+  const [discardCandidate, setDiscardCandidate] = useState<QueuedOperation | null>(null);
+  const [isDiscarding, setIsDiscarding] = useState(false);
+  const [corruptionDialogVisible, setCorruptionDialogVisible] = useState(false);
+
   const hasSyncAlert =
-    pendingCount > 0 ||
-    failedCount > 0 ||
-    syncStatus === 'auth_required' ||
-    Boolean(corruptionInfo);
+    hydrated &&
+    (pendingCount > 0 ||
+      failedCount > 0 ||
+      syncStatus === 'auth_required' ||
+      Boolean(corruptionInfo));
 
   if (!isOffline && !hasSyncAlert) return null;
 
   let displayText = formatOfflineIndicatorText(lastUpdated);
-  if (corruptionInfo) {
+  if (!hydrated) {
+    displayText = formatOfflineIndicatorText(lastUpdated);
+  } else if (corruptionInfo) {
     displayText = 'Offline queue recovery notice: corrupted entry quarantined.';
+  } else if (isSyncing) {
+    const totalSyncing = pendingCount + failedCount;
+    displayText =
+      totalSyncing > 0
+        ? `Syncing ${totalSyncing} change${totalSyncing === 1 ? '' : 's'}…`
+        : 'Syncing pending changes…';
   } else if (syncStatus === 'auth_required') {
     displayText = `Sign in required to sync ${pendingCount + failedCount} pending change${pendingCount + failedCount === 1 ? '' : 's'}`;
   } else if (failedCount > 0 && pendingCount > 0) {
@@ -94,23 +135,14 @@ export function OfflineIndicator({
   } else if (failedCount > 0) {
     displayText = `${failedCount} change${failedCount === 1 ? '' : 's'} failed to sync`;
   } else if (!isOffline && pendingCount > 0) {
-    displayText = isSyncing
-      ? `Syncing ${pendingCount} pending change${pendingCount === 1 ? '' : 's'}…`
-      : `${pendingCount} pending change${pendingCount === 1 ? '' : 's'} waiting to sync`;
+    displayText = `${pendingCount} pending change${pendingCount === 1 ? '' : 's'} waiting to sync`;
   } else if (isOffline && pendingCount > 0) {
     displayText = `${formatOfflineIndicatorText(lastUpdated)} • ${pendingCount} pending`;
   }
 
   const handleAction = () => {
     if (corruptionInfo) {
-      Alert.alert(
-        'Offline Queue Recovery',
-        'Some corrupted offline queue data was safely quarantined so valid records were preserved.',
-        [
-          { text: 'Keep Notice', style: 'cancel' },
-          { text: 'Acknowledge', onPress: dismissCorruptionWarning },
-        ],
-      );
+      setCorruptionDialogVisible(true);
       return;
     }
     if (!isOffline && failedCount > 0) {
@@ -122,6 +154,24 @@ export function OfflineIndicator({
       return;
     }
     (onRetry || onRefresh)?.();
+  };
+
+  const handleConfirmDiscard = (op: QueuedOperation) => {
+    setDiscardCandidate(op);
+  };
+
+  const executeDiscard = async () => {
+    if (!discardCandidate || isDiscarding) return;
+    setIsDiscarding(true);
+    try {
+      await discardFailedOperation(discardCandidate.operation_id);
+      setDiscardCandidate(null);
+      if (failedOperations.length <= 1) {
+        setDetailsVisible(false);
+      }
+    } finally {
+      setIsDiscarding(false);
+    }
   };
 
   const showAction =
@@ -138,36 +188,168 @@ export function OfflineIndicator({
           ? 'Sync Now'
           : 'Retry';
 
+  const canOpenDetails = hydrated && failedCount > 0 && failedOperations.length > 0;
+
   return (
-    <View style={[styles.container, style]}>
-      <View style={styles.left}>
-        {failedCount > 0 || corruptionInfo || syncStatus === 'auth_required' ? (
-          <AlertTriangle size={14} color={Colors.light.warning} />
-        ) : (
-          <CloudOff size={14} color={Colors.light.warning} />
-        )}
-        <Text style={styles.text}>
-          {displayText}
-        </Text>
-      </View>
-      {showAction && (
+    <>
+      <View style={[styles.container, style]}>
         <Pressable
-          onPress={handleAction}
-          disabled={isRefreshing || isSyncing}
-          style={({ pressed }) => [styles.refreshButton, pressed && styles.refreshPressed]}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel={actionLabel}
+          style={styles.left}
+          disabled={!canOpenDetails}
+          onPress={() => {
+            if (canOpenDetails) setDetailsVisible(true);
+          }}
+          accessibilityRole={canOpenDetails ? 'button' : undefined}
+          accessibilityLabel={canOpenDetails ? `${displayText}. Tap for failure details.` : undefined}
         >
-          <RefreshCw
-            size={12}
-            color={Colors.light.warning}
-            style={isRefreshing || isSyncing ? styles.spinning : undefined}
-          />
-          <Text style={styles.refreshText}>{actionLabel}</Text>
+          {failedCount > 0 || corruptionInfo || syncStatus === 'auth_required' ? (
+            <AlertTriangle size={14} color={Colors.light.warning} />
+          ) : (
+            <CloudOff size={14} color={Colors.light.warning} />
+          )}
+          <Text style={styles.text}>
+            {displayText}
+            {canOpenDetails ? ' • Tap for details' : ''}
+          </Text>
         </Pressable>
-      )}
-    </View>
+        {showAction && (
+          <Pressable
+            onPress={handleAction}
+            disabled={isRefreshing || isSyncing}
+            style={({ pressed }) => [styles.refreshButton, pressed && styles.refreshPressed]}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={actionLabel}
+          >
+            <RefreshCw
+              size={12}
+              color={Colors.light.warning}
+              style={isRefreshing || isSyncing ? styles.spinning : undefined}
+            />
+            <Text style={styles.refreshText}>{actionLabel}</Text>
+          </Pressable>
+        )}
+      </View>
+
+      <Modal
+        visible={detailsVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setDetailsVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={styles.modalDismiss} onPress={() => setDetailsVisible(false)} />
+          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleWrap}>
+                <AlertTriangle size={18} color={Colors.light.warning} />
+                <Text style={styles.modalTitle}>Sync Failure Details</Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close sync failure details"
+                onPress={() => setDetailsVisible(false)}
+                style={styles.closeBtn}
+              >
+                <X size={20} color={Colors.light.textSecondary} />
+              </Pressable>
+            </View>
+
+            <ScrollView style={styles.modalList} contentContainerStyle={styles.modalListContent}>
+              {failedOperations.map((op) => {
+                const isPermanent =
+                  op.error_category === 'permanent' ||
+                  (!op.error_category && isPermanentSyncError({ message: op.last_error }));
+                return (
+                  <View key={op.operation_id} style={styles.opCard}>
+                    <View style={styles.opHeader}>
+                      <Text style={styles.opModule}>
+                        {formatEntityModule(op.entity_type)} • {op.operation_type.toUpperCase()}
+                      </Text>
+                      <View
+                        style={[
+                          styles.badge,
+                          isPermanent ? styles.badgePermanent : styles.badgeTransient,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.badgeText,
+                            isPermanent ? styles.badgeTextPermanent : styles.badgeTextTransient,
+                          ]}
+                        >
+                          {isPermanent ? 'Action Needed' : 'Retryable'}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.opReason}>
+                      {op.last_error || 'Synchronization failed.'}
+                    </Text>
+                    <Text style={styles.opMeta}>
+                      Record: {op.entity_id} • Attempts: {op.retry_count}
+                    </Text>
+                    <View style={styles.opActions}>
+                      <AppButton
+                        title="Retry"
+                        size="compact"
+                        variant="primary"
+                        loading={isSyncing}
+                        disabled={isOffline || isSyncing}
+                        onPress={() => {
+                          void retryFailedOperations().then(() => {
+                            if (failedOperations.length <= 1) {
+                              setDetailsVisible(false);
+                            }
+                          });
+                        }}
+                        style={styles.opActionBtn}
+                      />
+                      <AppButton
+                        title="Discard"
+                        size="compact"
+                        variant="outline"
+                        disabled={isSyncing}
+                        icon={<Trash2 size={14} color={Colors.light.error} />}
+                        onPress={() => handleConfirmDiscard(op)}
+                        textStyle={{ color: Colors.light.error }}
+                        style={styles.opActionBtn}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <ConfirmDeleteDialog
+        visible={Boolean(discardCandidate)}
+        title="Discard Unsynchronized Change?"
+        message={
+          discardCandidate
+            ? `This will permanently remove the pending ${discardCandidate.operation_type} operation for ${formatEntityModule(discardCandidate.entity_type)} from your offline queue. It will not be saved to the server and cannot be undone.`
+            : ''
+        }
+        confirmText="Discard"
+        cancelText="Cancel"
+        loading={isDiscarding}
+        onConfirm={() => void executeDiscard()}
+        onCancel={() => {
+          if (!isDiscarding) setDiscardCandidate(null);
+        }}
+      />
+
+      <ErrorDialog
+        visible={corruptionDialogVisible}
+        title="Offline Queue Recovery"
+        message="Some corrupted offline queue data was safely quarantined so valid records were preserved."
+        closeText="Keep Notice"
+        retryText="Acknowledge"
+        onClose={() => setCorruptionDialogVisible(false)}
+        onRetry={dismissCorruptionWarning}
+      />
+    </>
   );
 }
 
@@ -176,8 +358,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: Colors.light.warningBg, // Amber 100
-    borderColor: Colors.light.warningBg,     // Amber 200
+    backgroundColor: Colors.light.warningBg,
+    borderColor: Colors.light.warningBg,
     borderWidth: 1,
     paddingVertical: 6,
     paddingHorizontal: 12,
@@ -194,16 +376,17 @@ const styles = StyleSheet.create({
   text: {
     ...Typography.caption,
     fontSize: 12,
-    color: Colors.light.warning, // Amber 800
+    color: Colors.light.warning,
     fontWeight: '600',
     flexShrink: 1,
   },
   refreshButton: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 4,
-    minHeight: 32,
-    paddingVertical: 4,
+    minHeight: 36,
+    paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: Radius.sm,
     backgroundColor: Colors.light.accentBg,
@@ -212,11 +395,117 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   refreshText: {
-    fontSize: 11,
-    fontWeight: '700',
+    ...Typography.buttonCompact,
     color: Colors.light.warning,
   },
   spinning: {
     opacity: 0.6,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: Colors.light.backdrop,
+    justifyContent: 'flex-end',
+  },
+  modalDismiss: {
+    flex: 1,
+  },
+  modalSheet: {
+    backgroundColor: Colors.light.surface,
+    borderTopLeftRadius: Radius.xl,
+    borderTopRightRadius: Radius.xl,
+    paddingTop: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    maxHeight: '75%',
+    ...Shadows.lg,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.border,
+  },
+  modalTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  modalTitle: {
+    ...Typography.sectionTitle,
+    color: Colors.light.text,
+  },
+  closeBtn: {
+    width: TouchTargets.min,
+    height: TouchTargets.min,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalList: {
+    marginTop: Spacing.sm,
+  },
+  modalListContent: {
+    gap: Spacing.sm,
+    paddingBottom: Spacing.md,
+  },
+  opCard: {
+    backgroundColor: Colors.light.background,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    padding: Spacing.md,
+    gap: 6,
+  },
+  opHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  opModule: {
+    ...Typography.cardTitle,
+    fontSize: 14,
+    color: Colors.light.text,
+    flex: 1,
+  },
+  badge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radius.full,
+  },
+  badgePermanent: {
+    backgroundColor: Colors.light.errorBg,
+  },
+  badgeTransient: {
+    backgroundColor: Colors.light.warningBg,
+  },
+  badgeText: {
+    ...Typography.caption,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  badgeTextPermanent: {
+    color: Colors.light.error,
+  },
+  badgeTextTransient: {
+    color: Colors.light.warning,
+  },
+  opReason: {
+    ...Typography.body,
+    fontSize: 13,
+    lineHeight: 19,
+    color: Colors.light.textSecondary,
+  },
+  opMeta: {
+    ...Typography.caption,
+    color: Colors.light.textMuted,
+  },
+  opActions: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+  },
+  opActionBtn: {
+    flex: 1,
   },
 });

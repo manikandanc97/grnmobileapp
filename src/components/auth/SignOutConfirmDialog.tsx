@@ -378,8 +378,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.borderStrong,
   },
   cancelButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
+    ...Typography.button,
     color: Colors.light.textSecondary,
   },
   confirmButton: {
@@ -408,8 +407,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   confirmButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
+    ...Typography.button,
     color: Colors.light.onPrimary,
   },
   buttonDisabled: {

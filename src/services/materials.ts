@@ -4,13 +4,19 @@ import { formatDatabaseError } from './sites';
 import { MaterialItem, MaterialCategory, MaterialUnit, MaterialStatus } from '@/types/dashboard';
 import { dataSync } from '@/lib/dataSync';
 import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
-import { buildPostgrestIlikeOrFilter } from '@/lib/searchFilter';
+
 import { calculateMaterialCost, resolveMaterialTotalCost } from '@/lib/finance';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
 import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
 import { networkStatus } from './networkStatus';
+
+function buildIlikeOr(columns: string[], rawQuery: string): string | null {
+  const safe = rawQuery.trim().replace(/[%_,()]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!safe) return null;
+  return columns.map((col) => `${col}.ilike.%${safe}%`).join(',');
+}
 
 export type MaterialInsert = Database['public']['Tables']['materials']['Insert'];
 export type MaterialUpdate = Database['public']['Tables']['materials']['Update'];
@@ -206,7 +212,7 @@ export async function getMaterialsPage(params?: {
   if (params?.category && params.category !== 'All') {
     query = query.ilike('category', normalizeMaterialCategory(params.category));
   }
-  const orSearch = buildPostgrestIlikeOrFilter(['name', 'category', 'supplier'], params?.searchQuery ?? '');
+  const orSearch = buildIlikeOr(['name', 'category', 'supplier'], params?.searchQuery ?? '');
   if (orSearch) {
     query = query.or(orSearch);
   }
@@ -1014,7 +1020,7 @@ export async function getMaterialMovementsPage(params?: {
   if (params?.siteId) {
     query = query.eq('site_id', params.siteId);
   }
-  const orSearch = buildPostgrestIlikeOrFilter(['material_name', 'movement_type', 'notes'], params?.searchQuery ?? '');
+  const orSearch = buildIlikeOr(['material_name', 'movement_type', 'notes'], params?.searchQuery ?? '');
   if (orSearch) {
     query = query.or(orSearch);
   }

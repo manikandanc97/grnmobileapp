@@ -13,6 +13,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SearchBar } from '@/components/ui/SearchBar';
 import { Money } from '@/components/ui/Money';
 import { SearchResultsSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
+import { AppTabs } from '@/components/ui/AppTabs';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { supabase } from '@/lib/supabase';
@@ -20,6 +21,7 @@ import { getMaterialMovements, computeSiteStockSummary, transformMaterialRow } f
 import { formatCurrency } from '@/lib/finance';
 import { buildPostgrestIlikeOrFilter } from '@/lib/searchFilter';
 import { parseAppError } from '@/lib/errorHandler';
+import { fetchAllSupabasePages } from '@/lib/requestCache';
 import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
 
 type SearchTab = 'purchase' | 'stock' | 'expense';
@@ -113,19 +115,24 @@ export default function SmartSearchScreen() {
           nextCursor: more && last?.created_at && last?.id ? { sortKey: last.created_at, id: last.id } : null,
         };
       } else if (activeTab === 'stock') {
-        let req = supabase
-          .from('materials')
-          .select('id, site_id, name, category, quantity, unit, used, received, unit_price, total_cost, sites!inner(name, deleted_at)')
-          .is('deleted_at', null)
-          .is('sites.deleted_at', null)
-          .limit(200);
         const orFilter = buildPostgrestIlikeOrFilter(['name', 'category'], q);
-        if (orFilter) {
-          req = req.or(orFilter);
-        }
-        const [matRes, movements] = await Promise.all([req, getMaterialMovements()]);
-        if (matRes.error) throw matRes.error;
-        const items = (matRes.data || []).map((row) => transformMaterialRow(row as any));
+        const [matRows, movements] = await Promise.all([
+          fetchAllSupabasePages<any>(() => {
+            let req = supabase
+              .from('materials')
+              .select('id, site_id, name, category, quantity, unit, used, received, unit_price, total_cost, sites!inner(name, deleted_at)')
+              .is('deleted_at', null)
+              .is('sites.deleted_at', null)
+              .order('created_at', { ascending: false })
+              .order('id', { ascending: false });
+            if (orFilter) {
+              req = req.or(orFilter);
+            }
+            return req;
+          }),
+          getMaterialMovements(),
+        ]);
+        const items = matRows.map((row) => transformMaterialRow(row as any));
         const stock = computeSiteStockSummary(items, movements);
         const mapped: SearchResultItem[] = stock.map((s) => ({
           id: s.key,
@@ -275,36 +282,24 @@ export default function SmartSearchScreen() {
           onClear={() => setQuery('')}
         />
 
-        <View style={styles.tabRow}>
-          {(
-            [
-              { key: 'purchase', label: 'Purchase' },
-              { key: 'stock', label: 'Stock' },
-              { key: 'expense', label: 'Expense' },
-            ] as { key: SearchTab; label: string }[]
-          ).map((t) => {
-            const active = activeTab === t.key;
-            return (
-              <Pressable
-                key={t.key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                accessibilityLabel={t.label}
-                onPress={() => {
-                  if (t.key !== activeTab) {
-                    setActiveTab(t.key);
-                    cursorRef.current = null;
-                    setHasMore(false);
-                    setResults([]);
-                  }
-                }}
-                style={[styles.tabBtn, active && styles.tabBtnActive]}
-              >
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <AppTabs
+          tabs={[
+            { key: 'purchase', label: 'Purchase' },
+            { key: 'stock', label: 'Stock' },
+            { key: 'expense', label: 'Expense' },
+          ]}
+          activeKey={activeTab}
+          onSelect={(key) => {
+            if (key !== activeTab) {
+              setActiveTab(key);
+              cursorRef.current = null;
+              setHasMore(false);
+              setResults([]);
+            }
+          }}
+          variant="equal"
+          style={styles.searchTabs}
+        />
       </View>
 
       {loading && results.length === 0 ? (
@@ -377,26 +372,12 @@ const styles = StyleSheet.create({
   controlsWrap: {
     paddingHorizontal: Spacing.md,
     paddingTop: Spacing.sm,
-    paddingBottom: Spacing.sm,
     gap: 8,
     backgroundColor: Colors.light.background,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.border,
   },
-  tabRow: { flexDirection: 'row', gap: 8 },
-  tabBtn: {
-    flex: 1,
-    height: 38,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    alignItems: 'center',
-    justifyContent: 'center',
+  searchTabs: {
+    marginHorizontal: -Spacing.md,
   },
-  tabBtnActive: { backgroundColor: Colors.light.brand, borderColor: Colors.light.brand },
-  tabText: { ...Typography.caption, fontWeight: '700', color: Colors.light.textSecondary },
-  tabTextActive: { color: Colors.light.onPrimary },
   loadingWrap: { padding: Spacing.md, gap: 10 },
   listContent: { padding: Spacing.md, gap: 10, paddingBottom: Spacing.xl },
   card: {

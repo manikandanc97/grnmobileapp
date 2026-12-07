@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { networkStatus } from './networkStatus';
-import { offlineQueue, QueuedOperation } from './offlineQueue';
+import { offlineQueue, OperationErrorCategory, QueuedOperation } from './offlineQueue';
 import { dataSync } from '@/lib/dataSync';
 import {
   transformMaterialRow,
@@ -9,6 +9,15 @@ import {
 } from './materials';
 import { normalizeExpenseCategory, toLegacyExpenseCategory } from '@/lib/constants/expenses';
 import type { SiteRow } from '@/types/database';
+
+function getAppStateSafe(): typeof import('react-native').AppState | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('react-native')?.AppState ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function getOfflineStorageSafe(): typeof import('./offlineStorage').offlineStorage | null {
   try {
@@ -49,7 +58,7 @@ type SyncStateListener = (isSyncing: boolean, pendingCount: number) => void;
 
 const MAX_RETRIES = 5;
 
-function isAuthExpiredError(err: any): boolean {
+export function isAuthExpiredError(err: any): boolean {
   if (!err) return false;
   const status = Number(err?.status || err?.code || 0);
   const code = String(err?.code || '');
@@ -66,7 +75,7 @@ function isAuthExpiredError(err: any): boolean {
   );
 }
 
-function isPermanentSyncError(err: any): boolean {
+export function isPermanentSyncError(err: any): boolean {
   if (!err) return false;
   const code = String(err?.code || '');
   const status = Number(err?.status || 0);
@@ -80,9 +89,11 @@ function isPermanentSyncError(err: any): boolean {
     code === 'P0001' ||
     code === '42883' ||
     code === 'PGRST202' ||
+    code === 'PGRST116' ||
     status === 400 ||
     status === 403 ||
     status === 404 ||
+    status === 406 ||
     status === 422 ||
     msg.includes('violates foreign key') ||
     msg.includes('row-level security') ||
@@ -90,11 +101,19 @@ function isPermanentSyncError(err: any): boolean {
     msg.includes('not-null constraint') ||
     msg.includes('invalid input') ||
     msg.includes('insufficient stock') ||
+    msg.includes('insufficient_stock') ||
     msg.includes('required database rpc') ||
     msg.includes('ownership verification failed') ||
     msg.includes('cross-account offline sync blocked') ||
-    msg.includes('unsupported entity type')
+    msg.includes('unsupported entity type') ||
+    msg.includes('0 rows')
   );
+}
+
+export function classifySyncError(err: any): OperationErrorCategory {
+  if (isAuthExpiredError(err)) return 'auth';
+  if (isPermanentSyncError(err)) return 'permanent';
+  return 'transient';
 }
 
 function getOperationPriority(op: QueuedOperation): number {
@@ -121,8 +140,12 @@ class OfflineSyncEngine {
   private autoSyncBound = false;
   private autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
   private signedInSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private enqueueSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryBackoffTimer: ReturnType<typeof setTimeout> | null = null;
   private networkUnsubscribe: (() => void) | null = null;
+  private queueUnsubscribe: (() => void) | null = null;
   private authSubscription: { unsubscribe: () => void } | null = null;
+  private appStateSubscription: { remove: () => void } | null = null;
   private wasDisconnected = false;
 
   constructor() {
@@ -183,7 +206,10 @@ class OfflineSyncEngine {
 
     if (typeof supabase?.auth?.onAuthStateChange === 'function') {
       const { data } = supabase.auth.onAuthStateChange((event, session) => {
-        if (event === 'SIGNED_IN' && session?.user?.id) {
+        if (
+          (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') &&
+          session?.user?.id
+        ) {
           const targetUserId = session.user.id;
           const net = networkStatus.getNetworkState();
           if (net.isConnected && net.status !== 'disconnected') {
@@ -200,6 +226,33 @@ class OfflineSyncEngine {
       });
       this.authSubscription = data?.subscription ?? null;
     }
+
+    const appState = getAppStateSafe();
+    if (typeof appState?.addEventListener === 'function') {
+      this.appStateSubscription = appState.addEventListener('change', (nextState) => {
+        if (nextState === 'active') {
+          const net = networkStatus.getNetworkState();
+          if (net.isConnected && net.status !== 'disconnected') {
+            void this.syncPendingOperations();
+          }
+        }
+      });
+    }
+
+    if (typeof offlineQueue?.subscribe === 'function') {
+      this.queueUnsubscribe = offlineQueue.subscribe((eventUserId, pendingCount) => {
+        if (!eventUserId || pendingCount <= 0 || this.isSyncing) return;
+        const net = networkStatus.getNetworkState();
+        if (!net.isConnected || net.status === 'disconnected') return;
+        if (this.enqueueSyncTimer) {
+          clearTimeout(this.enqueueSyncTimer);
+        }
+        this.enqueueSyncTimer = setTimeout(() => {
+          this.enqueueSyncTimer = null;
+          void this.syncPendingOperations(eventUserId);
+        }, 300);
+      });
+    }
   }
 
   public disposeAutoSync(): void {
@@ -211,15 +264,46 @@ class OfflineSyncEngine {
       clearTimeout(this.signedInSyncTimer);
       this.signedInSyncTimer = null;
     }
+    if (this.enqueueSyncTimer) {
+      clearTimeout(this.enqueueSyncTimer);
+      this.enqueueSyncTimer = null;
+    }
+    if (this.retryBackoffTimer) {
+      clearTimeout(this.retryBackoffTimer);
+      this.retryBackoffTimer = null;
+    }
     if (this.networkUnsubscribe) {
       this.networkUnsubscribe();
       this.networkUnsubscribe = null;
+    }
+    if (this.queueUnsubscribe) {
+      this.queueUnsubscribe();
+      this.queueUnsubscribe = null;
     }
     if (this.authSubscription) {
       this.authSubscription.unsubscribe();
       this.authSubscription = null;
     }
+    if (this.appStateSubscription) {
+      this.appStateSubscription.remove();
+      this.appStateSubscription = null;
+    }
     this.autoSyncBound = false;
+  }
+
+  private scheduleRetryBackoff(userId: string, attempt: number): void {
+    if (this.retryBackoffTimer) {
+      clearTimeout(this.retryBackoffTimer);
+    }
+    const baseDelay = Math.min(60000, 2000 * Math.pow(2, Math.max(0, attempt)));
+    const jitter = Math.floor(Math.random() * 1000);
+    this.retryBackoffTimer = setTimeout(() => {
+      this.retryBackoffTimer = null;
+      const net = networkStatus.getNetworkState();
+      if (net.isConnected && net.status !== 'disconnected') {
+        void this.syncPendingOperations(userId);
+      }
+    }, baseDelay + jitter);
   }
 
   private async handleReconnect(): Promise<void> {
@@ -307,6 +391,7 @@ class OfflineSyncEngine {
       });
 
       const failedParentIds = new Set<string>();
+      let scheduleTransientRetryAttempt: number | null = null;
 
       for (const op of sortedOps) {
         // Re-verify active session before each operation to guard against account switch mid-sync
@@ -327,7 +412,10 @@ class OfflineSyncEngine {
           continue;
         }
 
-        await offlineQueue.update(userId, op.operation_id, { status: 'syncing' });
+        await offlineQueue.update(userId, op.operation_id, {
+          status: 'syncing',
+          last_attempt_at: new Date().toISOString(),
+        });
 
         try {
           await this.executeOperation(op, userId);
@@ -335,37 +423,54 @@ class OfflineSyncEngine {
           synced++;
         } catch (err: any) {
           const errMsg = err?.message || 'Synchronization failed';
+          const errorCategory = classifySyncError(err);
+          const attemptTime = new Date().toISOString();
 
-          if (isAuthExpiredError(err)) {
+          if (errorCategory === 'auth') {
             // Preserve pending record without incrementing retry_count or marking failed
             await offlineQueue.update(userId, op.operation_id, {
               status: 'pending',
               last_error: errMsg,
+              last_attempt_at: attemptTime,
+              error_category: 'auth',
             });
             authExpired = true;
             abortedReason = errMsg;
             break;
           }
 
-          if (isPermanentSyncError(err) || op.retry_count + 1 >= MAX_RETRIES) {
+          if (errorCategory === 'permanent' || op.retry_count + 1 >= MAX_RETRIES) {
             await offlineQueue.update(userId, op.operation_id, {
               status: 'failed',
               last_error: errMsg,
+              last_attempt_at: attemptTime,
+              error_category: errorCategory,
             });
             failed++;
             if (op.entity_type === 'sites' || op.entity_type === 'materials') {
               failedParentIds.add(op.entity_id);
             }
           } else {
-            // Transient network failure: keep as pending, increment retry count
+            // Transient network failure: keep as pending, increment retry count, schedule backoff
+            const nextRetry = op.retry_count + 1;
             await offlineQueue.update(userId, op.operation_id, {
               status: 'pending',
-              retry_count: op.retry_count + 1,
+              retry_count: nextRetry,
               last_error: errMsg,
+              last_attempt_at: attemptTime,
+              error_category: 'transient',
             });
+            scheduleTransientRetryAttempt =
+              scheduleTransientRetryAttempt === null
+                ? nextRetry
+                : Math.min(scheduleTransientRetryAttempt, nextRetry);
             failed++;
           }
         }
+      }
+
+      if (scheduleTransientRetryAttempt !== null && !authExpired) {
+        this.scheduleRetryBackoff(userId, scheduleTransientRetryAttempt);
       }
 
       // Notify dataSync subscribers if changes were made

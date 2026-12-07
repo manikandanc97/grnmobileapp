@@ -22,6 +22,14 @@ interface SiteCostCashTabProps {
   totalSiteExpenses: number;
   pendingSiteExpenses: number;
   loading?: boolean;
+  hasMoreCash?: boolean;
+  loadingMoreCash?: boolean;
+  loadMoreCashError?: string | null;
+  onLoadMoreCash?: () => void;
+  hasMoreExpenses?: boolean;
+  loadingMoreExpenses?: boolean;
+  loadMoreExpensesError?: string | null;
+  onLoadMoreExpenses?: () => void;
   onOpenAddExpense: () => void;
   onOpenEditExpense: (exp: ExpenseWithSite) => void;
 }
@@ -36,6 +44,14 @@ export function SiteCostCashTab({
   totalSiteExpenses,
   pendingSiteExpenses,
   loading,
+  hasMoreCash,
+  loadingMoreCash,
+  loadMoreCashError,
+  onLoadMoreCash,
+  hasMoreExpenses,
+  loadingMoreExpenses,
+  loadMoreExpensesError,
+  onLoadMoreExpenses,
   onOpenAddExpense,
   onOpenEditExpense,
 }: SiteCostCashTabProps) {
@@ -135,8 +151,8 @@ export function SiteCostCashTab({
 
           {cashTransactions.length > 0 && (
             <View style={styles.recentTxList}>
-              <Text style={styles.recentTxTitle}>Recent Cash Transactions</Text>
-              {cashTransactions.slice(0, 3).map((tx) => (
+              <Text style={styles.recentTxTitle}>Cash Transactions ({cashTransactions.length})</Text>
+              {cashTransactions.map((tx) => (
                 <View key={tx.id} style={styles.recentTxItem}>
                   <View style={styles.recentTxLeft}>
                     <Text style={styles.recentTxParticulars} numberOfLines={1}>
@@ -157,6 +173,19 @@ export function SiteCostCashTab({
                   </Text>
                 </View>
               ))}
+              {(hasMoreCash || loadingMoreCash || loadMoreCashError) && onLoadMoreCash && (
+                <View style={{ alignItems: 'center', paddingTop: Spacing.xs, gap: 6 }}>
+                  {loadMoreCashError ? (
+                    <Text style={{ color: Colors.light.error, fontSize: 12 }}>{loadMoreCashError}</Text>
+                  ) : null}
+                  <Button
+                    title={loadingMoreCash ? 'Loading...' : loadMoreCashError ? 'Retry Load More' : 'Load More Cash Entries'}
+                    variant="outline"
+                    disabled={Boolean(loadingMoreCash)}
+                    onPress={onLoadMoreCash}
+                  />
+                </View>
+              )}
             </View>
           )}
         </View>
@@ -201,8 +230,8 @@ export function SiteCostCashTab({
 
           {siteExpenses.length > 0 && (
             <View style={styles.recentTxList}>
-              <Text style={styles.recentTxTitle}>Recent Project Expenses</Text>
-              {siteExpenses.slice(0, 3).map((exp) => (
+              <Text style={styles.recentTxTitle}>Project Expenses ({siteExpenses.length})</Text>
+              {siteExpenses.map((exp) => (
                 <Pressable
                   key={exp.id}
                   style={styles.recentTxItem}
@@ -219,6 +248,19 @@ export function SiteCostCashTab({
                   <Money amount={exp.amount} style={styles.recentTxExpenseVal} />
                 </Pressable>
               ))}
+              {(hasMoreExpenses || loadingMoreExpenses || loadMoreExpensesError) && onLoadMoreExpenses && (
+                <View style={{ alignItems: 'center', paddingTop: Spacing.xs, gap: 6 }}>
+                  {loadMoreExpensesError ? (
+                    <Text style={{ color: Colors.light.error, fontSize: 12 }}>{loadMoreExpensesError}</Text>
+                  ) : null}
+                  <Button
+                    title={loadingMoreExpenses ? 'Loading...' : loadMoreExpensesError ? 'Retry Load More' : 'Load More Expenses'}
+                    variant="outline"
+                    disabled={Boolean(loadingMoreExpenses)}
+                    onPress={onLoadMoreExpenses}
+                  />
+                </View>
+              )}
             </View>
           )}
         </View>

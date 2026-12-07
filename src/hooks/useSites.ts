@@ -136,16 +136,17 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
     }
   }, [userId, paginated, pageSize, statusFilter, searchQuery]);
 
-  // Initial load — single authoritative fetch path
+  // Initial load & filter/search change — single authoritative fetch path
   useEffect(() => {
     isMountedRef.current = true;
+    nextCursorRef.current = null;
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadData();
+    setHasMore(false);
+    void loadData(false, false, false);
     return () => {
       isMountedRef.current = false;
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadData]);
 
 
   // Live synchronization subscription

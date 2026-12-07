@@ -173,7 +173,7 @@ export function SiteOverviewTab({
         </View>
       </View>
 
-      {budgetSummary && (
+      {(budgetSummary || budgetLoading) && (
         <View style={[styles.section, { marginTop: Spacing.sm }]}>
           <View style={[styles.sectionHeaderRow, { marginBottom: Spacing.sm }]}>
             <Text style={styles.sectionTitle}>Project Budget</Text>
@@ -182,17 +182,25 @@ export function SiteOverviewTab({
             <View style={styles.financeTop}>
               <View style={styles.financeMain}>
                 <Text style={styles.financeMainLabel}>Total Budget</Text>
-                <Money amount={budgetSummary.totalBudget} style={styles.financeMainValue} />
+                {budgetSummary ? (
+                  <Money amount={budgetSummary.totalBudget} style={styles.financeMainValue} />
+                ) : (
+                  <Text style={styles.financeMainValue}>—</Text>
+                )}
               </View>
               <View style={[styles.financeMain, { alignItems: 'flex-end' }]}>
                 <Text style={styles.financeMainLabel}>Remaining</Text>
-                <Money
-                  amount={budgetSummary.remainingBudget}
-                  style={styles.financeMainValueHighlight}
-                />
+                {budgetLoading || !budgetSummary ? (
+                  <Text style={styles.financeMainValueHighlight}>—</Text>
+                ) : (
+                  <Money
+                    amount={budgetSummary.remainingBudget}
+                    style={styles.financeMainValueHighlight}
+                  />
+                )}
               </View>
             </View>
-            {budgetLoading ? (
+            {budgetLoading || !budgetSummary ? (
               <SiteSpendingChartSkeleton />
             ) : (
               <SiteSpendingChart

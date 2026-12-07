@@ -12,6 +12,8 @@ export type EntityType =
 export type OperationType = 'create' | 'update' | 'delete';
 export type OperationStatus = 'pending' | 'syncing' | 'failed';
 
+export type OperationErrorCategory = 'transient' | 'auth' | 'permanent';
+
 export interface QueuedOperation {
   operation_id: string;
   owner_id: string;
@@ -23,6 +25,8 @@ export interface QueuedOperation {
   status: OperationStatus;
   retry_count: number;
   last_error?: string | null;
+  last_attempt_at?: string | null;
+  error_category?: OperationErrorCategory | null;
   idempotency_key: string;
   parent_id?: string;
 }
@@ -364,7 +368,7 @@ class OfflineQueueService {
   public async update(
     userId: string,
     operationId: string,
-    updates: Partial<Pick<QueuedOperation, 'status' | 'retry_count' | 'last_error'>>
+    updates: Partial<Pick<QueuedOperation, 'status' | 'retry_count' | 'last_error' | 'last_attempt_at' | 'error_category'>>
   ): Promise<void> {
     return this.withUserLock(userId, async () => {
       const queue = await this.getQueue(userId);
@@ -399,6 +403,7 @@ class OfflineQueueService {
       status: 'pending',
       retry_count: 0,
       last_error: null,
+      error_category: null,
     });
   }
 

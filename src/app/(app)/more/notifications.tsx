@@ -25,6 +25,8 @@ import { formatDistanceToNow, isValid, parseISO } from 'date-fns';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { AppTabs } from '@/components/ui/AppTabs';
+import { AppButton } from '@/components/ui/Button';
 import { NotificationsSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -118,115 +120,31 @@ export default function NotificationsScreen() {
         showBack
         actionButton={
           unreadCount > 0 ? (
-            <Pressable
+            <AppButton
+              title="Mark all read"
+              variant="text"
+              size="compact"
               onPress={markAllAsRead}
-              style={({ pressed }) => [
-                styles.markAllButton,
-                pressed && { opacity: 0.7 },
-              ]}
-              accessibilityRole="button"
+              icon={<CheckCircle2 size={IconSizes.sm} color={Colors.light.brand} />}
               accessibilityLabel="Mark all as read"
-            >
-              <CheckCircle2 size={IconSizes.sm} color={Colors.light.info} />
-              <Text style={styles.markAllText}>Mark all read</Text>
-            </Pressable>
+            />
           ) : undefined
         }
       />
 
       {/* Filter Tabs */}
-      <View style={styles.filterBar}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterScroll}
-        >
-          <Pressable
-            style={[
-              styles.filterChip,
-              activeFilter === 'all' && styles.filterChipActive,
-            ]}
-            onPress={() => setActiveFilter('all')}
-          >
-            <Text
-              style={[
-                styles.filterText,
-                activeFilter === 'all' && styles.filterTextActive,
-              ]}
-            >
-              All ({notifications.length})
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={[
-              styles.filterChip,
-              activeFilter === 'unread' && styles.filterChipActive,
-            ]}
-            onPress={() => setActiveFilter('unread')}
-          >
-            <Text
-              style={[
-                styles.filterText,
-                activeFilter === 'unread' && styles.filterTextActive,
-              ]}
-            >
-              Unread ({unreadCount})
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={[
-              styles.filterChip,
-              activeFilter === 'expense' && styles.filterChipActive,
-            ]}
-            onPress={() => setActiveFilter('expense')}
-          >
-            <Text
-              style={[
-                styles.filterText,
-                activeFilter === 'expense' && styles.filterTextActive,
-              ]}
-            >
-              Expenses
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={[
-              styles.filterChip,
-              activeFilter === 'material' && styles.filterChipActive,
-            ]}
-            onPress={() => setActiveFilter('material')}
-          >
-            <Text
-              style={[
-                styles.filterText,
-                activeFilter === 'material' && styles.filterTextActive,
-              ]}
-            >
-              Materials
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={[
-              styles.filterChip,
-              activeFilter === 'attendance' && styles.filterChipActive,
-            ]}
-            onPress={() => setActiveFilter('attendance')}
-          >
-            <Text
-              style={[
-                styles.filterText,
-                activeFilter === 'attendance' && styles.filterTextActive,
-              ]}
-            >
-              Attendance
-            </Text>
-          </Pressable>
-        </ScrollView>
-      </View>
+      <AppTabs
+        tabs={[
+          { key: 'all', label: `All (${notifications.length})` },
+          { key: 'unread', label: `Unread (${unreadCount})` },
+          { key: 'expense', label: 'Expenses' },
+          { key: 'material', label: 'Materials' },
+          { key: 'attendance', label: 'Attendance' },
+        ]}
+        activeKey={activeFilter}
+        onSelect={setActiveFilter}
+        variant="scrollable"
+      />
 
       <ScrollView
         style={styles.scroll}
@@ -351,48 +269,6 @@ export default function NotificationsScreen() {
 }
 
 const styles = StyleSheet.create({
-  markAllButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    padding: Spacing.sm,
-  },
-  markAllText: {
-    ...Typography.caption,
-    fontWeight: '600',
-    color: Colors.light.info,
-  },
-  filterBar: {
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.border,
-    backgroundColor: Colors.light.surface,
-  },
-  filterScroll: {
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
-    gap: 8,
-  },
-  filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.light.surfaceMuted,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  filterChipActive: {
-    backgroundColor: Colors.light.brandBg,
-    borderColor: Colors.light.info,
-  },
-  filterText: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    fontWeight: '500',
-  },
-  filterTextActive: {
-    color: Colors.light.info,
-    fontWeight: '700',
-  },
   scroll: {
     flex: 1,
   },

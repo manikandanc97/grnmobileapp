@@ -19,6 +19,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
 import { DonutChart } from '@/components/ui/DonutChart';
 import { Button } from '@/components/ui/Button';
+import { AppTabs } from '@/components/ui/AppTabs';
 import { ReportsSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { useAuth } from '@/providers/AuthProvider';
@@ -50,6 +51,7 @@ import {
 import { exportHtmlAsPdf, exportRowsAsCsv } from '@/lib/exportUtils';
 import { dataSync } from '@/lib/dataSync';
 import { parseAppError } from '@/lib/errorHandler';
+import { fetchAllSupabasePages } from '@/lib/requestCache';
 import { toast } from '@/lib/toast';
 import { Colors, Spacing, Typography, Radius, Shadows, TouchTargets } from '@/constants/theme';
 
@@ -121,17 +123,19 @@ export default function ReportsScreen() {
     try {
       const siteFilter = selectedSiteId === 'all' ? undefined : selectedSiteId;
 
-      let laborQ = supabase
-        .from('site_labor_daily')
-        .select('*')
-        .order('work_date', { ascending: false });
-      if (!dateRange.isAllTime) {
-        laborQ = laborQ.gte('work_date', dateRange.start).lte('work_date', dateRange.end);
-      }
-      if (siteFilter) laborQ = laborQ.eq('site_id', siteFilter);
-
-      const [laborRes, matsRes, mvs, expsRes, activeSitesList] = await Promise.all([
-        laborQ,
+      const [laborData, matsRes, mvs, expsRes, activeSitesList] = await Promise.all([
+        fetchAllSupabasePages<SiteLaborDailyRow>(() => {
+          let laborQ = supabase
+            .from('site_labor_daily')
+            .select('*')
+            .order('work_date', { ascending: false })
+            .order('id', { ascending: false });
+          if (!dateRange.isAllTime) {
+            laborQ = laborQ.gte('work_date', dateRange.start).lte('work_date', dateRange.end);
+          }
+          if (siteFilter) laborQ = laborQ.eq('site_id', siteFilter);
+          return laborQ;
+        }),
         getMaterialsWithCache(siteFilter, userId),
         getMaterialMovements(siteFilter),
         getExpensesWithCache(siteFilter, userId),
@@ -141,13 +145,12 @@ export default function ReportsScreen() {
       ]);
 
       if (requestIdRef.current !== myRequestId) return;
-      if (laborRes.error) throw laborRes.error;
 
       const mats = matsRes.data;
       const exps = expsRes.data;
       const activeSiteIds = new Set(activeSitesList.map((s: { id: string }) => s.id));
 
-      setLaborRows((laborRes.data || []).filter((l) => activeSiteIds.has(l.site_id)));
+      setLaborRows((laborData || []).filter((l) => activeSiteIds.has(l.site_id)));
       setMaterials(
         mats.filter((m) => activeSiteIds.has(m.siteId) && isMaterialInReportRange(m, dateRange))
       );
@@ -304,27 +307,18 @@ export default function ReportsScreen() {
         )}
 
         {/* 4 Report Tabs */}
-        <View style={styles.tabRow}>
-          {(
-            [
-              { key: 'site', label: 'Site-wise' },
-              { key: 'material', label: 'Material' },
-              { key: 'labour', label: 'Labour' },
-              { key: 'expense', label: 'Expense' },
-            ] as { key: ReportTab; label: string }[]
-          ).map((t) => {
-            const active = activeTab === t.key;
-            return (
-              <Pressable
-                key={t.key}
-                onPress={() => setActiveTab(t.key)}
-                style={[styles.tabBtn, active && styles.tabBtnActive]}
-              >
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>{t.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <AppTabs
+          tabs={[
+            { key: 'site', label: 'Site-wise' },
+            { key: 'material', label: 'Material' },
+            { key: 'labour', label: 'Labour' },
+            { key: 'expense', label: 'Expense' },
+          ]}
+          activeKey={activeTab}
+          onSelect={setActiveTab}
+          variant="equal"
+          style={styles.reportTabs}
+        />
       </View>
 
       {loading && !refreshing ? (
@@ -622,20 +616,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.light.border,
   },
   customDateText: { ...Typography.caption, fontWeight: '600', color: Colors.light.text },
-  tabRow: { flexDirection: 'row', gap: 6 },
-  tabBtn: {
-    flex: 1,
-    height: 36,
-    borderRadius: Radius.sm,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabBtnActive: { backgroundColor: Colors.light.brand, borderColor: Colors.light.brand },
-  tabText: { ...Typography.caption, fontWeight: '700', color: Colors.light.textSecondary },
-  tabTextActive: { color: Colors.light.onPrimary },
+  reportTabs: { marginHorizontal: -Spacing.md, marginBottom: -Spacing.sm },
   loadingWrap: { padding: Spacing.md, gap: Spacing.md },
   scroll: { flex: 1 },
   scrollContent: { padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xl },

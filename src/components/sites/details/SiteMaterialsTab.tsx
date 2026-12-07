@@ -7,6 +7,7 @@ import { MaterialStockSummary } from '@/services/materials';
 import { Money } from '@/components/ui/Money';
 import { SiteMaterialsTabSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { Button } from '@/components/ui/Button';
+import { AppTabs } from '@/components/ui/AppTabs';
 import { UiStyles } from '@/constants/uiStyles';
 import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
 
@@ -49,38 +50,16 @@ export function SiteMaterialsTab({
 }: SiteMaterialsTabProps) {
   return (
     <View style={styles.tabContent}>
-      <View style={styles.matSubTabBar}>
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: materialSubTab === 'stock' }}
-          onPress={() => onChangeSubTab('stock')}
-          style={[styles.matSubTabItem, materialSubTab === 'stock' && styles.matSubTabItemActive]}
-        >
-          <Text
-            style={[styles.matSubTabText, materialSubTab === 'stock' && styles.matSubTabTextActive]}
-          >
-            Stock
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: materialSubTab === 'history' }}
-          onPress={() => onChangeSubTab('history')}
-          style={[
-            styles.matSubTabItem,
-            materialSubTab === 'history' && styles.matSubTabItemActive,
-          ]}
-        >
-          <Text
-            style={[
-              styles.matSubTabText,
-              materialSubTab === 'history' && styles.matSubTabTextActive,
-            ]}
-          >
-            Purchase History
-          </Text>
-        </Pressable>
-      </View>
+      <AppTabs
+        tabs={[
+          { key: 'stock', label: 'Stock' },
+          { key: 'history', label: 'Purchase History' },
+        ]}
+        activeKey={materialSubTab}
+        onSelect={onChangeSubTab}
+        variant="equal"
+        style={styles.subTabs}
+      />
 
       {materialsLoading && siteStockList.length === 0 && filteredMaterials.length === 0 ? (
         <SiteMaterialsTabSkeleton subTab={materialSubTab} />
@@ -231,34 +210,11 @@ const styles = StyleSheet.create({
   tabContent: {
     gap: Spacing.md,
   },
-  matSubTabBar: {
-    flexDirection: 'row',
-    backgroundColor: Colors.light.surface,
+  subTabs: {
     borderRadius: Radius.md,
     borderWidth: 1,
     borderColor: Colors.light.border,
     overflow: 'hidden',
-  },
-  matSubTabItem: {
-    flex: 1,
-    paddingVertical: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  matSubTabItemActive: {
-    borderBottomColor: Colors.light.brand,
-    backgroundColor: Colors.light.brandBg,
-  },
-  matSubTabText: {
-    ...Typography.secondary,
-    fontWeight: '600',
-    color: Colors.light.textSecondary,
-  },
-  matSubTabTextActive: {
-    color: Colors.light.brand,
-    fontWeight: '700',
   },
   matStockList: {
     gap: 10,

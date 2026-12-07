@@ -3,12 +3,18 @@ import { Database, SiteRow } from '@/types/database';
 import { formatDatabaseError } from './sites';
 import { dataSync } from '@/lib/dataSync';
 import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
-import { buildPostgrestIlikeOrFilter } from '@/lib/searchFilter';
+
 import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
 import { networkStatus } from './networkStatus';
 import { normalizeExpenseCategory, toLegacyExpenseCategory } from '@/lib/constants/expenses';
+
+function buildIlikeOr(columns: string[], rawQuery: string): string | null {
+  const safe = rawQuery.trim().replace(/[%_,()]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!safe) return null;
+  return columns.map((col) => `${col}.ilike.%${safe}%`).join(',');
+}
 
 export type ExpenseRow = Database['public']['Tables']['expenses']['Row'];
 export type ExpenseInsert = Database['public']['Tables']['expenses']['Insert'];
@@ -178,7 +184,7 @@ export async function getExpensesPage(params?: {
   if (params?.toDate) {
     query = query.lte('expense_date', params.toDate);
   }
-  const orSearch = buildPostgrestIlikeOrFilter(['title', 'category', 'vendor', 'notes', 'reference'], params?.searchQuery ?? '');
+  const orSearch = buildIlikeOr(['title', 'category', 'vendor', 'notes', 'reference'], params?.searchQuery ?? '');
   if (orSearch) {
     query = query.or(orSearch);
   }

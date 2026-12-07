@@ -48,11 +48,10 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    marginBottom: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   row: {
     flex: 1,
-    marginBottom: Spacing.sm,
   },
 });

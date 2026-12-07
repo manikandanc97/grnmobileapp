@@ -5,11 +5,17 @@ import { Database, SiteRow } from '@/types/database';
 import { SiteItem, SiteStatus, SiteType } from '@/types/dashboard';
 import { dataSync } from '@/lib/dataSync';
 import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
-import { buildPostgrestIlikeOrFilter } from '@/lib/searchFilter';
+
 import { parseStrictDateInput } from '@/lib/dateUtils';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
 import { networkStatus } from './networkStatus';
+
+function buildIlikeOr(columns: string[], rawQuery: string): string | null {
+  const safe = rawQuery.trim().replace(/[%_,()]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!safe) return null;
+  return columns.map((col) => `${col}.ilike.%${safe}%`).join(',');
+}
 
 export type SiteInsert = Database['public']['Tables']['sites']['Insert'];
 export type SiteUpdate = Database['public']['Tables']['sites']['Update'];
@@ -152,7 +158,7 @@ export async function getSitesPage(params?: {
     query = query.not('status', 'in', '("Completed","On Hold")');
   }
 
-  const orSearch = buildPostgrestIlikeOrFilter(['name', 'location', 'type', 'status'], params?.searchQuery ?? '');
+  const orSearch = buildIlikeOr(['name', 'location', 'type', 'status'], params?.searchQuery ?? '');
   if (orSearch) {
     query = query.or(orSearch);
   }

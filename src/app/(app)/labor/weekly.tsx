@@ -435,8 +435,11 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    minHeight: 48,
+    minWidth: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderRadius: Radius.full,
     backgroundColor: Colors.light.surface,
     borderWidth: 1,

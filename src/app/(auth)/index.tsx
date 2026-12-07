@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, Platform, Alert, ScrollView, TextInput, Pressable } from 'react-native';
+import { StyleSheet, Text, View, Platform, Alert, ScrollView, TextInput, Pressable, KeyboardAvoidingView } from 'react-native';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import * as Linking from 'expo-linking';
 import { GoogleSignin, isErrorWithCode, statusCodes } from '@react-native-google-signin/google-signin';
@@ -142,11 +142,18 @@ export default function LoginScreen() {
   return (
     <ThemedView style={styles.container}>
       <ScreenWrapper style={styles.safeArea}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          bounces={false}
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 24}
         >
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+          >
           <AuthHeader
             title={"Your sites.\nOne simple place."}
             subtitle="Sign in to manage your sites, labor wages, and daily entries."
@@ -226,6 +233,7 @@ export default function LoginScreen() {
             </ThemedText>
           </View>
         </ScrollView>
+        </KeyboardAvoidingView>
       </ScreenWrapper>
     </ThemedView>
   );

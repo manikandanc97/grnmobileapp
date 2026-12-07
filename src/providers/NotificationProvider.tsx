@@ -60,6 +60,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
   const nextCursorRef = useRef<{ createdAt: string; id: string } | null>(null);
   const isFetchingMoreRef = useRef(false);
+  const hasMoreRef = useRef(false);
+  useEffect(() => {
+    hasMoreRef.current = hasMore;
+  }, [hasMore]);
 
   // Trigger temporary popup banner
   const triggerBanner = useCallback((item: NotificationItem) => {
@@ -230,8 +234,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
             const row = newRecord as NotificationItem;
             if (row.user_id === currentUserId) {
               setNotifications((prev) => {
+                const existing = prev.find((n) => n.id === row.id);
                 const next = prev.map((n) => (n.id === row.id ? { ...n, ...row } : n));
-                setUnreadCount(next.filter((n) => !n.read).length);
+                if (!hasMoreRef.current) {
+                  setUnreadCount(next.filter((n) => !n.read).length);
+                } else if (existing && existing.read !== row.read) {
+                  setUnreadCount((c) => Math.max(0, c + (row.read ? -1 : 1)));
+                }
                 return next;
               });
             }
@@ -239,8 +248,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
             const id = oldRecord?.id;
             if (id) {
               setNotifications((prev) => {
+                const existing = prev.find((n) => n.id === id);
                 const next = prev.filter((n) => n.id !== id);
-                setUnreadCount(next.filter((n) => !n.read).length);
+                if (!hasMoreRef.current) {
+                  setUnreadCount(next.filter((n) => !n.read).length);
+                } else if (existing && !existing.read) {
+                  setUnreadCount((c) => Math.max(0, c - 1));
+                }
                 return next;
               });
             }
@@ -271,15 +285,25 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         const item = event.payload as NotificationItem;
         if (item.user_id && item.user_id !== currentUserId) return;
         setNotifications((prev) => {
+          const existing = prev.find((n) => n.id === item.id);
           const next = prev.map((n) => (n.id === item.id ? { ...n, ...item } : n));
-          setUnreadCount(next.filter((n) => !n.read).length);
+          if (!hasMoreRef.current) {
+            setUnreadCount(next.filter((n) => !n.read).length);
+          } else if (existing && existing.read !== item.read) {
+            setUnreadCount((c) => Math.max(0, c + (item.read ? -1 : 1)));
+          }
           return next;
         });
       } else if (event.action === 'delete') {
         const { id } = event.payload as { id: string };
         setNotifications((prev) => {
+          const existing = prev.find((n) => n.id === id);
           const next = prev.filter((n) => n.id !== id);
-          setUnreadCount(next.filter((n) => !n.read).length);
+          if (!hasMoreRef.current) {
+            setUnreadCount(next.filter((n) => !n.read).length);
+          } else if (existing && !existing.read) {
+            setUnreadCount((c) => Math.max(0, c - 1));
+          }
           return next;
         });
       } else if (event.action === 'invalidate') {

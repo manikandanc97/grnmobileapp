@@ -48,6 +48,7 @@ import {
 } from '@/components/skeletons/DetailAndFormSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
+import { AppTabs } from '@/components/ui/AppTabs';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { Colors, Spacing, Typography, Radius } from '@/constants/theme';
 
@@ -76,53 +77,17 @@ export default function SiteDetailsScreen() {
   const [serverStockSummary, setServerStockSummary] = useState<MaterialStockSummary[] | null>(null);
   const [showDatePickerModal, setShowDatePickerModal] = useState(false);
 
-  const { site, loading, error, isOffline, isCached, lastUpdated, refetch: refetchSite } = useSiteDetails(id);
+  const { site, loading, error, isOffline, lastUpdated, refetch: refetchSite } = useSiteDetails(id);
   const {
-    materials,
-    loading: materialsLoading,
-    loadingMore: loadingMoreMaterials,
-    loadMoreError: loadMoreMaterialsError,
-    hasMore: hasMoreMaterials,
-    refetch: refetchMaterials,
-    loadMore: loadMoreMaterials,
-  } = useMaterials(id, {
-    paginated: true,
-    pageSize: 10,
-    searchQuery: debouncedMaterialSearch,
-  });
+    materials, loading: materialsLoading, loadingMore: loadingMoreMaterials,
+    loadMoreError: loadMoreMaterialsError, hasMore: hasMoreMaterials,
+    refetch: refetchMaterials, loadMore: loadMoreMaterials,
+  } = useMaterials(id, { paginated: true, pageSize: 10, searchQuery: debouncedMaterialSearch });
+  const { expenses: siteExpenses, summaryStats: expenseSummaryStats, loading: expensesLoading, loadingMore: loadingMoreExpenses, loadMoreError: loadMoreExpensesError, hasMore: hasMoreExpenses, refetch: refetchExpenses, loadMore: loadMoreExpenses } = useExpenses(id, { paginated: true, pageSize: 10 });
+  const { budgetSummary, loading: budgetLoading, refetch: refetchBudget } = useSiteBudget(id, { site, siteLoading: loading, refetchSite, materials, materialsLoading, refetchMaterials, expenses: siteExpenses, expensesLoading, refetchExpenses, expenseTotalOverride: expenseSummaryStats?.totalAmount ?? null, materialsPaginated: true });
+  const { transactions: cashTransactions, summary: cashSummary, loading: cashLoading, loadingMore: loadingMoreCash, loadMoreError: loadMoreCashError, hasMore: hasMoreCash, loadMore: loadMoreCash } = useCashBook(id, undefined, { paginated: true, pageSize: 10 });
   const {
-    expenses: siteExpenses,
-    summaryStats: expenseSummaryStats,
-    loading: expensesLoading,
-    refetch: refetchExpenses,
-  } = useExpenses(id, { paginated: true, pageSize: 10 });
-  const { budgetSummary, loading: budgetLoading, refetch: refetchBudget } = useSiteBudget(id, {
-    site,
-    siteLoading: loading,
-    refetchSite,
-    materials,
-    materialsLoading,
-    refetchMaterials,
-    expenses: siteExpenses,
-    expensesLoading,
-    refetchExpenses,
-    expenseTotalOverride: expenseSummaryStats?.totalAmount ?? null,
-    materialsPaginated: true,
-  });
-  const { transactions: cashTransactions, summary: cashSummary, loading: cashLoading } = useCashBook(
-    id,
-    undefined,
-    { paginated: true, pageSize: 10 },
-  );
-  const {
-    labor,
-    loading: laborLoading,
-    refetch: refetchLabor,
-    addLabor,
-    editLabor,
-    getRecentRates,
-    selectedDate,
-    setSelectedDate,
+    labor, loading: laborLoading, refetch: refetchLabor, addLabor, editLabor, getRecentRates, selectedDate, setSelectedDate,
   } = useSiteLabor(id);
 
   useEffect(() => {
@@ -179,38 +144,16 @@ export default function SiteDetailsScreen() {
     return computeSiteExpenseTotals(siteExpenses);
   }, [expenseSummaryStats, siteExpenses]);
 
-  const selectedDateExpenses = useMemo(
-    () => getSelectedDateExpenses(siteExpenses, selectedDate),
-    [siteExpenses, selectedDate]
-  );
-
-  const selectedDateMaterials = useMemo(
-    () => getSelectedDateMaterials(materials, selectedDate),
-    [materials, selectedDate]
-  );
+  const selectedDateExpenses = useMemo(() => getSelectedDateExpenses(siteExpenses, selectedDate), [siteExpenses, selectedDate]);
+  const selectedDateMaterials = useMemo(() => getSelectedDateMaterials(materials, selectedDate), [materials, selectedDate]);
 
   const dailyMetrics = useMemo(
-    () =>
-      computeDailySpendMetrics({
-        labor,
-        selectedDateMaterials,
-        selectedDateExpenses,
-        editingMaterialId: opsModals.editingMaterialId,
-        matQuantity: opsModals.matQuantity,
-        matUnitPrice: opsModals.matUnitPrice,
-        editingExpenseId: opsModals.editingExpenseId,
-        expAmount: opsModals.expAmount,
-      }),
-    [
-      labor,
-      selectedDateMaterials,
-      selectedDateExpenses,
-      opsModals.editingMaterialId,
-      opsModals.matQuantity,
-      opsModals.matUnitPrice,
-      opsModals.editingExpenseId,
-      opsModals.expAmount,
-    ]
+    () => computeDailySpendMetrics({
+      labor, selectedDateMaterials, selectedDateExpenses,
+      editingMaterialId: opsModals.editingMaterialId, matQuantity: opsModals.matQuantity,
+      matUnitPrice: opsModals.matUnitPrice, editingExpenseId: opsModals.editingExpenseId, expAmount: opsModals.expAmount,
+    }),
+    [labor, selectedDateMaterials, selectedDateExpenses, opsModals.editingMaterialId, opsModals.matQuantity, opsModals.matUnitPrice, opsModals.editingExpenseId, opsModals.expAmount]
   );
 
   const changeDate = (days: number) => {
@@ -257,23 +200,15 @@ export default function SiteDetailsScreen() {
     );
   }
 
+  const activeMainTab = activeTab === 'rates' ? 'labor' : activeTab;
+
   const renderTabBar = () => (
-    <View style={styles.siteTabBar}>
-      {SITE_TABS.map((tab) => {
-        const isActive = activeTab === tab.key || (tab.key === 'labor' && activeTab === 'rates');
-        return (
-          <Pressable
-            key={tab.key}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: isActive }}
-            onPress={() => setActiveTab(tab.key)}
-            style={[styles.siteTabItem, isActive && styles.siteTabItemActive]}
-          >
-            <Text style={[styles.siteTabText, isActive && styles.siteTabTextActive]}>{tab.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
+    <AppTabs
+      tabs={SITE_TABS}
+      activeKey={activeMainTab}
+      onSelect={setActiveTab}
+      variant="equal"
+    />
   );
 
   if (loading && !site) {
@@ -348,13 +283,11 @@ export default function SiteDetailsScreen() {
         }
       />
 
-      {isCached && (
-        <OfflineIndicator
-          lastUpdated={lastUpdated}
-          onRetry={refetchSite}
-          style={{ marginHorizontal: Spacing.md, marginTop: Spacing.sm }}
-        />
-      )}
+      <OfflineIndicator
+        lastUpdated={lastUpdated}
+        onRetry={refetchSite}
+        style={{ marginHorizontal: Spacing.md, marginTop: Spacing.sm }}
+      />
 
       {renderTabBar()}
 
@@ -437,13 +370,10 @@ export default function SiteDetailsScreen() {
             siteExpenses={siteExpenses}
             totalSiteExpenses={totalSiteExpenses}
             pendingSiteExpenses={pendingSiteExpenses}
-            loading={
-              (budgetLoading && !budgetSummary) ||
-              (cashLoading && cashTransactions.length === 0 && !cashSummary) ||
-              (expensesLoading && siteExpenses.length === 0)
-            }
-            onOpenAddExpense={opsModals.handleOpenAddExpenseModal}
-            onOpenEditExpense={opsModals.handleOpenEditExpenseModal}
+            hasMoreCash={hasMoreCash} loadingMoreCash={loadingMoreCash} loadMoreCashError={loadMoreCashError} onLoadMoreCash={() => void loadMoreCash()}
+            hasMoreExpenses={hasMoreExpenses} loadingMoreExpenses={loadingMoreExpenses} loadMoreExpensesError={loadMoreExpensesError} onLoadMoreExpenses={() => void loadMoreExpenses()}
+            loading={(budgetLoading && !budgetSummary) || (cashLoading && cashTransactions.length === 0 && !cashSummary) || (expensesLoading && siteExpenses.length === 0)}
+            onOpenAddExpense={opsModals.handleOpenAddExpenseModal} onOpenEditExpense={opsModals.handleOpenEditExpenseModal}
           />
         )}
       </ScrollView>
@@ -609,35 +539,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   backToOverviewText: {
-    ...Typography.caption,
-    fontWeight: '700',
+    ...Typography.buttonCompact,
     color: Colors.light.brand,
-  },
-  siteTabBar: {
-    flexDirection: 'row',
-    backgroundColor: Colors.light.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.border,
-    paddingHorizontal: Spacing.md,
-  },
-  siteTabItem: {
-    flex: 1,
-    paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  siteTabItemActive: {
-    borderBottomColor: Colors.light.brand,
-  },
-  siteTabText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.light.textSecondary,
-  },
-  siteTabTextActive: {
-    color: Colors.light.brand,
-    fontWeight: '700',
   },
 });

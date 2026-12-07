@@ -79,7 +79,8 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
         setRefreshing(true);
       } else if (!isSilent) {
         let showedCache = false;
-        if (userId) {
+        const hasActiveServerFilter = paginated && Boolean(category || searchQuery) && networkStatus.getNetworkState().isConnected;
+        if (userId && !hasActiveServerFilter) {
           const cached = await offlineStorage.get<any[]>(userId, `materials_${targetSiteId || 'all'}`);
           if (
             cached?.data &&

@@ -2,7 +2,7 @@ import React from 'react';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { ActivityIndicator, StyleSheet, TouchableOpacity, TouchableOpacityProps, Text } from 'react-native';
 import { useTheme } from '@/hooks/use-theme';
-import { Spacing, Radius , Colors } from '@/constants/theme';
+import { Spacing, Radius, Colors, Typography } from '@/constants/theme';
 
 interface PrimaryButtonProps extends TouchableOpacityProps {
   title: string;
@@ -75,8 +75,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0,
   },
   text: {
-    fontSize: 16,
-    fontWeight: '600',
+    ...Typography.button,
     color: Colors.light.onPrimary,
     letterSpacing: 0.3,
   },

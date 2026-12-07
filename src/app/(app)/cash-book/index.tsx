@@ -25,6 +25,7 @@ import { CashBookSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
+import { AppTabs } from '@/components/ui/AppTabs';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { parseAppError } from '@/lib/errorHandler';
 import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
@@ -109,7 +110,6 @@ export default function CashBookScreen() {
     refreshing,
     error,
     isOffline,
-    isCached,
     lastUpdated,
     refetch,
     onRefresh,
@@ -223,25 +223,35 @@ export default function CashBookScreen() {
         ) : null}
 
         {/* Transaction type tabs */}
-        <View style={styles.tabRow}>
-          {(['ALL', 'INWARD', 'OUTWARD'] as FilterType[]).map((t) => (
-            <Pressable
-              key={t}
-              style={[styles.tab, filterType === t && styles.tabActive]}
-              onPress={() => setFilterType(t)}
-            >
-              {t === 'INWARD' && <TrendingUp size={12} color={filterType === t ? Colors.light.success : Colors.light.textSecondary} />}
-              {t === 'OUTWARD' && <TrendingDown size={12} color={filterType === t ? Colors.light.error : Colors.light.textSecondary} />}
-              <Text style={[styles.tabText, filterType === t && (
-                t === 'INWARD' ? styles.tabTextInward :
-                t === 'OUTWARD' ? styles.tabTextOutward :
-                styles.tabTextActive
-              )]}>
-                {t === 'ALL' ? 'All' : t === 'INWARD' ? 'Inward' : 'Outward'}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <AppTabs
+          tabs={[
+            { key: 'ALL', label: 'All' },
+            {
+              key: 'INWARD',
+              label: 'Inward',
+              icon: (active) => (
+                <TrendingUp
+                  size={13}
+                  color={active ? Colors.light.success : Colors.light.textSecondary}
+                />
+              ),
+            },
+            {
+              key: 'OUTWARD',
+              label: 'Outward',
+              icon: (active) => (
+                <TrendingDown
+                  size={13}
+                  color={active ? Colors.light.error : Colors.light.textSecondary}
+                />
+              ),
+            },
+          ]}
+          activeKey={filterType}
+          onSelect={setFilterType}
+          variant="equal"
+          style={styles.cashTabs}
+        />
 
         {/* Results header */}
         {transactions.length > 0 && (
@@ -293,13 +303,11 @@ export default function CashBookScreen() {
         </View>
       )}
 
-      {isCached && (
-        <OfflineIndicator
-          lastUpdated={lastUpdated}
-          onRetry={onRefresh}
-          style={{ marginHorizontal: Spacing.md, marginBottom: Spacing.sm }}
-        />
-      )}
+      <OfflineIndicator
+        lastUpdated={lastUpdated}
+        onRetry={onRefresh}
+        style={{ marginHorizontal: Spacing.md, marginBottom: Spacing.sm }}
+      />
 
       <View style={styles.searchRow}>
         <SearchBar
@@ -460,40 +468,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 2,
   },
-  tabRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
+  cashTabs: {
     marginBottom: Spacing.md,
-  },
-  tab: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingVertical: 8,
     borderRadius: Radius.md,
-    backgroundColor: Colors.light.surfaceMuted,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  tabActive: {
-    borderColor: Colors.light.brand,
-    backgroundColor: Colors.light.brandBg,
-  },
-  tabText: {
-    ...Typography.caption,
-    fontWeight: '600',
-    color: Colors.light.textSecondary,
-  },
-  tabTextActive: {
-    color: Colors.light.brand,
-  },
-  tabTextInward: {
-    color: Colors.light.success,
-  },
-  tabTextOutward: {
-    color: Colors.light.error,
+    overflow: 'hidden',
   },
   resultsCount: {
     ...Typography.caption,

@@ -180,7 +180,6 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
     refreshing,
     error,
     isOffline,
-    isCached,
     isPartialCache,
     summaryStats,
     lastUpdated,
@@ -380,13 +379,11 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
         })()
       ) : (
         <>
-          {isCached && (
-            <OfflineIndicator
-              lastUpdated={lastUpdated}
-              onRetry={onRefresh}
-              style={{ marginHorizontal: Spacing.md, marginBottom: Spacing.sm }}
-            />
-          )}
+          <OfflineIndicator
+            lastUpdated={lastUpdated}
+            onRetry={onRefresh}
+            style={{ marginHorizontal: Spacing.md, marginBottom: Spacing.sm }}
+          />
           <FlatList
             data={filteredExpenses}
             keyExtractor={expenseKeyExtractor}

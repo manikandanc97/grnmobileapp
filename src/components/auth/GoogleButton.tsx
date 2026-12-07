@@ -1,7 +1,7 @@
 import React from 'react';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { ActivityIndicator, StyleSheet, TouchableOpacity, TouchableOpacityProps, View, Text } from 'react-native';
-import { Spacing, Radius , Colors } from '@/constants/theme';
+import { Spacing, Radius, Colors, Typography } from '@/constants/theme';
 import { Image } from 'expo-image';
 
 interface GoogleButtonProps extends TouchableOpacityProps {
@@ -89,8 +89,7 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   text: {
-    fontSize: 15,
-    fontWeight: '700',
+    ...Typography.button,
     color: Colors.light.text,
   },
 });

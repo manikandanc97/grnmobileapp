@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, ScrollView, Switch, Alert, Modal, View, Text, Pressable } from 'react-native';
+import { StyleSheet, ScrollView, Switch, Modal, View, Text, Pressable } from 'react-native';
 import { Info, LogOut, Lock, Fingerprint, Clock, User, Bell, Check, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -11,6 +11,7 @@ import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRow';
 import { SignOutConfirmDialog } from '@/components/auth/SignOutConfirmDialog';
+import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { Colors, Spacing, IconSizes, Radius, Typography, TouchTargets } from '@/constants/theme';
 
 export default function SettingsTabScreen() {
@@ -25,6 +26,7 @@ export default function SettingsTabScreen() {
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [showAutoLockModal, setShowAutoLockModal] = useState(false);
+  const [authDialog, setAuthDialog] = useState<{ title: string; message: string } | null>(null);
 
   const handleConfirmSignOut = async () => {
     setIsSigningOut(true);
@@ -40,13 +42,14 @@ export default function SettingsTabScreen() {
     if (isUpdatingSettings) return;
     const result = await updateSettings({ enabled });
     if (!result.success) {
-      Alert.alert(
-        result.cancelled ? 'Authentication Cancelled' : 'Authentication Required',
-        result.error ||
+      setAuthDialog({
+        title: result.cancelled ? 'Authentication Cancelled' : 'Authentication Required',
+        message:
+          result.error ||
           (enabled
             ? 'You must authenticate to enable App Lock.'
             : 'You must authenticate to disable App Lock.'),
-      );
+      });
     }
   };
 
@@ -55,19 +58,20 @@ export default function SettingsTabScreen() {
     if (biometric) {
       const available = await appLockService.isBiometricAvailable();
       if (!available) {
-        Alert.alert(
-          'Biometrics Unavailable',
-          'Device biometrics are not configured. Device passcode will continue to protect App Lock.',
-        );
+        setAuthDialog({
+          title: 'Biometrics Unavailable',
+          message:
+            'Device biometrics are not configured. Device passcode will continue to protect App Lock.',
+        });
         return;
       }
     }
     const result = await updateSettings({ biometric });
     if (!result.success) {
-      Alert.alert(
-        result.cancelled ? 'Authentication Cancelled' : 'Authentication Required',
-        result.error || 'Authentication is required to update biometric settings.',
-      );
+      setAuthDialog({
+        title: result.cancelled ? 'Authentication Cancelled' : 'Authentication Required',
+        message: result.error || 'Authentication is required to update biometric settings.',
+      });
     }
   };
 
@@ -76,10 +80,10 @@ export default function SettingsTabScreen() {
     if (isUpdatingSettings || timeout === lockSettings.timeout) return;
     const result = await updateSettings({ timeout });
     if (!result.success) {
-      Alert.alert(
-        result.cancelled ? 'Authentication Cancelled' : 'Authentication Required',
-        result.error || 'Authentication is required to change the auto-lock timeout.',
-      );
+      setAuthDialog({
+        title: result.cancelled ? 'Authentication Cancelled' : 'Authentication Required',
+        message: result.error || 'Authentication is required to change the auto-lock timeout.',
+      });
     }
   };
 
@@ -186,6 +190,14 @@ export default function SettingsTabScreen() {
         loading={isSigningOut}
         onConfirm={handleConfirmSignOut}
         onCancel={() => setShowSignOutConfirm(false)}
+      />
+
+      <ErrorDialog
+        visible={Boolean(authDialog)}
+        title={authDialog?.title || 'Authentication Required'}
+        message={authDialog?.message || ''}
+        closeText="OK"
+        onClose={() => setAuthDialog(null)}
       />
 
       <Modal

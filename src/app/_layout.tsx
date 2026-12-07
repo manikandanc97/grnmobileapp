@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
 import { AuthProvider } from '@/providers/AuthProvider';
+import { OfflineSyncProvider } from '@/providers/OfflineSyncProvider';
 import { NotificationProvider } from '@/providers/NotificationProvider';
 import { NotificationBanner } from '@/components/ui/NotificationBanner';
 import { OfflineBanner } from '@/components/ui/OfflineBanner';
@@ -51,25 +52,27 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <NotificationProvider>
-          <AppLockProvider>
-            <ToastProvider>
-              <ThemeProvider value={DefaultTheme}>
-                <View style={styles.container}>
-                  <View style={styles.mobileWrapper}>
-                    <OfflineBanner />
-                    <NotificationBanner />
-                    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.light.background } }}>
-                      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-                      <Stack.Screen name="(app)" options={{ headerShown: false }} />
-                    </Stack>
+        <OfflineSyncProvider>
+          <NotificationProvider>
+            <AppLockProvider>
+              <ToastProvider>
+                <ThemeProvider value={DefaultTheme}>
+                  <View style={styles.container}>
+                    <View style={styles.mobileWrapper}>
+                      <OfflineBanner />
+                      <NotificationBanner />
+                      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.light.background } }}>
+                        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+                        <Stack.Screen name="(app)" options={{ headerShown: false }} />
+                      </Stack>
+                    </View>
                   </View>
-                </View>
-                <StatusBar style="dark" />
-              </ThemeProvider>
-            </ToastProvider>
-          </AppLockProvider>
-        </NotificationProvider>
+                  <StatusBar style="dark" />
+                </ThemeProvider>
+              </ToastProvider>
+            </AppLockProvider>
+          </NotificationProvider>
+        </OfflineSyncProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );

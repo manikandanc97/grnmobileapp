@@ -12,11 +12,33 @@ export interface CachedRecord<T> {
 
 const CACHE_KEY_PREFIX = '@grn_cache_';
 const DEFAULT_MAX_ARRAY_ITEMS = 500;
-const MAX_MEMORY_ENTRIES = 120;
+const MAX_MEMORY_ENTRIES = 50;
+const MAX_LAST_WRITTEN_ENTRIES = 40;
 const MAX_PERSISTED_CACHE_KEYS_PER_USER = 80;
 
 const memoryCache = new Map<string, CachedRecord<unknown>>();
-const lastWrittenJson = new Map<string, string>();
+const lastWrittenFingerprint = new Map<string, string>();
+
+function fingerprintJson(raw: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < raw.length; i += 1) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return `${raw.length}:${(h >>> 0).toString(16)}`;
+}
+
+function setLastWrittenFingerprint(storageKey: string, fp: string): void {
+  if (lastWrittenFingerprint.has(storageKey)) {
+    lastWrittenFingerprint.delete(storageKey);
+  }
+  lastWrittenFingerprint.set(storageKey, fp);
+  while (lastWrittenFingerprint.size > MAX_LAST_WRITTEN_ENTRIES) {
+    const oldest = lastWrittenFingerprint.keys().next().value;
+    if (!oldest) break;
+    lastWrittenFingerprint.delete(oldest);
+  }
+}
 
 /**
  * Returns a secure, account-isolated storage key
@@ -63,6 +85,7 @@ export const offlineStorage = {
     try {
       const { bounded: boundedData, isTruncated, totalCount } = boundCachePayload(data);
       const serializedData = JSON.stringify(boundedData);
+      const dataFp = fingerprintJson(serializedData);
       const storageKey = buildKey(userId, key);
 
       const now = Date.now();
@@ -77,13 +100,13 @@ export const offlineStorage = {
       touchMemoryEntry(storageKey, record);
 
       // Skip redundant encryption + AsyncStorage write if payload is identical and not setting a new TTL
-      if (!ttlMs && lastWrittenJson.get(storageKey) === serializedData) {
+      if (!ttlMs && lastWrittenFingerprint.get(storageKey) === dataFp) {
         return;
       }
 
       const encrypted = await encryptLocalPayload(JSON.stringify(record), userId);
       await AsyncStorage.setItem(storageKey, encrypted);
-      lastWrittenJson.set(storageKey, serializedData);
+      setLastWrittenFingerprint(storageKey, dataFp);
 
       // Periodic bounded eviction of oldest cache-only entries (never touches @grn_queue_*)
       if (typeof AsyncStorage.getAllKeys === 'function' && memoryCache.size % 20 === 0) {
@@ -119,7 +142,7 @@ export const offlineStorage = {
 
       for (const k of toRemove) {
         memoryCache.delete(k);
-        lastWrittenJson.delete(k);
+        lastWrittenFingerprint.delete(k);
       }
       if (typeof AsyncStorage.multiRemove === 'function') {
         await AsyncStorage.multiRemove(toRemove);
@@ -228,7 +251,7 @@ export const offlineStorage = {
     try {
       const storageKey = buildKey(userId, key);
       memoryCache.delete(storageKey);
-      lastWrittenJson.delete(storageKey);
+      lastWrittenFingerprint.delete(storageKey);
       await AsyncStorage.removeItem(storageKey);
     } catch (err) {
       if (__DEV__) {
@@ -248,7 +271,7 @@ export const offlineStorage = {
       for (const k of Array.from(memoryCache.keys())) {
         if (k.startsWith(fullPrefix) && !excludeFullKeys.has(k)) {
           memoryCache.delete(k);
-          lastWrittenJson.delete(k);
+          lastWrittenFingerprint.delete(k);
         }
       }
       if (typeof AsyncStorage.getAllKeys === 'function') {
@@ -274,7 +297,7 @@ export const offlineStorage = {
    */
   clearMemory(): void {
     memoryCache.clear();
-    lastWrittenJson.clear();
+    lastWrittenFingerprint.clear();
   },
 
   /**
@@ -287,7 +310,7 @@ export const offlineStorage = {
       for (const k of Array.from(memoryCache.keys())) {
         if (k.startsWith(userPrefix)) {
           memoryCache.delete(k);
-          lastWrittenJson.delete(k);
+          lastWrittenFingerprint.delete(k);
         }
       }
       if (typeof AsyncStorage.getAllKeys === 'function') {

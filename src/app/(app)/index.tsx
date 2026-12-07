@@ -34,7 +34,6 @@ export default function HomeDashboardScreen() {
     loading,
     error,
     isOffline,
-    isCached,
     lastUpdated,
     refetch: refetchDashboard,
   } = useDashboard('month');
@@ -118,13 +117,11 @@ export default function HomeDashboardScreen() {
                 onViewAllOverview={() => router.push('/(app)/reports' as never)}
               />
 
-              {isCached && (
-                <OfflineIndicator
-                  lastUpdated={lastUpdated}
-                  onRetry={onRefresh}
-                  style={{ marginHorizontal: Spacing.lg, marginTop: Spacing.md }}
-                />
-              )}
+              <OfflineIndicator
+                lastUpdated={lastUpdated}
+                onRetry={onRefresh}
+                style={{ marginHorizontal: Spacing.lg, marginTop: Spacing.md }}
+              />
 
               {sitesLoading && sites.length === 0 && !refreshing ? (
                 <ActiveSitesSkeleton count={2} />

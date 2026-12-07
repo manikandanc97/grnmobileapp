@@ -14,6 +14,7 @@ import { DailyLabourSkeleton } from '@/components/skeletons/CoreScreenSkeletons'
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
+import { AppButton } from '@/components/ui/Button';
 import { parseAppError } from '@/lib/errorHandler';
 import { useSites } from '@/hooks/useSites';
 import { useLabourAttendanceForm } from '@/hooks/useLabourAttendanceForm';
@@ -45,20 +46,19 @@ export default function LabourAttendanceScreen() {
         showMenu={!params.siteId}
         showBack={Boolean(params.siteId)}
         actionButton={
-          <Pressable
-            accessibilityRole="button"
+          <AppButton
+            title="Weekly"
+            variant="outline"
+            size="compact"
             accessibilityLabel="Weekly Salary Report"
+            icon={<BarChart3 size={14} color={Colors.light.brand} />}
             onPress={() =>
               router.push({
                 pathname: '/(app)/labor/weekly',
                 params: { siteId: form.selectedSiteId },
               } as never)
             }
-            style={({ pressed }) => [styles.weeklyBtn, pressed && styles.pressed]}
-          >
-            <BarChart3 size={15} color={Colors.light.brand} />
-            <Text style={styles.weeklyBtnText}>Weekly</Text>
-          </Pressable>
+          />
         }
       />
 
@@ -73,13 +73,11 @@ export default function LabourAttendanceScreen() {
         onSelectTrade={form.setActiveTrade}
       />
 
-      {form.isCached && (
-        <OfflineIndicator
-          lastUpdated={form.lastUpdated}
-          onRetry={form.refetch}
-          style={{ marginHorizontal: Spacing.md, marginTop: Spacing.sm }}
-        />
-      )}
+      <OfflineIndicator
+        lastUpdated={form.lastUpdated}
+        onRetry={form.refetch}
+        style={{ marginHorizontal: Spacing.md, marginTop: Spacing.sm }}
+      />
 
       {(sitesLoading && activeSites.length === 0) || (form.laborLoading && !form.labor) ? (
         <DailyLabourSkeleton />

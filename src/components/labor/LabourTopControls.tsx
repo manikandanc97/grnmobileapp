@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from 'lucide-react-native';
 import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
+import { AppTabs } from '@/components/ui/AppTabs';
 import { LABOR_TRADES, TradeKey } from '@/lib/laborShifts';
 import { SiteItem } from '@/types/dashboard';
 import { getTodayLocalDateStr, formatDateHuman } from '@/lib/dateUtils';
@@ -76,30 +77,13 @@ export function LabourTopControls({
         </View>
       </View>
 
-      <View style={styles.tradeTabsWrap}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tradeTabsContent}
-        >
-          {LABOR_TRADES.map((trade) => {
-            const active = trade.key === activeTrade;
-            return (
-              <Pressable
-                key={trade.key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                onPress={() => onSelectTrade(trade.key)}
-                style={[styles.tradeTab, active && styles.tradeTabActive]}
-              >
-                <Text style={[styles.tradeTabText, active && styles.tradeTabTextActive]}>
-                  {trade.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
+      <AppTabs
+        tabs={LABOR_TRADES.map((trade) => ({ key: trade.key, label: trade.label }))}
+        activeKey={activeTrade}
+        onSelect={onSelectTrade}
+        variant="scrollable"
+        style={styles.tradeTabsWrap}
+      />
     </>
   );
 }
@@ -145,30 +129,5 @@ const styles = StyleSheet.create({
   },
   tradeTabsWrap: {
     marginTop: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.border,
-    backgroundColor: Colors.light.surface,
-  },
-  tradeTabsContent: {
-    paddingHorizontal: Spacing.md,
-    gap: 6,
-    paddingVertical: 8,
-  },
-  tradeTab: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.light.surfaceMuted,
-  },
-  tradeTabActive: {
-    backgroundColor: Colors.light.brand,
-  },
-  tradeTabText: {
-    ...Typography.caption,
-    fontWeight: '600',
-    color: Colors.light.textSecondary,
-  },
-  tradeTabTextActive: {
-    color: Colors.light.onPrimary,
   },
 });
