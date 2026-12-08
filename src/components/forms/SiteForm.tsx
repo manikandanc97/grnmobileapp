@@ -8,12 +8,13 @@ import {
   TextInput,
   Keyboard,
   ActivityIndicator,
-  Alert,
   View,
   Text,
 } from 'react-native';
 import { router, usePathname } from 'expo-router';
 import { navigateBack } from '@/lib/navigationHistory';
+import { appDialog } from '@/lib/appDialog';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { MapPin, Check, Camera, Building2 } from 'lucide-react-native';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
@@ -302,7 +303,7 @@ export function SiteForm({
             setIsSubmitting(false);
             const uploadMsg =
               uploadErr instanceof Error ? uploadErr.message : 'Failed to upload site photo.';
-            Alert.alert(
+            appDialog.alert(
               'Site Created, Photo Upload Failed',
               `${uploadMsg}\n\nYou can retry uploading the photo or continue without it.`,
               [
@@ -320,7 +321,8 @@ export function SiteForm({
                     void handleSubmit();
                   },
                 },
-              ]
+              ],
+              'warning'
             );
             return;
           } finally {
@@ -355,11 +357,6 @@ export function SiteForm({
       setErrorDialogMessage(msg);
       setIsSubmitting(false);
     }
-  };
-
-  const handleSuccessClose = () => {
-    setShowSuccess(false);
-    router.back();
   };
 
   const isFormValid =
@@ -398,6 +395,17 @@ export function SiteForm({
     ? hasChanges
     : Boolean(name.trim() || location.trim() || budget.trim() || startDate.trim() || expectedCompletion.trim() || pendingLocalUri);
 
+  const { confirmDiscard, allowNextNavigation } = useUnsavedChangesGuard({
+    hasUnsavedChanges: hasUnsavedChanges && !showSuccess,
+    isSubmitting,
+  });
+
+  const handleSuccessClose = () => {
+    allowNextNavigation();
+    setShowSuccess(false);
+    router.back();
+  };
+
   const pathname = usePathname();
   const handleCancel = () => {
     if (isSubmitting) return;
@@ -408,14 +416,7 @@ export function SiteForm({
         navigateBack(router, pathname, '/(app)/sites');
       }
     };
-    if (hasUnsavedChanges) {
-      Alert.alert('Discard Changes?', 'You have unsaved changes. Are you sure you want to leave?', [
-        { text: 'Keep Editing', style: 'cancel' },
-        { text: 'Discard', style: 'destructive', onPress: leaveForm },
-      ]);
-      return;
-    }
-    leaveForm();
+    confirmDiscard(leaveForm);
   };
 
   if (isLoadingInitial) {

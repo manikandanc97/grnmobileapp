@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, View, TouchableOpacity, Alert, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
+import { StyleSheet, View, TouchableOpacity, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ThemedView } from '@/components/themed-view';
@@ -10,6 +10,7 @@ import { PrimaryButton } from '@/components/auth/PrimaryButton';
 import { Spacing, Radius , Colors } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { supabase } from '@/lib/supabase';
+import { appDialog } from '@/lib/appDialog';
 
 export default function VerifyOtpScreen() {
   const [otp, setOtp] = useState('');
@@ -43,7 +44,7 @@ export default function VerifyOtpScreen() {
     setLoading(false);
 
     if (error) {
-      Alert.alert('Error', error.message || 'Invalid or expired OTP.');
+      appDialog.error('Error', error.message || 'Invalid or expired OTP.');
       return;
     }
     // Automatically routes to (app) via AuthProvider/layout state
@@ -57,7 +58,7 @@ export default function VerifyOtpScreen() {
     });
 
     if (error) {
-      Alert.alert('Error', error.message || 'Failed to resend OTP.');
+      appDialog.error('Error', error.message || 'Failed to resend OTP.');
     }
   };
 

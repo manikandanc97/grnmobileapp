@@ -25,6 +25,7 @@ import { ErrorDialog } from '@/components/ui/ErrorDialog';
 
 import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
 import { toast } from '@/lib/toast';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 export default function AddCashTransactionScreen() {
   const { siteId, siteName } = useLocalSearchParams<{ siteId: string; siteName?: string }>();
@@ -64,11 +65,36 @@ export default function AddCashTransactionScreen() {
     submittedCreateRef.current = false;
   }, []);
 
+  const [initialDate] = useState(() => getTodayLocalDate());
+  const parsedAmount = Number(amountStr.replace(/[₹,\s]/g, ''));
+  const isFormValid =
+    date.trim().length >= 10 &&
+    particulars.trim().length > 0 &&
+    Number.isFinite(parsedAmount) &&
+    parsedAmount > 0;
+
+  const hasUnsavedChanges = Boolean(
+    particulars.trim() ||
+      amountStr.trim() ||
+      transactionType !== 'INWARD' ||
+      date !== initialDate
+  );
+
+  const { confirmDiscard, allowNextNavigation, resetNavigationGuard } = useUnsavedChangesGuard({
+    hasUnsavedChanges,
+    isSubmitting: saving,
+  });
+
+  const handleCancel = useCallback(() => {
+    confirmDiscard(() => router.back());
+  }, [confirmDiscard]);
+
   // Ensure opening Add Transaction always displays clean defaults, even if the tab/stack screen stayed mounted
   useFocusEffect(
     useCallback(() => {
       resetForm();
-    }, [resetForm])
+      resetNavigationGuard();
+    }, [resetForm, resetNavigationGuard])
   );
 
   const validate = (): boolean => {
@@ -119,6 +145,7 @@ export default function AddCashTransactionScreen() {
       );
       resetForm();
       submittedCreateRef.current = true;
+      allowNextNavigation();
       router.back();
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to save transaction.');
@@ -138,6 +165,7 @@ export default function AddCashTransactionScreen() {
         title="Add Transaction"
         subtitle={siteName || 'Cash Book'}
         showBack
+        onBack={handleCancel}
       />
 
       <KeyboardAvoidingView
@@ -289,8 +317,9 @@ export default function AddCashTransactionScreen() {
             <View style={styles.cancelBtn}>
               <Button
                 title="Cancel"
-                onPress={() => router.back()}
+                onPress={handleCancel}
                 variant="secondary"
+                disabled={saving}
               />
             </View>
             <View style={styles.saveBtn}>
@@ -299,6 +328,7 @@ export default function AddCashTransactionScreen() {
                 onPress={handleSave}
                 variant="primary"
                 loading={saving}
+                disabled={!isFormValid || saving}
               />
             </View>
           </View>

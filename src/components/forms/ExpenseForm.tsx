@@ -39,6 +39,7 @@ import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { toast } from '@/lib/toast';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 import {
   ExpenseCategory,
@@ -305,11 +306,6 @@ export function ExpenseForm({
     onSuccess,
   ]);
 
-  const handleSuccessClose = useCallback(() => {
-    setShowSuccess(false);
-    router.back();
-  }, []);
-
   const isFormValid = title.trim().length > 0 && amount.trim().length > 0 && Boolean(effectiveSiteId) && Number.isFinite(Number(amount)) && Number(amount) > 0;
 
   const hasChanges = useMemo(() => {
@@ -339,6 +335,31 @@ export function ExpenseForm({
     expenseDate,
     notes,
   ]);
+
+  const hasUnsavedChanges = isEdit
+    ? hasChanges
+    : Boolean(
+        title.trim() ||
+          amount.trim() ||
+          vendor.trim() ||
+          reference.trim() ||
+          notes.trim()
+      );
+
+  const { confirmDiscard, allowNextNavigation } = useUnsavedChangesGuard({
+    hasUnsavedChanges: hasUnsavedChanges && !showSuccess,
+    isSubmitting: saving,
+  });
+
+  const handleSuccessClose = useCallback(() => {
+    allowNextNavigation();
+    setShowSuccess(false);
+    router.back();
+  }, [allowNextNavigation]);
+
+  const handleCancel = useCallback(() => {
+    confirmDiscard(() => router.back());
+  }, [confirmDiscard]);
 
   if (isLoadingInitial) {
     return (
@@ -378,12 +399,13 @@ export function ExpenseForm({
           : 'Choose a site and record what you spent.'
       }
       showBack
+      onBack={handleCancel}
       bottomBar={
         <BottomActionBar>
           <Button
             title="Cancel"
             variant="secondary"
-            onPress={() => router.back()}
+            onPress={handleCancel}
             disabled={saving}
           />
           <Button

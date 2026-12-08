@@ -36,7 +36,7 @@ export default function HomeDashboardScreen() {
     isOffline,
     lastUpdated,
     refetch: refetchDashboard,
-  } = useDashboard('month');
+  } = useDashboard('all');
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

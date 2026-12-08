@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Modal, View, Text, StyleSheet, Pressable } from 'react-native';
-import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
+import { Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { UiStyles } from '@/constants/uiStyles';
 import { TextField } from '@/components/ui/TextField';
 import { Button } from '@/components/ui/Button';
 
@@ -103,7 +104,7 @@ function PromptBody({
 
 export function TextPromptModal(props: TextPromptModalProps) {
   return (
-    <Modal visible={props.visible} transparent animationType="fade" onRequestClose={props.onCancel}>
+    <Modal visible={props.visible} transparent animationType="fade" statusBarTranslucent onRequestClose={props.onCancel}>
       {props.visible ? <PromptBody {...props} /> : null}
     </Modal>
   );
@@ -112,18 +113,18 @@ export function TextPromptModal(props: TextPromptModalProps) {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    backgroundColor: Colors.light.backdrop,
     justifyContent: 'center',
     alignItems: 'center',
     padding: Spacing.lg,
   },
   card: {
+    ...UiStyles.card,
     width: '100%',
     maxWidth: 400,
-    backgroundColor: Colors.light.surface,
-    borderRadius: Radius.lg,
     padding: Spacing.lg,
     gap: Spacing.sm,
+    ...Shadows.lg,
   },
   title: {
     ...Typography.cardTitle,

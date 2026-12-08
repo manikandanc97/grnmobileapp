@@ -400,10 +400,11 @@ export default function SiteDetailsScreen() {
         siteName={site.name}
         workerRates={labourState.workerRates}
         isSaving={labourState.isSavingRates}
+        isSaveDisabled={!labourState.hasRatesChanges || !labourState.isRatesValid}
         onChangeRate={(roleKey, val) =>
           labourState.setWorkerRates((prev) => ({ ...prev, [roleKey]: val }))
         }
-        onClose={() => labourState.setShowRatesModal(false)}
+        onClose={labourState.handleCloseRatesModal}
         onSave={labourState.handleSaveRates}
       />
 
@@ -426,10 +427,7 @@ export default function SiteDetailsScreen() {
         onChangeQuantity={opsModals.setMatQuantity}
         onChangeUnit={opsModals.setMatUnit}
         onChangeUnitPrice={opsModals.setMatUnitPrice}
-        onClose={() => {
-          opsModals.setShowMaterialModal(false);
-          opsModals.resetMaterialForm();
-        }}
+        onClose={opsModals.handleCloseMaterialModal}
         onSave={opsModals.handleSaveMaterialModal}
       />
 
@@ -446,6 +444,7 @@ export default function SiteDetailsScreen() {
         modalTotalWorkers={labourState.modalTotalWorkers}
         modalTotalWages={labourState.modalTotalWages}
         isSaving={labourState.isSavingAttendance}
+        isSaveDisabled={!labourState.hasLabourChanges}
         onSelectTrade={labourState.setModalTrade}
         onSelectShift={labourState.setModalShift}
         onChangeWorkerCount={labourState.handleChangeWorkerCount}
@@ -474,10 +473,7 @@ export default function SiteDetailsScreen() {
         onChangeAmount={opsModals.setExpAmount}
         onChangeCategory={opsModals.setExpCategory}
         onChangePaymentStatus={opsModals.setExpPaymentStatus}
-        onClose={() => {
-          opsModals.setShowExpenseModal(false);
-          opsModals.resetExpenseForm();
-        }}
+        onClose={opsModals.handleCloseExpenseModal}
         onSave={opsModals.handleSaveExpenseModal}
       />
 

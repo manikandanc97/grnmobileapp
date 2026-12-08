@@ -9,7 +9,6 @@ import {
   Pressable,
   TextInput,
   Keyboard,
-  Alert,
 } from 'react-native';
 import { router } from 'expo-router';
 import { Check, Building2 } from 'lucide-react-native';
@@ -26,6 +25,8 @@ import { useMasterData, validateCategoryName, mergeUniqueCategories } from '@/ho
 import { MaterialItem, MaterialCategory, MaterialUnit, MaterialStatus } from '@/types/dashboard';
 import { calculateMaterialCost } from '@/lib/finance';
 import { parseSafeDate } from '@/lib/dateUtils';
+import { appDialog } from '@/lib/appDialog';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 import { Money } from '@/components/ui/Money';
 
@@ -363,6 +364,7 @@ export function MaterialForm({
   };
 
   const handleSuccessClose = () => {
+    allowNextNavigation();
     setShowSuccess(false);
     router.back();
   };
@@ -379,14 +381,14 @@ export function MaterialForm({
       setShowAddCategoryModal(false);
       toast.success('Category Added', `"${res.category}" added to material categories.`);
     } else if (res.message) {
-      Alert.alert('Invalid Category', res.message);
+      appDialog.warning('Invalid Category', res.message);
     }
   };
 
   const handleDeleteCategory = async (cat: string) => {
     const result = await deleteCategory(cat);
     if (!result.success) {
-      Alert.alert('Cannot Delete', result.message);
+      appDialog.error('Cannot Delete', result.message);
     } else {
       if (category === cat) setCategory('' as MaterialCategory);
     }
@@ -453,6 +455,29 @@ export function MaterialForm({
     notes,
   ]);
 
+  const hasUnsavedChanges = isEdit
+    ? hasChanges
+    : Boolean(
+        name.trim() ||
+          category ||
+          quantity.trim() ||
+          unit ||
+          unitPrice.trim() ||
+          received.trim() ||
+          (used.trim() && used.trim() !== '0') ||
+          supplier.trim() ||
+          notes.trim()
+      );
+
+  const { confirmDiscard, allowNextNavigation } = useUnsavedChangesGuard({
+    hasUnsavedChanges: hasUnsavedChanges && !showSuccess,
+    isSubmitting: isSaving,
+  });
+
+  const handleCancel = () => {
+    confirmDiscard(() => router.back());
+  };
+
   if (isLoadingInitial) {
     return (
       <FormScreen
@@ -491,12 +516,13 @@ export function MaterialForm({
           : 'Choose a site and enter the material quantity.'
       }
       showBack
+      onBack={handleCancel}
       bottomBar={
         <BottomActionBar>
           <Button
             title="Cancel"
             variant="secondary"
-            onPress={() => router.back()}
+            onPress={handleCancel}
             disabled={isSaving}
           />
           <Button

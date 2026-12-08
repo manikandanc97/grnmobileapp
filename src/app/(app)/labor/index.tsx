@@ -19,6 +19,7 @@ import { AppButton } from '@/components/ui/Button';
 import { parseAppError } from '@/lib/errorHandler';
 import { useSites } from '@/hooks/useSites';
 import { useLabourAttendanceForm } from '@/hooks/useLabourAttendanceForm';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { WORKER_ROLES } from '@/lib/laborShifts';
 import { formatCurrency } from '@/lib/finance';
 import { Colors, Spacing, Typography, Radius } from '@/constants/theme';
@@ -39,6 +40,12 @@ export default function LabourAttendanceScreen() {
     sites: activeSites,
     initialSiteId: params.siteId,
     initialDate: params.date,
+  });
+
+  useUnsavedChangesGuard({
+    hasUnsavedChanges: form.hasChanges,
+    isSubmitting: form.saving,
+    message: 'You have unsaved attendance changes. Discard them and leave?',
   });
 
   const activeRateRole = form.rateEditorRoleKey

@@ -12,6 +12,7 @@ import { NotificationBanner } from '@/components/ui/NotificationBanner';
 import { OfflineBanner } from '@/components/ui/OfflineBanner';
 import { AppLockProvider } from '@/providers/AppLockProvider';
 import { ToastProvider } from '@/providers/ToastProvider';
+import { AppDialogHost } from '@/components/ui/AppDialogHost';
 import { Colors } from '@/constants/theme';
 
 LogBox.ignoreLogs([
@@ -68,6 +69,7 @@ export default function RootLayout() {
                     </View>
                   </View>
                   <StatusBar style="dark" />
+                  <AppDialogHost />
                 </ThemeProvider>
               </ToastProvider>
             </AppLockProvider>

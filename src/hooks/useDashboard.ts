@@ -18,7 +18,7 @@ export interface UseDashboardOptions {
 }
 
 export function useDashboard(
-  initialPeriod: DashboardPeriod = 'month',
+  initialPeriod: DashboardPeriod = 'all',
   options?: UseDashboardOptions,
 ) {
   const includeActivities = options?.includeActivities ?? false;

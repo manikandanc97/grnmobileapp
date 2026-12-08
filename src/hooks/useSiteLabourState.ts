@@ -17,7 +17,7 @@ import {
 import { ShiftOptionValue } from '@/components/labor/LabourShiftSelector';
 import { SiteLaborDailyRow } from '@/types/database';
 import { toast } from '@/lib/toast';
-import { Alert } from 'react-native';
+import { appDialog } from '@/lib/appDialog';
 
 interface UseSiteLabourStateParams {
   siteId: string | undefined;
@@ -68,9 +68,11 @@ export function useSiteLabourState({
 
   const [showRatesModal, setShowRatesModal] = useState(false);
   const [isSavingRates, setIsSavingRates] = useState(false);
+  const [initialRatesSnapshot, setInitialRatesSnapshot] = useState<string | null>(null);
   const [cachedRecentRates, setCachedRecentRates] = useState<any | null>(null);
 
   const [showLabourModal, setShowLabourModal] = useState(false);
+  const [initialLabourSnapshot, setInitialLabourSnapshot] = useState<string | null>(null);
   const [roleToDelete, setRoleToDelete] = useState<{ key: string; label: string } | null>(null);
   const [isDeletingRole, setIsDeletingRole] = useState(false);
   const [attendanceError, setAttendanceError] = useState<string | null>(null);
@@ -136,9 +138,13 @@ export function useSiteLabourState({
       }
     });
 
+    const initialExtras = readLaborShiftDraft(labor).extras;
     setWorkerCounts(nextCounts);
-    setWorkerShiftCounts(readLaborShiftDraft(labor).extras);
+    setWorkerShiftCounts(initialExtras);
     setWorkerRates(nextRates);
+    setInitialLabourSnapshot(
+      JSON.stringify({ counts: nextCounts, rates: nextRates, extras: initialExtras })
+    );
     setRateEditorRoleKey(null);
     if (targetRoleKey) {
       const matchedTrade = LABOR_TRADES.find((t) => t.roleKeys.includes(targetRoleKey));
@@ -150,9 +156,36 @@ export function useSiteLabourState({
     setShowLabourModal(true);
   };
 
+  const hasLabourChanges = useMemo(() => {
+    if (!showLabourModal || initialLabourSnapshot === null) return false;
+    return (
+      JSON.stringify({
+        counts: workerCounts,
+        rates: workerRates,
+        extras: workerShiftCounts,
+      }) !== initialLabourSnapshot
+    );
+  }, [showLabourModal, initialLabourSnapshot, workerCounts, workerRates, workerShiftCounts]);
+
   const handleCloseLabourModal = () => {
-    setRateEditorRoleKey(null);
-    setShowLabourModal(false);
+    if (isSavingAttendance) return;
+    const close = () => {
+      setRateEditorRoleKey(null);
+      setShowLabourModal(false);
+    };
+    if (!hasLabourChanges) {
+      close();
+      return;
+    }
+    appDialog.alert(
+      'Discard Changes?',
+      'You have unsaved attendance changes. Are you sure you want to leave?',
+      [
+        { text: 'Keep Editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: close },
+      ],
+      'warning'
+    );
   };
 
   const handleConfirmDeleteRole = async () => {
@@ -222,7 +255,43 @@ export function useSiteLabourState({
       nextRates[role.key] = String(r);
     });
     setWorkerRates(nextRates);
+    setInitialRatesSnapshot(JSON.stringify(nextRates));
     setShowRatesModal(true);
+  };
+
+  const hasRatesChanges = useMemo(() => {
+    if (!showRatesModal || initialRatesSnapshot === null) return false;
+    return JSON.stringify(workerRates) !== initialRatesSnapshot;
+  }, [showRatesModal, initialRatesSnapshot, workerRates]);
+
+  const isRatesValid = useMemo(() => {
+    return WORKER_ROLES.every((role) => {
+      const raw = (workerRates[role.key] ?? '').trim();
+      if (!raw) return false;
+      const n = Number(raw);
+      return Number.isFinite(n) && n >= 0;
+    });
+  }, [workerRates]);
+
+  const handleCloseRatesModal = () => {
+    if (isSavingRates) return;
+    if (!hasRatesChanges) {
+      setShowRatesModal(false);
+      return;
+    }
+    appDialog.alert(
+      'Discard Changes?',
+      'You have unsaved wage rate changes. Are you sure you want to leave?',
+      [
+        { text: 'Keep Editing', style: 'cancel' },
+        {
+          text: 'Discard',
+          style: 'destructive',
+          onPress: () => setShowRatesModal(false),
+        },
+      ],
+      'warning'
+    );
   };
 
   const handleSaveRates = async () => {
@@ -257,7 +326,7 @@ export function useSiteLabourState({
       toast.success('Site Rates Updated', `Labour wage rates updated for ${siteName}`);
       await Promise.all([refetchLabor(), refetchBudget()]);
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to update rates');
+      appDialog.error('Error', err?.message || 'Failed to update rates');
     } finally {
       setIsSavingRates(false);
     }
@@ -301,6 +370,9 @@ export function useSiteLabourState({
     showRatesModal,
     setShowRatesModal,
     isSavingRates,
+    hasRatesChanges,
+    isRatesValid,
+    hasLabourChanges,
     cachedRecentRates,
     showLabourModal,
     roleToDelete,
@@ -315,6 +387,7 @@ export function useSiteLabourState({
     handleConfirmDeleteRole,
     handleSaveAttendance,
     handleOpenRatesModal,
+    handleCloseRatesModal,
     handleSaveRates,
     handleChangeWorkerCount,
   };

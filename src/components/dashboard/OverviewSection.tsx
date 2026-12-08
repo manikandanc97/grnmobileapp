@@ -53,7 +53,7 @@ export function OverviewSection({
   const insets = useSafeAreaInsets();
 
   const currentPeriodLabel =
-    PERIOD_OPTIONS.find((p) => p.key === period)?.label || 'This Month';
+    PERIOD_OPTIONS.find((p) => p.key === period)?.label || 'All Time';
 
   const { siteSlices, totalSiteCost } = useMemo(() => {
     const breakdown = metricsData?.siteBreakdown || [];

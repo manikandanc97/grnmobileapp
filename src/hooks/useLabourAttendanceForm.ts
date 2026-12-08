@@ -1,5 +1,4 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Alert } from 'react-native';
 import { useSiteLabor } from '@/hooks/useSiteLabor';
 import {
   WORKER_ROLES,
@@ -20,6 +19,7 @@ import { SiteItem } from '@/types/dashboard';
 import { getTodayLocalDateStr, formatDateHuman } from '@/lib/dateUtils';
 import { stepSiteDate } from '@/lib/siteDetailsCalculations';
 import { toast } from '@/lib/toast';
+import { appDialog } from '@/lib/appDialog';
 
 export function parseWholeInt(val: string | undefined): number {
   const n = parseInt((val || '').replace(/[^0-9]/g, ''), 10);
@@ -167,13 +167,14 @@ export function useLabourAttendanceForm({
         onProceed();
         return;
       }
-      Alert.alert(
+      appDialog.alert(
         'Unsaved Changes',
         'You have unsaved attendance changes. Discard them and continue?',
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Discard', style: 'destructive', onPress: onProceed },
         ],
+        'warning'
       );
     },
     [hasChanges],
@@ -292,12 +293,12 @@ export function useLabourAttendanceForm({
     for (const role of WORKER_ROLES) {
       const rawRate = (rates[role.key] ?? '').trim();
       if (!rawRate || !/^\d+(\.\d+)?$/.test(rawRate)) {
-        Alert.alert('Invalid Wage Rate', `Please enter a valid wage rate for ${role.label}.`);
+        appDialog.warning('Invalid Wage Rate', `Please enter a valid wage rate for ${role.label}.`);
         return;
       }
       const numRate = Number(rawRate);
       if (!Number.isFinite(numRate) || numRate < 0) {
-        Alert.alert('Invalid Wage Rate', `Wage rate for ${role.label} cannot be negative.`);
+        appDialog.warning('Invalid Wage Rate', `Wage rate for ${role.label} cannot be negative.`);
         return;
       }
     }
@@ -306,11 +307,11 @@ export function useLabourAttendanceForm({
     for (const [tradeKey, ls] of Object.entries(lumpSumEntries)) {
       if (ls?.enabled) {
         if (!Number.isFinite(ls.amount) || ls.amount < 0) {
-          Alert.alert('Invalid Lump Sum', `Lump sum amount for ${tradeKey} cannot be negative.`);
+          appDialog.warning('Invalid Lump Sum', `Lump sum amount for ${tradeKey} cannot be negative.`);
           return;
         }
         if (!Number.isFinite(ls.labourDays) || ls.labourDays < 0) {
-          Alert.alert('Invalid Lump Sum', `Labour days for ${tradeKey} cannot be negative.`);
+          appDialog.warning('Invalid Lump Sum', `Labour days for ${tradeKey} cannot be negative.`);
           return;
         }
       }
@@ -332,7 +333,7 @@ export function useLabourAttendanceForm({
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to save attendance.';
-      Alert.alert('Save Failed', msg);
+      appDialog.error('Save Failed', msg);
     } finally {
       savingRef.current = false;
       setSaving(false);

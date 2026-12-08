@@ -29,6 +29,7 @@ import { CashBookFormSkeleton } from '@/components/skeletons/DetailAndFormSkelet
 import { ErrorState } from '@/components/ui/ErrorState';
 
 import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 export default function EditCashTransactionScreen() {
   const { id } = useLocalSearchParams<{ id: string; siteId: string }>();
@@ -131,6 +132,7 @@ export default function EditCashTransactionScreen() {
         particulars: particulars.trim(),
         amount: amt,
       });
+      allowNextNavigation();
       router.back();
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to update transaction.');
@@ -159,10 +161,19 @@ export default function EditCashTransactionScreen() {
     );
   }, [initialSnapshot, transactionType, date, particulars, amountStr]);
 
+  const { confirmDiscard, allowNextNavigation } = useUnsavedChangesGuard({
+    hasUnsavedChanges: hasChanges,
+    isSubmitting: saving,
+  });
+
+  const handleCancel = useCallback(() => {
+    confirmDiscard(() => router.back());
+  }, [confirmDiscard]);
+
   if (initialLoading) {
     return (
       <ScreenWrapper>
-        <ScreenHeader title="Edit Transaction" subtitle="Cash Book" showBack />
+        <ScreenHeader title="Edit Transaction" subtitle="Cash Book" showBack onBack={handleCancel} />
         <CashBookFormSkeleton />
       </ScreenWrapper>
     );
@@ -181,7 +192,7 @@ export default function EditCashTransactionScreen() {
 
   return (
     <ScreenWrapper>
-      <ScreenHeader title="Edit Transaction" subtitle="Cash Book" showBack />
+      <ScreenHeader title="Edit Transaction" subtitle="Cash Book" showBack onBack={handleCancel} />
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -311,8 +322,9 @@ export default function EditCashTransactionScreen() {
             <View style={styles.cancelBtn}>
               <Button
                 title="Cancel"
-                onPress={() => router.back()}
+                onPress={handleCancel}
                 variant="secondary"
+                disabled={saving}
               />
             </View>
             <View style={styles.saveBtn}>

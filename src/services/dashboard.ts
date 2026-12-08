@@ -128,7 +128,7 @@ export function getPeriodRange(period: DashboardPeriod): { startDate: string | n
 
 export async function getDashboardMetricsWithCache(
   userId?: string,
-  period: DashboardPeriod = 'month',
+  period: DashboardPeriod = 'all',
   forceRefresh = false,
 ): Promise<DashboardMetricsResult> {
   const currentUserId = await resolveUserId(userId);
@@ -315,7 +315,7 @@ export async function getDashboardMetricsWithCache(
   throw new Error('Unable to connect. No cached dashboard metrics available.');
 }
 
-export async function getDashboardMetrics(userId?: string, period: DashboardPeriod = 'month'): Promise<DashboardMetrics> {
+export async function getDashboardMetrics(userId?: string, period: DashboardPeriod = 'all'): Promise<DashboardMetrics> {
   const res = await getDashboardMetricsWithCache(userId, period);
   return res.data;
 }

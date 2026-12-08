@@ -11,6 +11,7 @@ interface SiteRatesModalProps {
   siteName: string;
   workerRates: Record<string, string>;
   isSaving: boolean;
+  isSaveDisabled?: boolean;
   onChangeRate: (roleKey: string, value: string) => void;
   onClose: () => void;
   onSave: () => void;
@@ -21,6 +22,7 @@ export function SiteRatesModal({
   siteName,
   workerRates,
   isSaving,
+  isSaveDisabled = false,
   onChangeRate,
   onClose,
   onSave,
@@ -81,7 +83,7 @@ export function SiteRatesModal({
               title={isSaving ? 'Saving...' : 'Save Rates'}
               onPress={onSave}
               style={{ flex: 1 }}
-              disabled={isSaving}
+              disabled={isSaving || isSaveDisabled}
             />
           </View>
         </View>

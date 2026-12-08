@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Alert } from 'react-native';
 import { router } from 'expo-router';
 import { softDeleteSite, updateSite } from '@/services/sites';
 import {
@@ -9,6 +8,7 @@ import {
 } from '@/services/siteImages';
 import { SiteItem } from '@/types/dashboard';
 import { toast } from '@/lib/toast';
+import { appDialog } from '@/lib/appDialog';
 
 interface UseSiteActionsParams {
   site: SiteItem | null | undefined;
@@ -71,7 +71,7 @@ export function useSiteActions({ site, from, refetchSite }: UseSiteActionsParams
       }
       await refetchSite();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to update site status');
+      appDialog.error('Error', err?.message || 'Failed to update site status');
     } finally {
       setIsUpdatingStatus(false);
     }
@@ -87,7 +87,7 @@ export function useSiteActions({ site, from, refetchSite }: UseSiteActionsParams
       await refetchSite();
       toast.success('Photo Updated', 'Site cover photo saved.');
     } catch (err) {
-      Alert.alert('Upload Failed', err instanceof Error ? err.message : 'Could not upload photo.');
+      appDialog.error('Upload Failed', err instanceof Error ? err.message : 'Could not upload photo.');
     } finally {
       setUploadingCover(false);
     }
@@ -108,7 +108,7 @@ export function useSiteActions({ site, from, refetchSite }: UseSiteActionsParams
       toast.success('Photo Removed', 'Site cover photo removed.');
     } catch (err) {
       setShowRemovePhotoConfirm(false);
-      Alert.alert('Remove Failed', err instanceof Error ? err.message : 'Could not remove photo.');
+      appDialog.error('Remove Failed', err instanceof Error ? err.message : 'Could not remove photo.');
     } finally {
       setUploadingCover(false);
     }

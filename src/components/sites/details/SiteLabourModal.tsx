@@ -24,6 +24,7 @@ interface SiteLabourModalProps {
   modalTotalWorkers: number;
   modalTotalWages: number;
   isSaving: boolean;
+  isSaveDisabled?: boolean;
   onSelectTrade: (trade: TradeKey) => void;
   onSelectShift: (shift: ShiftOptionValue) => void;
   onChangeWorkerCount: (roleKey: string, nextCount: number) => void;
@@ -46,6 +47,7 @@ export function SiteLabourModal({
   modalTotalWorkers,
   modalTotalWages,
   isSaving,
+  isSaveDisabled = false,
   onSelectTrade,
   onSelectShift,
   onChangeWorkerCount,
@@ -197,7 +199,7 @@ export function SiteLabourModal({
               title={isSaving ? 'Saving...' : 'Save Attendance'}
               onPress={onSave}
               style={{ flex: 1 }}
-              disabled={isSaving}
+              disabled={isSaving || isSaveDisabled}
             />
           </View>
         </View>

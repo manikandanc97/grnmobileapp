@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, Platform, Alert, ScrollView, TextInput, Pressable, KeyboardAvoidingView } from 'react-native';
+import { StyleSheet, Text, View, Platform, ScrollView, TextInput, Pressable, KeyboardAvoidingView } from 'react-native';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import * as Linking from 'expo-linking';
 import { GoogleSignin, isErrorWithCode, statusCodes } from '@react-native-google-signin/google-signin';
@@ -11,6 +11,7 @@ import { GoogleButton } from '@/components/auth/GoogleButton';
 import { Spacing, Colors, Radius, Shadows } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { supabase } from '@/lib/supabase';
+import { appDialog } from '@/lib/appDialog';
 import { Lock, ShieldCheck } from 'lucide-react-native';
 
 // Configure Google Sign-In with the Web OAuth Client ID safely
@@ -86,7 +87,7 @@ export default function LoginScreen() {
       });
 
       if (error) {
-        Alert.alert('Error', error.message);
+        appDialog.error('Error', error.message);
       }
       setGoogleLoading(false);
       return;
@@ -112,7 +113,7 @@ export default function LoginScreen() {
           });
 
           if (error) {
-            Alert.alert('Error', error.message);
+            appDialog.error('Error', error.message);
           }
         } else {
           throw new Error('No ID token present!');
@@ -124,16 +125,16 @@ export default function LoginScreen() {
       if (isErrorWithCode(error)) {
         switch (error.code) {
           case statusCodes.PLAY_SERVICES_NOT_AVAILABLE:
-            Alert.alert('Error', 'Google Play Services not available or outdated.');
+            appDialog.error('Error', 'Google Play Services not available or outdated.');
             break;
           case statusCodes.IN_PROGRESS:
-            Alert.alert('Error', 'Google Sign-In is already in progress.');
+            appDialog.error('Error', 'Google Sign-In is already in progress.');
             break;
           default:
-            Alert.alert('Error', error.message || 'An error occurred during Google authentication.');
+            appDialog.error('Error', error.message || 'An error occurred during Google authentication.');
         }
       } else {
-        Alert.alert('Error', error?.message || 'An error occurred during Google authentication.');
+        appDialog.error('Error', error?.message || 'An error occurred during Google authentication.');
       }
     } finally {
       setGoogleLoading(false);

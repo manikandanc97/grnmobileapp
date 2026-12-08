@@ -1,5 +1,4 @@
 import { useState, useMemo } from 'react';
-import { Alert } from 'react-native';
 import dayjs from 'dayjs';
 import {
   softDeleteMaterial,
@@ -14,6 +13,7 @@ import {
 } from '@/services/expenses';
 import { MaterialItem } from '@/types/dashboard';
 import { toast } from '@/lib/toast';
+import { appDialog } from '@/lib/appDialog';
 import {
   MaterialFormValues,
   ExpenseFormValues,
@@ -124,21 +124,47 @@ export function useSiteOperationsModals({
     return false;
   }, [isSavingMaterial, isMaterialValid, editingMaterialId, isMaterialFormChanged]);
 
+  const hasMaterialUnsavedChanges = useMemo(() => {
+    if (editingMaterialId) return isMaterialFormChanged;
+    return Boolean(matName.trim() || matQuantity.trim() || matUnitPrice.trim());
+  }, [editingMaterialId, isMaterialFormChanged, matName, matQuantity, matUnitPrice]);
+
+  const handleCloseMaterialModal = () => {
+    if (isSavingMaterial) return;
+    const closeAndReset = () => {
+      setShowMaterialModal(false);
+      resetMaterialForm();
+    };
+    if (!hasMaterialUnsavedChanges) {
+      closeAndReset();
+      return;
+    }
+    appDialog.alert(
+      'Discard Changes?',
+      'You have unsaved changes. Are you sure you want to leave?',
+      [
+        { text: 'Keep Editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: closeAndReset },
+      ],
+      'warning'
+    );
+  };
+
   const handleSaveMaterialModal = async () => {
     if (!siteId) return;
     const nameTrimmed = matName.trim();
     if (!nameTrimmed) {
-      Alert.alert('Validation Error', 'Please enter a material name');
+      appDialog.warning('Validation Error', 'Please enter a material name');
       return;
     }
     const qty = parseFloat(matQuantity);
     if (isNaN(qty) || qty <= 0) {
-      Alert.alert('Validation Error', 'Please enter a valid quantity');
+      appDialog.warning('Validation Error', 'Please enter a valid quantity');
       return;
     }
     const price = matUnitPrice.trim() ? parseFloat(matUnitPrice) : 0;
     if (isNaN(price) || price < 0) {
-      Alert.alert('Validation Error', 'Unit price cannot be negative');
+      appDialog.warning('Validation Error', 'Unit price cannot be negative');
       return;
     }
     const total = qty * price;
@@ -185,7 +211,7 @@ export function useSiteOperationsModals({
       }
       await Promise.all([refetchMaterials(), refetchBudget()]);
     } catch (err: any) {
-      Alert.alert(
+      appDialog.error(
         'Error',
         err?.message || (editingMaterialId ? 'Failed to update material' : 'Failed to add material')
       );
@@ -205,7 +231,7 @@ export function useSiteOperationsModals({
       toast.success('Material Deleted', 'Material removed successfully');
       await Promise.all([refetchMaterials(), refetchBudget()]);
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to delete material');
+      appDialog.error('Error', err?.message || 'Failed to delete material');
     } finally {
       setIsDeletingMaterial(false);
     }
@@ -269,16 +295,42 @@ export function useSiteOperationsModals({
     return false;
   }, [isSavingExpense, isExpenseValid, editingExpenseId, isExpenseFormChanged]);
 
+  const hasExpenseUnsavedChanges = useMemo(() => {
+    if (editingExpenseId) return isExpenseFormChanged;
+    return Boolean(expTitle.trim() || expAmount.trim());
+  }, [editingExpenseId, isExpenseFormChanged, expTitle, expAmount]);
+
+  const handleCloseExpenseModal = () => {
+    if (isSavingExpense) return;
+    const closeAndReset = () => {
+      setShowExpenseModal(false);
+      resetExpenseForm();
+    };
+    if (!hasExpenseUnsavedChanges) {
+      closeAndReset();
+      return;
+    }
+    appDialog.alert(
+      'Discard Changes?',
+      'You have unsaved changes. Are you sure you want to leave?',
+      [
+        { text: 'Keep Editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: closeAndReset },
+      ],
+      'warning'
+    );
+  };
+
   const handleSaveExpenseModal = async () => {
     if (!siteId) return;
     const titleTrimmed = expTitle.trim();
     if (!titleTrimmed) {
-      Alert.alert('Validation Error', 'Please enter an expense title / description');
+      appDialog.warning('Validation Error', 'Please enter an expense title / description');
       return;
     }
     const amt = parseFloat(expAmount);
     if (isNaN(amt) || amt <= 0) {
-      Alert.alert('Validation Error', 'Please enter a valid amount');
+      appDialog.warning('Validation Error', 'Please enter a valid amount');
       return;
     }
 
@@ -312,7 +364,7 @@ export function useSiteOperationsModals({
       }
       await Promise.all([refetchExpenses(), refetchBudget()]);
     } catch (err: any) {
-      Alert.alert(
+      appDialog.error(
         'Error',
         err?.message || (editingExpenseId ? 'Failed to update expense' : 'Failed to add expense')
       );
@@ -332,7 +384,7 @@ export function useSiteOperationsModals({
       toast.success('Expense Deleted', 'Expense removed successfully');
       await Promise.all([refetchExpenses(), refetchBudget()]);
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to delete expense');
+      appDialog.error('Error', err?.message || 'Failed to delete expense');
     } finally {
       setIsDeletingExpense(false);
     }
@@ -361,6 +413,7 @@ export function useSiteOperationsModals({
     resetMaterialForm,
     handleOpenAddMaterialModal,
     handleOpenEditMaterialModal,
+    handleCloseMaterialModal,
     handleSaveMaterialModal,
     handleConfirmDeleteMaterial,
     // Expense
@@ -383,6 +436,7 @@ export function useSiteOperationsModals({
     resetExpenseForm,
     handleOpenAddExpenseModal,
     handleOpenEditExpenseModal,
+    handleCloseExpenseModal,
     handleSaveExpenseModal,
     handleConfirmDeleteExpense,
   };

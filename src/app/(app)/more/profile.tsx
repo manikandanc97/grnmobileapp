@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/Button';
 import { supabase } from '@/lib/supabase';
 import { resolveVerifiedUserId, selectActiveVerifiedUserId } from '@/lib/accountIdentity';
 import { toast } from '@/lib/toast';
+import { appDialog } from '@/lib/appDialog';
 import { Colors, Spacing, Typography, Radius, IconSizes, Shadows, TouchTargets } from '@/constants/theme';
 
 export default function ProfileScreen() {
@@ -146,6 +147,23 @@ export default function ProfileScreen() {
     }
   };
 
+  const handleCloseNameEditor = () => {
+    if (isSavingName) return;
+    if (nameInput.trim() === displayName) {
+      setShowNameEditor(false);
+      return;
+    }
+    appDialog.alert(
+      'Discard Changes?',
+      'You have unsaved changes. Are you sure you want to leave?',
+      [
+        { text: 'Keep Editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: () => setShowNameEditor(false) },
+      ],
+      'warning'
+    );
+  };
+
   return (
     <ScreenWrapper>
       <ScreenHeader title="Profile" showBack />
@@ -267,7 +285,8 @@ export default function ProfileScreen() {
         visible={showNameEditor}
         transparent
         animationType="fade"
-        onRequestClose={() => !isSavingName && setShowNameEditor(false)}
+        statusBarTranslucent
+        onRequestClose={() => handleCloseNameEditor()}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -275,7 +294,7 @@ export default function ProfileScreen() {
         >
           <Pressable
             style={styles.modalBackdrop}
-            onPress={() => !isSavingName && setShowNameEditor(false)}
+            onPress={() => handleCloseNameEditor()}
           >
             <Pressable style={styles.editorCard} onPress={(event) => event.stopPropagation()}>
               <Text style={styles.editorTitle}>Edit name</Text>
@@ -295,7 +314,7 @@ export default function ProfileScreen() {
                 <Button
                   title="Cancel"
                   variant="outline"
-                  onPress={() => setShowNameEditor(false)}
+                  onPress={() => handleCloseNameEditor()}
                   disabled={isSavingName}
                   style={styles.editorButton}
                 />
