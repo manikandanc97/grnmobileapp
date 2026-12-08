@@ -30,6 +30,7 @@ const IS_DEV_ISOLATED_AUTH_ENABLED =
   process.env.NODE_ENV !== 'production' &&
   process.env.EAS_BUILD_PROFILE !== 'preview' &&
   process.env.EAS_BUILD_PROFILE !== 'production' &&
+  process.env.EAS_BUILD_PROFILE !== 'production-apk' &&
   process.env.EXPO_PUBLIC_SUPABASE_URL === ISOLATED_SUPABASE_URL;
 
 export default function LoginScreen() {

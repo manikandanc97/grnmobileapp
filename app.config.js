@@ -6,12 +6,13 @@ module.exports = ({ config }) => {
   const profile = process.env.EAS_BUILD_PROFILE;
   const isPreview = profile === 'preview';
   const isProduction = profile === 'production';
+  const isProductionApk = profile === 'production-apk';
 
   const androidBuildProps = {
     useLegacyPackaging: false,
   };
 
-  if (isPreview) {
+  if (isPreview || isProductionApk) {
     androidBuildProps.buildArchs = ['arm64-v8a', 'armeabi-v7a'];
     androidBuildProps.enableMinifyInReleaseBuilds = true;
     androidBuildProps.enableShrinkResourcesInReleaseBuilds = true;
@@ -34,7 +35,7 @@ module.exports = ({ config }) => {
     ? config.android.blockedPermissions
     : [];
   const blockedPermissions =
-    isPreview || isProduction
+    isPreview || isProduction || isProductionApk
       ? Array.from(new Set([...existingBlocked, 'android.permission.SYSTEM_ALERT_WINDOW']))
       : existingBlocked;
 
