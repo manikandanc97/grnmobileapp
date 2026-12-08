@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { AppState, BackHandler, Platform } from 'react-native';
+import { AppState, BackHandler, Keyboard, Platform } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { appDialog } from '@/lib/appDialog';
 import { doubleBackExit } from '@/lib/doubleBackExit';
@@ -12,7 +12,7 @@ export interface UseDoubleBackToExitOptions {
 /**
  * Focus-scoped Android Double Back to Exit handler for root screens (Home & Login).
  * Only intercepts hardware back / gesture back when the screen is focused and
- * no higher-priority overlay, dialog, or security lock is active.
+ * no higher-priority overlay, dialog, keyboard, or security lock is active.
  */
 export function useDoubleBackToExit({
   enabled = true,
@@ -41,8 +41,19 @@ export function useDoubleBackToExit({
         doubleBackExit.reset({ dismissToast: true });
       });
 
+      const keyboardShowSub = Keyboard.addListener('keyboardDidShow', () => {
+        doubleBackExit.reset({ dismissToast: true });
+      });
+
+      const keyboardHideSub = Keyboard.addListener('keyboardDidHide', () => {
+        doubleBackExit.reset({ dismissToast: true });
+      });
+
       const backSub = BackHandler.addEventListener('hardwareBackPress', () => {
-        const blocked = isBlockedRef.current || Boolean(appDialog.getActive());
+        const blocked =
+          isBlockedRef.current ||
+          Boolean(appDialog.getActive()) ||
+          Boolean(Keyboard.isVisible?.());
         return doubleBackExit.handleBackPress({
           isBlocked: blocked,
           onExit: () => BackHandler.exitApp(),
@@ -51,6 +62,8 @@ export function useDoubleBackToExit({
 
       return () => {
         backSub.remove();
+        keyboardShowSub.remove();
+        keyboardHideSub.remove();
         appStateSub.remove();
         doubleBackExit.reset({ dismissToast: true });
       };

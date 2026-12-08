@@ -40,32 +40,28 @@ function createMockRouter({ canGoBack = false, canDismiss = false } = {}) {
   };
 }
 
-test('DEF-94-001 & DEF-94-002: Settings -> Profile -> Back and Settings -> About -> Back return to Settings without stale stacks', () => {
+test('Account/More navigation: Home -> Profile -> Back and Home -> About -> Back return cleanly without stale stacks', () => {
   const nav = loadTs('src/lib/navigationHistory.ts');
   nav.clearNavigationHistory();
 
   nav.recordRouteVisit('/');
-  nav.recordRouteVisit('/settings');
   nav.recordRouteVisit('/more/profile');
 
   const router1 = createMockRouter({ canGoBack: true, canDismiss: true });
-  nav.navigateBack(router1, '/more/profile');
+  nav.navigateBack(router1, '/more/profile', '/(app)/more');
   assert.deepEqual(router1.calls, [
     { type: 'dismissAll' },
-    { type: 'navigate', href: '/(app)/settings' },
+    { type: 'navigate', href: '/(app)' },
   ]);
 
-  // Simulate returning to Settings and visiting About
-  nav.recordRouteVisit('/settings');
+  // Simulate opening About from My Account sheet on Home or More
+  nav.recordRouteVisit('/more');
   nav.recordRouteVisit('/more/about');
 
   const router2 = createMockRouter({ canGoBack: true, canDismiss: true });
-  nav.navigateBack(router2, '/more/about');
-  assert.deepEqual(router2.calls, [
-    { type: 'dismissAll' },
-    { type: 'navigate', href: '/(app)/settings' },
-  ]);
-  assert.deepEqual(nav.getNavigationHistorySnapshot(), ['/(app)', '/(app)/settings']);
+  nav.navigateBack(router2, '/more/about', '/(app)/more');
+  assert.deepEqual(router2.calls, [{ type: 'back' }]);
+  assert.deepEqual(nav.getNavigationHistorySnapshot(), ['/(app)', '/(app)/more']);
 });
 
 test('Repeated navigation between Profile, About, and Notifications never loops or leaks unrelated screens', () => {
@@ -80,26 +76,26 @@ test('Repeated navigation between Profile, About, and Notifications never loops 
   assert.deepEqual(r1.calls, [{ type: 'navigate', href: '/(app)' }]);
   nav.recordRouteVisit('/');
 
-  // Home -> Settings -> Profile -> Back -> About -> Back -> Notifications -> Back
-  nav.recordRouteVisit('/settings');
+  // Home -> More -> Profile -> Back -> About -> Back -> Notifications -> Back
+  nav.recordRouteVisit('/more');
   nav.recordRouteVisit('/more/profile');
   const r2 = createMockRouter({ canGoBack: true, canDismiss: true });
-  nav.navigateBack(r2, '/more/profile');
-  assert.deepEqual(r2.calls, [{ type: 'dismissAll' }, { type: 'navigate', href: '/(app)/settings' }]);
+  nav.navigateBack(r2, '/more/profile', '/(app)/more');
+  assert.deepEqual(r2.calls, [{ type: 'back' }]);
 
-  nav.recordRouteVisit('/settings');
+  nav.recordRouteVisit('/more');
   nav.recordRouteVisit('/more/about');
   const r3 = createMockRouter({ canGoBack: true, canDismiss: true });
-  nav.navigateBack(r3, '/more/about');
-  assert.deepEqual(r3.calls, [{ type: 'dismissAll' }, { type: 'navigate', href: '/(app)/settings' }]);
+  nav.navigateBack(r3, '/more/about', '/(app)/more');
+  assert.deepEqual(r3.calls, [{ type: 'back' }]);
 
-  nav.recordRouteVisit('/settings');
+  nav.recordRouteVisit('/');
   nav.recordRouteVisit('/more/notifications');
   const r4 = createMockRouter({ canGoBack: true, canDismiss: true });
   nav.navigateBack(r4, '/more/notifications');
-  assert.deepEqual(r4.calls, [{ type: 'dismissAll' }, { type: 'navigate', href: '/(app)/settings' }]);
+  assert.deepEqual(r4.calls, [{ type: 'dismissAll' }, { type: 'navigate', href: '/(app)' }]);
 
-  assert.deepEqual(nav.getNavigationHistorySnapshot(), ['/(app)', '/(app)/settings']);
+  assert.deepEqual(nav.getNavigationHistorySnapshot(), ['/(app)']);
 });
 
 test('Same-stack navigation uses router.back() and pops A -> B -> A cycles cleanly', () => {
@@ -151,8 +147,8 @@ test('Auth routes are ignored in app history and clearNavigationHistory resets s
   nav.recordRouteVisit('/verify-otp');
   assert.deepEqual(nav.getNavigationHistorySnapshot(), []);
 
-  nav.recordRouteVisit('/settings');
-  assert.deepEqual(nav.getNavigationHistorySnapshot(), ['/(app)/settings']);
+  nav.recordRouteVisit('/more');
+  assert.deepEqual(nav.getNavigationHistorySnapshot(), ['/(app)/more']);
   nav.clearNavigationHistory();
   assert.deepEqual(nav.getNavigationHistorySnapshot(), []);
 });
@@ -370,8 +366,12 @@ test('Root, tab, overlay, form, and detail navigation wiring enforces enterprise
   const hookSrc = fs.readFileSync(path.join(ROOT, 'src/hooks/useDoubleBackToExit.ts'), 'utf8');
   assert.match(hookSrc, /useFocusEffect/);
   assert.match(hookSrc, /AppState\.addEventListener/);
+  assert.match(hookSrc, /Keyboard\.addListener/);
   assert.match(hookSrc, /BackHandler\.addEventListener\('hardwareBackPress'/);
   assert.match(hookSrc, /BackHandler\.exitApp\(\)/);
+
+  const offlineIndicatorSrc = fs.readFileSync(path.join(ROOT, 'src/components/ui/OfflineIndicator.tsx'), 'utf8');
+  assert.match(offlineIndicatorSrc, /resetExitAttempt\(\{\s*dismissToast:\s*true\s*\}\)/);
 
   const modalSrc = fs.readFileSync(path.join(ROOT, 'src/components/ui/BottomSheetModal.tsx'), 'utf8');
   assert.match(modalSrc, /resetExitAttempt\(\{\s*dismissToast:\s*true\s*\}\)/);

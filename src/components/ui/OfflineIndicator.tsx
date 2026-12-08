@@ -9,6 +9,7 @@ import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { isPermanentSyncError } from '@/services/offlineSync';
 import { toast, createMutationAttemptId } from '@/lib/toast';
+import { resetExitAttempt } from '@/lib/doubleBackExit';
 import type { EntityType, QueuedOperation } from '@/services/offlineQueue';
 
 function useOfflineSyncSafe(): ReturnType<typeof import('@/hooks/useOfflineSync').useOfflineSync> {
@@ -122,6 +123,9 @@ export function OfflineIndicator({
       mountedRef.current = false;
     };
   }, []);
+  useEffect(() => {
+    resetExitAttempt({ dismissToast: true });
+  }, [detailsVisible, discardCandidate, corruptionDialogVisible]);
 
   const hasSyncAlert =
     hydrated &&

@@ -691,6 +691,7 @@ const offlineIndicator = loadTs('src/components/ui/OfflineIndicator.tsx', {
   '@/components/ui/ErrorDialog': { ErrorDialog: 'ErrorDialog' },
   '@/services/offlineSync': { isPermanentSyncError: () => false },
   '@/lib/toast': { toast: { success: () => {}, error: () => {}, info: () => {}, warning: () => {}, dismiss: () => {} }, createMutationAttemptId: (p) => `${p}:1` },
+  '@/lib/doubleBackExit': { resetExitAttempt: () => {} },
 });
 
 // ============================================================================
