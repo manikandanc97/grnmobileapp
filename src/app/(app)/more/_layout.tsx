@@ -5,8 +5,10 @@ import { Colors } from '@/constants/theme';
 export default function MoreLayout() {
   return (
     <Stack
+      initialRouteName="index"
       screenOptions={{
         headerShown: false,
+        gestureEnabled: false,
         contentStyle: { backgroundColor: Colors.light.background },
       }}
     >

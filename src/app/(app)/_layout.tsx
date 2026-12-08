@@ -2,7 +2,7 @@ import { Radius, Colors } from '@/constants/theme';
 
 import React, { useMemo, useEffect } from 'react';
 import { Tabs, useRouter, usePathname, useSegments } from 'expo-router';
-import { recordRouteVisit } from '@/lib/navigationHistory';
+import { recordRouteVisit, clearNavigationHistory } from '@/lib/navigationHistory';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import {
   Home,
@@ -72,6 +72,7 @@ export default function AppLayout() {
 
   React.useEffect(() => {
     if (!loading && !session) {
+      clearNavigationHistory();
       router.replace('/(auth)');
     }
   }, [session, loading, router]);
@@ -129,12 +130,12 @@ export default function AppLayout() {
             tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={Settings} />,
           }}
         />
-        <Tabs.Screen name="materials" options={{ href: null }} />
-        <Tabs.Screen name="labor" options={{ href: null }} />
-        <Tabs.Screen name="expenses" options={{ href: null }} />
-        <Tabs.Screen name="cash-book" options={{ href: null }} />
+        <Tabs.Screen name="materials" options={{ href: null, popToTopOnBlur: true }} />
+        <Tabs.Screen name="labor" options={{ href: null, popToTopOnBlur: true }} />
+        <Tabs.Screen name="expenses" options={{ href: null, popToTopOnBlur: true }} />
+        <Tabs.Screen name="cash-book" options={{ href: null, popToTopOnBlur: true }} />
         <Tabs.Screen name="search" options={{ href: null }} />
-        <Tabs.Screen name="more" options={{ href: null }} />
+        <Tabs.Screen name="more" options={{ href: null, popToTopOnBlur: true }} />
       </Tabs>
     </DrawerProvider>
   );

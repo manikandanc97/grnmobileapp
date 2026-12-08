@@ -1,6 +1,7 @@
-import { View, Text, StyleSheet, Pressable, StyleProp, ViewStyle, useWindowDimensions } from 'react-native';
+import { useCallback } from 'react';
+import { View, Text, StyleSheet, Pressable, StyleProp, ViewStyle, useWindowDimensions, BackHandler } from 'react-native';
 import { ArrowLeft, Menu, Search } from 'lucide-react-native';
-import { useRouter, usePathname } from 'expo-router';
+import { useRouter, usePathname, useFocusEffect } from 'expo-router';
 import { useDrawer } from '@/providers/DrawerProvider';
 import { navigateBack } from '@/lib/navigationHistory';
 import { Colors, Spacing, Radius, Typography } from '@/constants/theme';
@@ -29,9 +30,36 @@ export function ScreenHeader({
 }: Props) {
   const router = useRouter();
   const pathname = usePathname();
-  const { openDrawer } = useDrawer();
+  const { isOpen: isDrawerOpen, openDrawer, closeDrawer } = useDrawer();
   const { width } = useWindowDimensions();
   const compact = width < 360 && Boolean(actionButton);
+
+  const handleBackPress = useCallback(() => {
+    if (onBack) {
+      onBack();
+      return;
+    }
+    navigateBack(router, pathname);
+  }, [onBack, router, pathname]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!showBack && !isDrawerOpen) return undefined;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (isDrawerOpen) {
+          closeDrawer();
+          return true;
+        }
+        if (showBack) {
+          handleBackPress();
+          return true;
+        }
+        return false;
+      });
+      return () => sub.remove();
+    }, [showBack, isDrawerOpen, closeDrawer, handleBackPress]),
+  );
+
   return (
     <View style={[styles.header, showBorder && styles.border, style]}>
       <View style={styles.row}>
@@ -39,7 +67,7 @@ export function ScreenHeader({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Go back"
-            onPress={() => (onBack ? onBack() : navigateBack(router, pathname))}
+            onPress={handleBackPress}
             style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
           >
             <ArrowLeft size={20} color={Colors.light.brand} strokeWidth={2} />

@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, BackHandler } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { useLocalSearchParams, router, usePathname } from 'expo-router';
 import { CheckCircle2, RotateCcw, ArrowLeft, Plus, ArrowRight, ShoppingCart } from 'lucide-react-native';
 
@@ -166,25 +166,7 @@ export default function SiteDetailsScreen() {
   };
 
   const handleBack = useCallback(() => {
-    if (from === 'home') {
-      router.replace('/(app)');
-    } else {
-      navigateBack(router, pathname);
-    }
-  }, [from, pathname]);
-
-  useEffect(() => {
-    const onBackPress = () => {
-      if (from === 'home') {
-        router.replace('/(app)');
-        return true;
-      }
-      if (router.canGoBack()) return false;
-      navigateBack(router, pathname);
-      return true;
-    };
-    const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
-    return () => sub.remove();
+    navigateBack(router, pathname, from === 'home' ? '/(app)' : '/(app)/sites');
   }, [from, pathname]);
 
   if (siteActions.isDeleted && siteActions.showDeleteSuccess) {

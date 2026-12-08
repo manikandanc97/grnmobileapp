@@ -1,8 +1,8 @@
 import React, { useState, useMemo, useCallback } from 'react';
-import { View, Text, StyleSheet, Pressable, TextInput, Platform, KeyboardAvoidingView, ScrollView, BackHandler } from 'react-native';
-import { router, useLocalSearchParams, usePathname, useFocusEffect } from 'expo-router';
+import { View, Text, StyleSheet, Pressable, TextInput, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
+import { router, useLocalSearchParams, usePathname } from 'expo-router';
 import { BarChart3, Check } from 'lucide-react-native';
-import { popPreviousRoute } from '@/lib/navigationHistory';
+import { navigateBack } from '@/lib/navigationHistory';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { LabourAttendanceGrid } from '@/components/labor/LabourAttendanceGrid';
@@ -29,28 +29,9 @@ export default function LabourAttendanceScreen() {
   const { sites, loading: sitesLoading, error: sitesError, refetch: refetchSites } = useSites();
 
   const handleBackNavigation = useCallback(() => {
-    let target = popPreviousRoute(pathname);
-    while (target === '/labor' || target === '/labor/weekly') {
-      const next = popPreviousRoute(target);
-      if (next === target) {
-        target = '/(app)';
-        break;
-      }
-      target = next;
-    }
-    if (params.siteId && (!target || target === '/(app)')) {
-      target = `/(app)/sites/${params.siteId}`;
-    }
-    router.replace((target || '/(app)') as never);
-    return true;
+    const fallback = params.siteId ? `/(app)/sites/${params.siteId}` : '/(app)';
+    navigateBack(router, pathname, fallback);
   }, [pathname, params.siteId]);
-
-  useFocusEffect(
-    useCallback(() => {
-      const sub = BackHandler.addEventListener('hardwareBackPress', handleBackNavigation);
-      return () => sub.remove();
-    }, [handleBackNavigation]),
-  );
   const activeSites = useMemo(() => sites.filter((s) => s.status !== 'Completed'), [sites]);
   const [showDatePicker, setShowDatePicker] = useState(false);
 

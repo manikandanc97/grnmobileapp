@@ -27,6 +27,7 @@ import {
   ChevronRight,
 } from 'lucide-react-native';
 import { BrandMark } from '@/components/brand/BrandMark';
+import { normalizeAppPath } from '@/lib/navigationHistory';
 import { Colors, Spacing, Radius, Typography, Shadows, TouchTargets } from '@/constants/theme';
 
 interface DrawerContextValue {
@@ -215,8 +216,14 @@ function DrawerModal({ visible, onClose }: { visible: boolean; onClose: () => vo
   );
 
   const handleNavigate = (route: string) => {
+    const normalizedCurrent = normalizeAppPath(pathname);
+    const normalizedTarget = normalizeAppPath(route);
+    if (normalizedCurrent && normalizedCurrent === normalizedTarget) {
+      animateClose();
+      return;
+    }
     animateClose(() => {
-      router.push(route as never);
+      router.navigate(route as never);
     });
   };
 

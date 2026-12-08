@@ -12,7 +12,8 @@ import {
   View,
   Text,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, usePathname } from 'expo-router';
+import { navigateBack } from '@/lib/navigationHistory';
 import { MapPin, Check, Camera, Building2 } from 'lucide-react-native';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
@@ -397,16 +398,24 @@ export function SiteForm({
     ? hasChanges
     : Boolean(name.trim() || location.trim() || budget.trim() || startDate.trim() || expectedCompletion.trim() || pendingLocalUri);
 
+  const pathname = usePathname();
   const handleCancel = () => {
     if (isSubmitting) return;
+    const leaveForm = () => {
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        navigateBack(router, pathname, '/(app)/sites');
+      }
+    };
     if (hasUnsavedChanges) {
       Alert.alert('Discard Changes?', 'You have unsaved changes. Are you sure you want to leave?', [
         { text: 'Keep Editing', style: 'cancel' },
-        { text: 'Discard', style: 'destructive', onPress: () => router.back() },
+        { text: 'Discard', style: 'destructive', onPress: leaveForm },
       ]);
       return;
     }
-    router.back();
+    leaveForm();
   };
 
   if (isLoadingInitial) {
@@ -430,6 +439,7 @@ export function SiteForm({
           : 'Add your site name, location and budget.'
       }
       showBack
+      onBack={handleCancel}
       bottomBar={
         <BottomActionBar>
           <Button
