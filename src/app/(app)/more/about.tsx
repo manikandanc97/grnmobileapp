@@ -4,12 +4,12 @@ import { BrandMark } from '@/components/brand/BrandMark';
 
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
+import { Colors, LayoutTokens, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
 
 export default function AboutScreen() {
   return (
     <ScreenWrapper>
-      <ScreenHeader title="About" showBack />
+      <ScreenHeader title="About" showBack fallback="/(app)/more" />
 
       <ScrollView
         style={styles.scroll}
@@ -46,7 +46,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: Spacing.lg,
+    padding: LayoutTokens.screenHorizontal,
     paddingBottom: Spacing.md,
   },
   heroSection: {

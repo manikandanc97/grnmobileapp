@@ -6,7 +6,8 @@ import {
   StyleSheet,
   ScrollView,
 } from 'react-native';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router, usePathname, useNavigation } from 'expo-router';
+import { safePush, safeGoBack, removeRouteFromHistory, type StackNavigationLike } from '@/lib/navigationHistory';
 import {
   MapPin,
   Boxes,
@@ -35,6 +36,8 @@ import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/const
 
 export default function MaterialDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const pathname = usePathname();
+  const navigation = useNavigation();
 
   const { material, loading, error, refetch } = useMaterialDetails(id);
 
@@ -44,15 +47,18 @@ export default function MaterialDetailsScreen() {
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
   const [deletedMaterialName, setDeletedMaterialName] = React.useState('');
   const [isDeleted, setIsDeleted] = React.useState(false);
+  const deletingRef = React.useRef(false);
 
   const handleDeleteConfirm = async () => {
-    if (!material) return;
+    if (!material || deletingRef.current || isDeleting) return;
+    deletingRef.current = true;
     setIsDeleting(true);
     const matName = material.name;
     setDeletedMaterialName(matName);
     try {
       setIsDeleted(true);
       await softDeleteMaterial(material.id);
+      removeRouteFromHistory(`/(app)/materials/${material.id}`);
       setShowConfirmDelete(false);
       setIsDeleting(false);
       setShowDeleteSuccess(true);
@@ -61,13 +67,17 @@ export default function MaterialDetailsScreen() {
       setIsDeleted(false);
       const msg = err instanceof Error ? err.message : 'Failed to delete material.';
       setDeleteError(msg);
+    } finally {
+      deletingRef.current = false;
     }
   };
 
   const handleDeleteSuccessClose = () => {
     setShowDeleteSuccess(false);
-    if (material?.siteId) router.replace({ pathname: '/(app)/materials', params: { siteId: material.siteId } });
-    else router.replace('/(app)/sites');
+    const fallback = material?.siteId
+      ? `/(app)/materials?siteId=${material.siteId}`
+      : '/(app)/materials';
+    safeGoBack(router, pathname, fallback, navigation as unknown as StackNavigationLike);
   };
 
   if (isDeleted && showDeleteSuccess) {
@@ -87,7 +97,7 @@ export default function MaterialDetailsScreen() {
   if (loading && !material) {
     return (
       <ScreenWrapper>
-        <ScreenHeader title="Material Details" showBack />
+        <ScreenHeader title="Material Details" showBack fallback="/(app)/materials" />
         <MaterialDetailsSkeleton />
       </ScreenWrapper>
     );
@@ -96,7 +106,7 @@ export default function MaterialDetailsScreen() {
   if (!material || error) {
     return (
       <ScreenWrapper>
-        <ScreenHeader title="Error" showBack />
+        <ScreenHeader title="Error" showBack fallback="/(app)/materials" />
         <View style={styles.errorContainer}>
           <ErrorState
             title={!material ? "Material not found" : "Unable to load material"}
@@ -115,11 +125,12 @@ export default function MaterialDetailsScreen() {
         title={material.name}
         subtitle="Material Details"
         showBack
+        fallback="/(app)/materials"
         actionButton={
           <EntityActionMenu
             title={material.name}
             subtitle={`${material.quantity} ${material.unit}${material.siteName ? ` • ${material.siteName}` : ''}`}
-            onEdit={() => router.push({ pathname: '/(app)/materials/edit', params: { id: material.id } })}
+            onEdit={() => safePush(router, { pathname: '/(app)/materials/edit', params: { id: material.id } })}
             onDelete={() => setShowConfirmDelete(true)}
             editLabel="Edit Material"
             deleteLabel="Delete Material"
@@ -269,10 +280,6 @@ export default function MaterialDetailsScreen() {
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: {
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
   errorContainer: {
     flex: 1,
     padding: Spacing.xl,
@@ -466,53 +473,5 @@ const styles = StyleSheet.create({
   infoDivider: {
     height: 1,
     backgroundColor: Colors.light.borderSubtle,
-  },
-  activityContainer: {
-    backgroundColor: Colors.light.surface,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    ...Shadows.sm,
-    paddingHorizontal: Spacing.md,
-  },
-  activityItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.borderSubtle,
-  },
-  activityIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: Radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: Spacing.md,
-  },
-  activityDetails: {
-    flex: 1,
-  },
-  activityTitle: {
-    ...Typography.body,
-    fontWeight: '700',
-    color: Colors.light.text,
-    marginBottom: 2,
-  },
-  activitySubtitle: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-  },
-  activityRight: {
-    alignItems: 'flex-end',
-  },
-  activityAmount: {
-    ...Typography.body,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  activityTime: {
-    ...Typography.caption,
-    color: Colors.light.textMuted,
   },
 });

@@ -7,6 +7,8 @@ import {
   FlatList,
 } from 'react-native';
 import { router } from 'expo-router';
+import { safePush } from '@/lib/navigationHistory';
+import { dataSync } from '@/lib/dataSync';
 import { Package, Boxes, ReceiptIndianRupee, MapPin } from 'lucide-react-native';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -22,7 +24,7 @@ import { formatCurrency } from '@/lib/finance';
 import { buildPostgrestIlikeOrFilter } from '@/lib/searchFilter';
 import { parseAppError } from '@/lib/errorHandler';
 import { fetchAllSupabasePages } from '@/lib/requestCache';
-import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
+import { Colors, LayoutTokens, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
 
 type SearchTab = 'purchase' | 'stock' | 'expense';
 
@@ -256,11 +258,24 @@ export default function SmartSearchScreen() {
     void runSearch();
   }, [runSearch]);
 
+  useEffect(() => {
+    const unsubMat = dataSync.subscribe('materials', () => void runSearch());
+    const unsubExp = dataSync.subscribe('expenses', () => void runSearch());
+    const unsubSites = dataSync.subscribe('sites', () => void runSearch());
+    return () => {
+      unsubMat();
+      unsubExp();
+      unsubSites();
+    };
+  }, [runSearch]);
+
   const handlePressResult = (item: SearchResultItem) => {
-    if (item.kind === 'purchase' || item.kind === 'stock') {
-      router.push({ pathname: '/(app)/materials', params: { siteId: item.siteId } } as never);
+    if (item.kind === 'purchase') {
+      safePush(router, { pathname: '/(app)/materials/[id]', params: { id: item.id } });
+    } else if (item.kind === 'stock') {
+      safePush(router, { pathname: '/(app)/materials', params: { siteId: item.siteId } });
     } else {
-      router.push({ pathname: '/(app)/expenses/[id]', params: { id: item.id } } as never);
+      safePush(router, { pathname: '/(app)/expenses/[id]', params: { id: item.id } });
     }
   };
 
@@ -378,12 +393,11 @@ const styles = StyleSheet.create({
   searchTabs: {
     marginHorizontal: -Spacing.md,
   },
-  loadingWrap: { padding: Spacing.md, gap: 10 },
-  listContent: { padding: Spacing.md, gap: 10, paddingBottom: Spacing.xl },
+  listContent: { padding: LayoutTokens.screenHorizontal, gap: LayoutTokens.cardGap, paddingBottom: Spacing.xl },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: Spacing.smd,
     backgroundColor: Colors.light.surface,
     borderRadius: Radius.lg,
     padding: Spacing.md,
@@ -401,7 +415,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   info: { flex: 1, gap: 2 },
-  title: { ...Typography.cardTitle, fontSize: 15, color: Colors.light.text },
+  title: { ...Typography.cardTitle, color: Colors.light.text },
   meta: { ...Typography.caption, color: Colors.light.textSecondary },
   siteRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   siteText: { ...Typography.caption, fontSize: 11, color: Colors.light.brand, fontWeight: '600' },

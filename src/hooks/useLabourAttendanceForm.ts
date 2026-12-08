@@ -18,8 +18,11 @@ import { ShiftOptionValue } from '@/components/labor/LabourShiftSelector';
 import { SiteItem } from '@/types/dashboard';
 import { getTodayLocalDateStr, formatDateHuman } from '@/lib/dateUtils';
 import { stepSiteDate } from '@/lib/siteDetailsCalculations';
-import { toast } from '@/lib/toast';
+import { toast, createMutationAttemptId } from '@/lib/toast';
 import { appDialog } from '@/lib/appDialog';
+import { networkStatus } from '@/services/networkStatus';
+import { offlineQueue } from '@/services/offlineQueue';
+import { useAuth } from '@/providers/AuthProvider';
 
 export function parseWholeInt(val: string | undefined): number {
   const n = parseInt((val || '').replace(/[^0-9]/g, ''), 10);
@@ -58,6 +61,20 @@ export function useLabourAttendanceForm({
     editLabor,
     getRecentRates,
   } = useSiteLabor(selectedSiteId);
+
+  const { userId } = useAuth();
+  const activeUserIdRef = useRef(userId);
+  useEffect(() => {
+    activeUserIdRef.current = userId;
+  }, [userId]);
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate)) {
@@ -317,6 +334,8 @@ export function useLabourAttendanceForm({
       }
     }
 
+    const startUserId = activeUserIdRef.current;
+    const attemptId = createMutationAttemptId('attendance-save');
     savingRef.current = true;
     setSaving(true);
     try {
@@ -326,17 +345,27 @@ export function useLabourAttendanceForm({
       } else {
         await addLabor(payload);
       }
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
       setInitialSnapshot(JSON.stringify(payload));
+      const isOfflineSave =
+        (labor && offlineQueue.consumeEnqueuedOffline(labor.id)) ||
+        offlineQueue.consumeEnqueuedOffline(`${selectedSiteId}_${selectedDate}`) ||
+        !networkStatus.getNetworkState().isConnected;
       toast.success(
-        'Attendance Saved',
-        `${formatDateHuman(selectedDate)} • ${totalAllWorkers} workers`
+        isOfflineSave ? 'Saved locally' : 'Attendance Saved',
+        isOfflineSave
+          ? 'Attendance will sync when online.'
+          : `${formatDateHuman(selectedDate)} • ${totalAllWorkers} workers`,
+        undefined,
+        attemptId
       );
     } catch (err: unknown) {
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
       const msg = err instanceof Error ? err.message : 'Failed to save attendance.';
       appDialog.error('Save Failed', msg);
     } finally {
       savingRef.current = false;
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   };
 

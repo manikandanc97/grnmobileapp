@@ -1,31 +1,31 @@
 import { Radius, Colors } from '@/constants/theme';
 
-import React, { useMemo, useEffect } from 'react';
-import { Tabs, useRouter, usePathname, useSegments } from 'expo-router';
-import { recordRouteVisit, clearNavigationHistory } from '@/lib/navigationHistory';
+import React, { useMemo, useEffect, useRef } from 'react';
+import { Tabs, useRouter, usePathname, useSegments, useGlobalSearchParams } from 'expo-router';
+import { recordRouteVisit, clearNavigationHistory, resetToHomeRoot } from '@/lib/navigationHistory';
+import { resetExitAttempt } from '@/lib/doubleBackExit';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import {
   Home,
   Building2,
   BarChart3,
-  Settings,
+  LayoutGrid,
   LucideIcon,
 } from 'lucide-react-native';
 import { useAuth } from '@/providers/AuthProvider';
 import { useAppLock } from '@/providers/AppLockProvider';
-import { DrawerProvider } from '@/providers/DrawerProvider';
+import { AccountSheetProvider } from '@/providers/AccountSheetProvider';
 import { StartupScreen } from '@/components/brand/StartupScreen';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 function TabIcon({ focused, IconComponent }: { focused: boolean; IconComponent: LucideIcon }) {
   return (
-    <View style={styles.iconContainer}>
-      <View style={[styles.activeIndicator, focused && styles.activeIndicatorVisible]} />
+    <View style={[styles.iconPill, focused && styles.iconPillActive]}>
       <IconComponent
-        size={21}
+        size={24}
         color={focused ? Colors.light.brand : Colors.light.textSecondary}
-        strokeWidth={focused ? 2.4 : 1.8}
+        strokeWidth={2}
       />
     </View>
   );
@@ -39,6 +39,9 @@ export default function AppLayout() {
 
   const pathname = usePathname();
   const segments = useSegments();
+  const searchParams = useGlobalSearchParams();
+  const currentUserId = session?.user?.id ?? null;
+  const prevUserIdRef = useRef<string | null>(currentUserId);
 
   const isFormScreen =
     segments[segments.length - 1] === 'add' ||
@@ -61,34 +64,44 @@ export default function AppLayout() {
             height: 64 + bottomInset,
             paddingBottom: bottomInset,
             paddingTop: 6,
-            shadowColor: Colors.light.text,
-            shadowOffset: { width: 0, height: -4 },
-            shadowOpacity: 0.04,
-            shadowRadius: 12,
-            elevation: 4,
+            elevation: 0,
           },
     [isFormScreen, bottomInset],
   );
 
   React.useEffect(() => {
+    if (prevUserIdRef.current !== currentUserId) {
+      prevUserIdRef.current = currentUserId;
+      clearNavigationHistory();
+      resetExitAttempt({ dismissToast: true });
+    }
     if (!loading && !session) {
       clearNavigationHistory();
+      resetExitAttempt({ dismissToast: true });
       router.replace('/(auth)');
     }
-  }, [session, loading, router]);
+  }, [session, currentUserId, loading, router]);
 
   useEffect(() => {
-    if (session && pathname) {
-      recordRouteVisit(pathname);
+    if (securityState !== 'UNLOCKED') {
+      resetExitAttempt({ dismissToast: true });
     }
-  }, [session, pathname]);
+  }, [securityState]);
+
+  useEffect(() => {
+    resetExitAttempt({ dismissToast: true });
+    if (session && pathname) {
+      recordRouteVisit(pathname, searchParams as Record<string, unknown>);
+    }
+  }, [session, pathname, searchParams]);
 
   if (loading || !session || securityState !== 'UNLOCKED') return <StartupScreen />;
 
   return (
-    <DrawerProvider>
+    <AccountSheetProvider key={session.user.id}>
       <Tabs
-        backBehavior="history"
+        key={session.user.id}
+        backBehavior="initialRoute"
         screenOptions={{
           headerShown: false,
           tabBarHideOnKeyboard: true,
@@ -104,6 +117,12 @@ export default function AppLayout() {
       >
         <Tabs.Screen
           name="index"
+          listeners={{
+            tabPress: () => {
+              resetToHomeRoot();
+              resetExitAttempt({ dismissToast: true });
+            },
+          }}
           options={{
             title: 'Home',
             tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={Home} />,
@@ -118,44 +137,46 @@ export default function AppLayout() {
         />
         <Tabs.Screen
           name="reports"
+          listeners={({ navigation }) => ({
+            tabPress: () => {
+              navigation.setParams({ siteId: undefined });
+            },
+          })}
           options={{
             title: 'Reports',
             tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={BarChart3} />,
           }}
         />
         <Tabs.Screen
-          name="settings"
+          name="more"
           options={{
-            title: 'Settings',
-            tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={Settings} />,
+            title: 'More',
+            popToTopOnBlur: true,
+            tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={LayoutGrid} />,
           }}
         />
-        <Tabs.Screen name="materials" options={{ href: null, popToTopOnBlur: true }} />
-        <Tabs.Screen name="labor" options={{ href: null, popToTopOnBlur: true }} />
-        <Tabs.Screen name="expenses" options={{ href: null, popToTopOnBlur: true }} />
-        <Tabs.Screen name="cash-book" options={{ href: null, popToTopOnBlur: true }} />
+        <Tabs.Screen name="settings" options={{ href: null }} />
+        <Tabs.Screen name="materials" options={{ href: null }} />
+        <Tabs.Screen name="labor" options={{ href: null }} />
+        <Tabs.Screen name="expenses" options={{ href: null }} />
+        <Tabs.Screen name="cash-book" options={{ href: null }} />
         <Tabs.Screen name="search" options={{ href: null }} />
-        <Tabs.Screen name="more" options={{ href: null, popToTopOnBlur: true }} />
       </Tabs>
-    </DrawerProvider>
+    </AccountSheetProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  iconContainer: {
+  iconPill: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingTop: 2,
-  },
-  activeIndicator: {
-    width: 24,
-    height: 3,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
     borderRadius: Radius.full,
     backgroundColor: 'transparent',
-    marginBottom: 4,
   },
-  activeIndicatorVisible: {
-    backgroundColor: Colors.light.brand,
+  iconPillActive: {
+    backgroundColor: Colors.light.selectedBg,
   },
   tabLabel: {
     fontSize: 11,
@@ -165,7 +186,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.1,
   },
   tabLabelActive: {
-    fontWeight: '700',
+    fontWeight: '600',
     color: Colors.light.brand,
   },
 });

@@ -57,9 +57,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   label: {
-    ...Typography.label,
-    fontSize: 13,
-    fontWeight: '600',
+    ...Typography.formLabel,
     color: Colors.light.text,
     marginBottom: Spacing.sm,
   },

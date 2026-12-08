@@ -1,4 +1,4 @@
-import { parseISO, startOfMonth, startOfWeek, endOfWeek, addMonths, subMonths, subDays } from 'date-fns';
+import { parseISO, startOfWeek, endOfWeek, addMonths, subMonths, subDays } from 'date-fns';
 import { toZonedTime, formatInTimeZone } from 'date-fns-tz';
 
 const TIMEZONE = 'Asia/Kolkata';
@@ -26,18 +26,6 @@ export const getToday = (): Date => {
   return toZonedTime(new Date(), TIMEZONE);
 };
 
-export const getStartOfMonth = (date: Date = getToday()): Date => {
-  return startOfMonth(date);
-};
-
-export const getStartOfNextMonth = (date: Date = getToday()): Date => {
-  return startOfMonth(addMonths(date, 1));
-};
-
-export const getStartOfPreviousMonth = (date: Date = getToday()): Date => {
-  return startOfMonth(subMonths(date, 1));
-};
-
 export const getStartOfWeek = (date: Date = getToday()): Date => {
   return startOfWeek(date, { weekStartsOn: 1 }); // Monday
 };
@@ -52,10 +40,6 @@ export const getEndOfWeek = (date: Date = getToday()): Date => {
 export const formatDate = (date: Date | string, formatStr: string = 'dd MMM yyyy'): string => {
   const d = typeof date === 'string' ? parseISO(date) : date;
   return formatInTimeZone(d, TIMEZONE, formatStr);
-};
-
-export const formatDateRange = (start: Date | string, end: Date | string): string => {
-  return `${formatDate(start)} - ${formatDate(end)}`;
 };
 
 /**
@@ -86,23 +70,6 @@ export const parseSafeDate = (dateStr?: string | null): Date | null => {
   } catch {
     return null;
   }
-};
-
-/**
- * Checks if a given date string (e.g. '2026-09-28') falls within the specified interval.
- */
-export const isDateWithinInterval = (
-  dateStr?: string | null,
-  start?: Date,
-  end?: Date,
-  exclusiveEnd = false
-): boolean => {
-  const date = parseSafeDate(dateStr);
-  if (!date || !start || !end) return false;
-  if (exclusiveEnd) {
-    return date >= start && date < end;
-  }
-  return date >= start && date <= end;
 };
 
 /**

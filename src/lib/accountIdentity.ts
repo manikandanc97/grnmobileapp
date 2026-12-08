@@ -1,4 +1,39 @@
-import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
+
+export interface UserDisplayProfile {
+  displayName: string;
+  email: string;
+  initials: string;
+  avatarUrl: string | null;
+}
+
+/**
+ * Extracts display name, email, initials, and optional avatar URL from a Supabase user.
+ */
+export function getUserDisplayProfile(user: User | null | undefined): UserDisplayProfile {
+  const rawName = user?.user_metadata?.full_name || user?.user_metadata?.name;
+  const email = user?.email || 'Authenticated User';
+  const displayName = rawName || (user?.email ? user.email.split('@')[0] : 'Team Member');
+
+  const rawAvatarUrl =
+    user?.user_metadata?.avatar_url ||
+    user?.user_metadata?.picture ||
+    user?.identities?.find((identity) => identity.provider === 'google')?.identity_data?.avatar_url ||
+    user?.identities?.find((identity) => identity.provider === 'google')?.identity_data?.picture;
+  const avatarUrl =
+    typeof rawAvatarUrl === 'string' && rawAvatarUrl.trim().length > 0 ? rawAvatarUrl.trim() : null;
+
+  const initials =
+    displayName
+      .split(' ')
+      .filter(Boolean)
+      .map((part: string) => part[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || 'GR';
+
+  return { displayName, email, initials, avatarUrl };
+}
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

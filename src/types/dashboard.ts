@@ -1,14 +1,5 @@
 import { ExpenseCategory, PaymentStatus } from '@/lib/constants/expenses';
 
-export type MetricItem = {
-  id: string;
-  label: string;
-  value: string;
-  subtext?: string;
-  iconName: 'Building2' | 'Briefcase' | 'CheckSquare' | 'IndianRupee' | 'Package' | 'Users' | 'ReceiptText';
-  trend?: string;
-};
-
 export type SiteType = 'Residential' | 'Commercial' | 'Renovation';
 
 export type SiteStatus = 'On Track' | 'In Progress' | 'Finishing' | 'Delayed' | 'Completed' | 'On Hold';
@@ -30,13 +21,6 @@ export type SiteItem = {
   pendingTasks?: number;
 };
 
-export type QuickActionItem = {
-  id: string;
-  title: string;
-  iconName: 'Building2' | 'PackagePlus' | 'UserCheck' | 'Receipt' | 'IndianRupee';
-  badge?: string;
-};
-
 export type ActivityItem = {
   id: string;
   title: string;
@@ -44,30 +28,6 @@ export type ActivityItem = {
   timestamp: string;
   type: 'material' | 'labor' | 'delivery' | 'progress';
 };
-
-
-export const QUICK_ACTIONS: QuickActionItem[] = [
-  {
-    id: 'add-site',
-    title: 'Add Site',
-    iconName: 'Building2',
-  },
-  {
-    id: 'add-material',
-    title: 'Add Material',
-    iconName: 'PackagePlus',
-  },
-  {
-    id: 'labor-attendance',
-    title: 'Attendance',
-    iconName: 'UserCheck',
-  },
-  {
-    id: 'add-expense',
-    title: 'Add Expense',
-    iconName: 'IndianRupee',
-  },
-];
 
 
 export type MaterialCategory = string;
@@ -92,23 +52,6 @@ export type MaterialItem = {
   remarks?: string;
   purchaseDate?: string;
   createdAt?: string;
-};
-
-
-export type WorkerRole = 'Mason' | 'Painter' | 'Electrician' | 'Plumber' | 'Carpenter' | 'Supervisor' | 'Laborer' | 'Other';
-export type WorkerStatus = 'Present' | 'Absent' | 'Not Marked' | 'Half Day';
-
-export type WorkerItem = {
-  id: string;
-  name: string;
-  role: WorkerRole;
-  siteId: string;
-  siteName: string;
-  phone: string;
-  joiningDate: string;
-  todayStatus: WorkerStatus;
-  payFrequency: 'Daily' | 'Weekly' | 'Monthly';
-  salaryAmount: number;
 };
 
 

@@ -381,7 +381,3 @@ export async function decryptLocalPayload(
 
   throw new Error('Unsupported encrypted storage algorithm.');
 }
-
-export function isEncryptedPayload(stored: string | null | undefined): boolean {
-  return typeof stored === 'string' && (stored.startsWith(ENVELOPE_V2_PREFIX) || stored.startsWith(ENVELOPE_V1_PREFIX));
-}

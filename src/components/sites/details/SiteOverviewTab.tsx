@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
+import { safePush } from '@/lib/navigationHistory';
 import {
   Building2,
   Camera,
@@ -218,7 +219,7 @@ export function SiteOverviewTab({
         <Button
           title="View Full Report"
           onPress={() =>
-            router.push({ pathname: '/(app)/reports', params: { siteId: site.id } } as never)
+            safePush(router, { pathname: '/(app)/reports', params: { siteId: site.id } })
           }
           icon={<ArrowRight size={16} color={Colors.light.onPrimary} />}
         />

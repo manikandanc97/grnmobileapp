@@ -4,7 +4,7 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { SiteItem } from '@/types/dashboard';
 import { SiteCard } from './SiteCard';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Colors, Typography, Spacing, Radius, Shadows, TouchTargets } from '@/constants/theme';
+import { Colors, LayoutTokens, Typography, Spacing, Radius, Shadows, TouchTargets } from '@/constants/theme';
 
 interface ActiveSitesSectionProps {
   sites?: SiteItem[];
@@ -59,8 +59,8 @@ export function ActiveSitesSection({
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: Spacing.lg,
-    marginTop: Spacing.xl,
+    paddingHorizontal: LayoutTokens.screenHorizontal,
+    marginTop: LayoutTokens.sectionGap,
   },
   sectionHeader: {
     flexDirection: 'row',

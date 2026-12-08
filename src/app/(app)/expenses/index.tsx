@@ -1,15 +1,15 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   StyleSheet,
   FlatList,
   RefreshControl,
-  Pressable,
   Platform,
   ActivityIndicator,
   Text,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { safePush, removeRouteFromHistory } from '@/lib/navigationHistory';
 import { Plus, IndianRupee } from 'lucide-react-native';
 import { useSites } from '@/hooks/useSites';
 import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
@@ -33,6 +33,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
+import { BottomActionBar } from '@/components/ui/BottomActionBar';
+import { AppButton } from '@/components/ui/Button';
 import { parseAppError } from '@/lib/errorHandler';
 
 import { EXPENSE_CATEGORIES } from '@/lib/constants/expenses';
@@ -44,7 +46,7 @@ import {
   isDateInCurrentWeek,
   isDateInCustomRange,
 } from '@/lib/dateUtils';
-import { Colors, Spacing, Radius, Shadows } from '@/constants/theme';
+import { Colors, LayoutTokens, Spacing, Typography } from '@/constants/theme';
 
 const CATEGORIES: ('All' | ExpenseCategory)[] = ['All', ...EXPENSE_CATEGORIES];
 const PERIODS = ['All Time', 'This Month', 'Last Month', 'This Week', 'Today', 'Custom Range'];
@@ -62,12 +64,22 @@ export default function ExpensesScreen() {
 function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?: string; period?: string; status?: string }) {
   const { sites, loading: sitesLoading, error: sitesError } = useSites();
   const activeSiteIds = useMemo(() => new Set(sites.map((s) => s.id)), [sites]);
+  const [prevInitialSiteId, setPrevInitialSiteId] = useState(initialSiteId);
   const [selectedSiteId, setSelectedSiteId] = useState<string>(initialSiteId || 'all');
+  if (initialSiteId !== prevInitialSiteId) {
+    setPrevInitialSiteId(initialSiteId);
+    setSelectedSiteId(initialSiteId || 'all');
+  }
   const effectiveSelectedSiteId =
     selectedSiteId !== 'all' && !initialSiteId && !sitesLoading && !sitesError && !activeSiteIds.has(selectedSiteId)
       ? 'all'
       : selectedSiteId;
   const siteId = effectiveSelectedSiteId === 'all' ? undefined : effectiveSelectedSiteId;
+  const selectedSite = useMemo(
+    () => (siteId ? sites.find((s) => s.id === siteId) : undefined),
+    [siteId, sites],
+  );
+  const isSiteReadOnly = selectedSite?.status === 'Completed';
 
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
@@ -114,7 +126,7 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const handleEditExpense = useCallback((expense: ExpenseItem) => {
-    router.push({ pathname: '/(app)/expenses/edit', params: { id: expense.id } } as never);
+    safePush(router, { pathname: '/(app)/expenses/edit', params: { id: expense.id } });
   }, []);
 
   const expenseKeyExtractor = useCallback((item: ExpenseItem) => item.id, []);
@@ -123,12 +135,17 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
     setExpenseToDelete(expense);
   }, []);
 
+  const deletingRef = useRef(false);
+
   const handleConfirmDelete = useCallback(async () => {
-    if (!expenseToDelete) return;
+    if (!expenseToDelete || deletingRef.current || isDeleting) return;
+    deletingRef.current = true;
     setIsDeleting(true);
+    const expId = expenseToDelete.id;
     const title = expenseToDelete.title;
     try {
-      await softDeleteExpense(expenseToDelete.id);
+      await softDeleteExpense(expId);
+      removeRouteFromHistory(`/(app)/expenses/${expId}`);
       setIsDeleting(false);
       setExpenseToDelete(null);
       setDeletedExpenseTitle(title);
@@ -137,8 +154,10 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
       setIsDeleting(false);
       const msg = err instanceof Error ? err.message : 'Failed to delete expense.';
       setDeleteError(msg);
+    } finally {
+      deletingRef.current = false;
     }
-  }, [expenseToDelete]);
+  }, [expenseToDelete, isDeleting]);
 
   const serverDateRange = useMemo(() => {
     const now = new Date();
@@ -270,7 +289,7 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
   const renderExpense = ({ item }: { item: ExpenseItem }) => (
     <ExpenseCard
       expense={item}
-      onPress={() => router.push(`/(app)/expenses/${item.id}` as any)}
+      onPress={() => safePush(router, `/(app)/expenses/${item.id}`)}
       onEdit={() => handleEditExpense(item)}
       onDelete={() => handleDeleteExpensePress(item)}
     />
@@ -311,8 +330,7 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
       <ScreenHeader
         title="Expenses"
         subtitle={siteId ? "Project expenses" : "All site expenses"}
-        showMenu={!initialSiteId}
-        showBack={Boolean(initialSiteId)}
+        showBack
         showSearch
       />
 
@@ -415,23 +433,15 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
                   <ActivityIndicator size="small" color={Colors.light.primary} />
                 </View>
               ) : loadMoreError ? (
-                <View style={{ paddingVertical: Spacing.md, alignItems: 'center', gap: 6 }}>
-                  <Text style={{ color: Colors.light.error, fontSize: 13 }}>{loadMoreError}</Text>
-                  <Pressable
+                <View style={{ paddingVertical: Spacing.md, alignItems: 'center', gap: Spacing.sm }}>
+                  <Text style={{ ...Typography.secondary, color: Colors.light.error }}>{loadMoreError}</Text>
+                  <AppButton
+                    title="Retry"
+                    variant="secondary"
+                    size="compact"
                     onPress={() => void loadMore()}
-                    accessibilityRole="button"
                     accessibilityLabel="Retry loading more expenses"
-                    style={{
-                      paddingHorizontal: Spacing.md,
-                      paddingVertical: 8,
-                      borderRadius: Radius.md,
-                      backgroundColor: Colors.light.surfaceMuted,
-                      borderWidth: 1,
-                      borderColor: Colors.light.border,
-                    }}
-                  >
-                    <Text style={{ color: Colors.light.primary, fontWeight: '600', fontSize: 13 }}>Retry</Text>
-                  </Pressable>
+                  />
                 </View>
               ) : null
             }
@@ -441,10 +451,10 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
                   icon={<IndianRupee size={48} color={Colors.light.textMuted} />}
                   title={expenses.length === 0 ? "No expenses found" : "No results matching criteria"}
                   description={expenses.length === 0
-                    ? (siteId ? "Record an expense for this site." : "Open a site to add expenses.")
+                    ? (siteId ? "Record an expense for this site." : "No expenses recorded across your sites yet.")
                     : "Try adjusting your search or filters to find what you're looking for."}
-                  actionLabel={expenses.length === 0 ? (siteId ? "Add Expense" : "Open Sites") : "Reset Filters"}
-                  onAction={expenses.length === 0 ? () => siteId ? router.push({ pathname: '/(app)/expenses/add', params: { siteId } }) : router.push('/(app)/sites') : () => {
+                  actionLabel={expenses.length === 0 ? undefined : "Reset Filters"}
+                  onAction={expenses.length === 0 ? undefined : () => {
                     setSearchQuery('');
                     setSelectedPeriod('All Time');
                     setSelectedCategory('All');
@@ -457,19 +467,21 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
         </>
       )}
 
-      {/* Floating + Add Expense Button */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Add Expense"
-        onPress={() =>
-          router.push(
-            { pathname: '/(app)/expenses/add', params: siteId ? { siteId } : {} } as never
-          )
-        }
-        style={({ pressed }) => [styles.fab, pressed && styles.fabPressed]}
-      >
-        <Plus size={26} color={Colors.light.onPrimary} strokeWidth={2.5} />
-      </Pressable>
+      {!isSiteReadOnly && (
+        <BottomActionBar aboveTabBar>
+          <AppButton
+            title="Add Expense"
+            onPress={() =>
+              safePush(
+                router,
+                { pathname: '/(app)/expenses/add', params: siteId ? { siteId } : {} }
+              )
+            }
+            icon={<Plus size={16} color={Colors.light.onPrimary} strokeWidth={2} />}
+            style={{ flex: 1 }}
+          />
+        </BottomActionBar>
+      )}
 
       {/* Confirm Delete Dialog */}
       <ConfirmDeleteDialog
@@ -511,29 +523,25 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
 const styles = StyleSheet.create({
   searchSection: {
     backgroundColor: Colors.light.background,
-    paddingTop: Spacing.md,
+    paddingTop: Spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: Colors.light.borderSubtle,
   },
   searchBar: {
-    marginHorizontal: Spacing.lg,
-    marginBottom: Spacing.md,
+    marginHorizontal: LayoutTokens.screenHorizontal,
+    marginBottom: Spacing.smd,
   },
   filterWrapper: {
     marginBottom: Spacing.sm,
   },
   dateRangeContainer: {
     flexDirection: 'row',
-    gap: Spacing.md,
-    marginHorizontal: Spacing.lg,
-    marginBottom: Spacing.md,
+    gap: Spacing.smd,
+    marginHorizontal: LayoutTokens.screenHorizontal,
+    marginBottom: Spacing.smd,
   },
   dateInputWrapper: {
     flex: 1,
-  },
-  loadingContainer: {
-    padding: Spacing.lg,
-    gap: Spacing.md,
   },
   centerContainer: {
     flex: 1,
@@ -545,27 +553,11 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing['2xl'],
   },
   listContent: {
-    paddingBottom: 96,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.lg,
+    paddingBottom: Spacing.xl,
+    paddingHorizontal: LayoutTokens.screenHorizontal,
+    paddingTop: Spacing.md,
   },
   listHeaderContainer: {
     marginBottom: Spacing.sm,
-  },
-  fab: {
-    position: 'absolute',
-    right: Spacing.lg,
-    bottom: Spacing.lg,
-    width: 56,
-    height: 56,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.light.brand,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...Shadows.lg,
-  },
-  fabPressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.96 }],
   },
 });

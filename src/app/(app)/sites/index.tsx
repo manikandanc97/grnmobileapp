@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,13 +6,12 @@ import {
   FlatList,
   RefreshControl,
   Pressable,
-  Modal,
   Platform,
   ActivityIndicator,
 } from 'react-native';
-import { Plus, ChevronDown, Check, X } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChevronDown, Check, Plus } from 'lucide-react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { safePush, removeRouteFromHistory } from '@/lib/navigationHistory';
 import { SiteItem } from '@/types/dashboard';
 
 import { SiteCard } from '@/components/dashboard/SiteCard';
@@ -29,15 +28,17 @@ import { ErrorState } from '@/components/ui/ErrorState';
 import { SitesListSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { BottomActionBar } from '@/components/ui/BottomActionBar';
+import { AppButton } from '@/components/ui/Button';
 import { parseAppError } from '@/lib/errorHandler';
-import { Colors, Spacing, Radius, Shadows, Typography, TouchTargets } from '@/constants/theme';
+import { Colors, LayoutTokens, Spacing, Radius, Shadows, Typography, TouchTargets } from '@/constants/theme';
 
 type SiteFilterOption = 'All' | 'In Progress' | 'Active' | 'On Hold' | 'Completed';
 const SITE_FILTER_OPTIONS: SiteFilterOption[] = ['All', 'In Progress', 'Active', 'On Hold', 'Completed'];
 
 export default function SitesListScreen() {
   const { filter } = useLocalSearchParams<{ filter?: string }>();
-  const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   useEffect(() => {
@@ -82,6 +83,7 @@ export default function SitesListScreen() {
 
   const [siteToDelete, setSiteToDelete] = useState<SiteItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const deletingRef = useRef(false);
   const [showDeleteSuccess, setShowDeleteSuccess] = useState(false);
   const [deletedSiteName, setDeletedSiteName] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -109,11 +111,11 @@ export default function SitesListScreen() {
   }, [sites, searchQuery, activeFilter]);
 
   const handleSitePress = useCallback((site: SiteItem) => {
-    router.push({ pathname: '/(app)/sites/[id]', params: { id: site.id } });
+    safePush(router, { pathname: '/(app)/sites/[id]', params: { id: site.id } });
   }, []);
 
   const handleEditSite = useCallback((site: SiteItem) => {
-    router.push({ pathname: '/(app)/sites/edit', params: { id: site.id } });
+    safePush(router, { pathname: '/(app)/sites/edit', params: { id: site.id } });
   }, []);
 
   const handleDeleteSitePress = useCallback((site: SiteItem) => {
@@ -135,11 +137,14 @@ export default function SitesListScreen() {
   );
 
   const handleConfirmDelete = async () => {
-    if (!siteToDelete) return;
+    if (!siteToDelete || deletingRef.current || isDeleting) return;
+    deletingRef.current = true;
     setIsDeleting(true);
+    const siteId = siteToDelete.id;
     const siteName = siteToDelete.name;
     try {
-      await softDeleteSite(siteToDelete.id);
+      await softDeleteSite(siteId);
+      removeRouteFromHistory(`/(app)/sites/${siteId}`);
       setIsDeleting(false);
       setSiteToDelete(null);
       setDeletedSiteName(siteName);
@@ -148,11 +153,13 @@ export default function SitesListScreen() {
       setIsDeleting(false);
       const msg = err instanceof Error ? err.message : 'Failed to delete site.';
       setDeleteError(msg);
+    } finally {
+      deletingRef.current = false;
     }
   };
 
   const handleAddSitePress = () => {
-    router.push('/(app)/sites/add');
+    safePush(router, '/(app)/sites/add');
   };
 
   const activeCount = useMemo(
@@ -164,7 +171,6 @@ export default function SitesListScreen() {
     <ScreenWrapper>
       <ScreenHeader
         title="Sites"
-        showMenu
         subtitle={
           activeCount > 0
             ? `${activeCount} Active Project${activeCount === 1 ? '' : 's'}`
@@ -246,23 +252,15 @@ export default function SitesListScreen() {
                   <ActivityIndicator size="small" color={Colors.light.primary} />
                 </View>
               ) : loadMoreError ? (
-                <View style={{ paddingVertical: Spacing.md, alignItems: 'center', gap: 6 }}>
-                  <Text style={{ color: Colors.light.error, fontSize: 13 }}>{loadMoreError}</Text>
-                  <Pressable
+                <View style={{ paddingVertical: Spacing.md, alignItems: 'center', gap: Spacing.sm }}>
+                  <Text style={{ ...Typography.secondary, color: Colors.light.error }}>{loadMoreError}</Text>
+                  <AppButton
+                    title="Retry"
+                    variant="secondary"
+                    size="compact"
                     onPress={() => void loadMore()}
-                    accessibilityRole="button"
                     accessibilityLabel="Retry loading more sites"
-                    style={{
-                      paddingHorizontal: Spacing.md,
-                      paddingVertical: 8,
-                      borderRadius: Radius.md,
-                      backgroundColor: Colors.light.surfaceMuted,
-                      borderWidth: 1,
-                      borderColor: Colors.light.border,
-                    }}
-                  >
-                    <Text style={{ color: Colors.light.primary, fontWeight: '600', fontSize: 13 }}>Retry</Text>
-                  </Pressable>
+                  />
                 </View>
               ) : null
             }
@@ -271,13 +269,13 @@ export default function SitesListScreen() {
                 title={sites.length === 0 ? 'No sites added yet' : 'No sites found'}
                 description={
                   sites.length === 0
-                    ? 'Tap the + button below to register your first project.'
+                    ? 'Tap "Add Site" below to register your first project.'
                     : 'Try adjusting your search query.'
                 }
-                actionLabel={sites.length === 0 ? 'Add Site' : 'Clear filters'}
+                actionLabel={sites.length === 0 ? undefined : 'Clear filters'}
                 onAction={
                   sites.length === 0
-                    ? handleAddSitePress
+                    ? undefined
                     : () => {
                         setSearchQuery('');
                         setUserFilter('All');
@@ -289,15 +287,14 @@ export default function SitesListScreen() {
         </>
       )}
 
-      {/* Floating + Add Site Button */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Add Site"
-        onPress={handleAddSitePress}
-        style={({ pressed }) => [styles.fab, pressed && styles.fabPressed]}
-      >
-        <Plus size={26} color={Colors.light.onPrimary} strokeWidth={2.5} />
-      </Pressable>
+      <BottomActionBar aboveTabBar>
+        <AppButton
+          title="Add Site"
+          onPress={handleAddSitePress}
+          icon={<Plus size={16} color={Colors.light.onPrimary} strokeWidth={2} />}
+          style={{ flex: 1 }}
+        />
+      </BottomActionBar>
 
       <ConfirmDeleteDialog
         visible={!!siteToDelete}
@@ -331,51 +328,35 @@ export default function SitesListScreen() {
       />
 
       {/* Status Filter Select Modal */}
-      <Modal
+      <BottomSheetModal
         visible={filterModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setFilterModalVisible(false)}
+        title="Filter Sites"
+        onClose={() => setFilterModalVisible(false)}
+        closeAccessibilityLabel="Close filter selector"
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable style={styles.modalDismiss} onPress={() => setFilterModalVisible(false)} />
-          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Filter Sites</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close filter selector"
-                onPress={() => setFilterModalVisible(false)}
-                style={styles.closeBtn}
-              >
-                <X size={20} color={Colors.light.textSecondary} />
-              </Pressable>
-            </View>
-            {SITE_FILTER_OPTIONS.map((opt) => {
-              const active = opt === activeFilter;
+        {SITE_FILTER_OPTIONS.map((opt) => {
+          const active = opt === activeFilter;
 
-              return (
-                <Pressable
-                  key={opt}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setUserFilter(opt);
-                    setFilterModalVisible(false);
-                  }}
-                  style={({ pressed }) => [
-                    styles.optionRow,
-                    active && styles.optionRowActive,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={[styles.optionName, active && styles.optionNameActive]}>{opt}</Text>
-                  {active && <Check size={18} color={Colors.light.brand} />}
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-      </Modal>
+          return (
+            <Pressable
+              key={opt}
+              accessibilityRole="button"
+              onPress={() => {
+                setUserFilter(opt);
+                setFilterModalVisible(false);
+              }}
+              style={({ pressed }) => [
+                styles.optionRow,
+                active && styles.optionRowActive,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.optionName, active && styles.optionNameActive]}>{opt}</Text>
+              {active && <Check size={18} color={Colors.light.brand} />}
+            </Pressable>
+          );
+        })}
+      </BottomSheetModal>
     </ScreenWrapper>
   );
 }
@@ -384,8 +365,8 @@ const styles = StyleSheet.create({
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: Spacing.md,
+    gap: Spacing.sm,
+    paddingHorizontal: LayoutTokens.screenHorizontal,
     paddingTop: Spacing.sm,
     paddingBottom: Spacing.sm,
   },
@@ -396,7 +377,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 12,
+    paddingHorizontal: Spacing.smd,
     height: TouchTargets.min,
     borderRadius: Radius.md,
     backgroundColor: Colors.light.surface,
@@ -412,64 +393,26 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.75,
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: Colors.light.backdrop,
-    justifyContent: 'flex-end',
-  },
-  modalDismiss: {
-    flex: 1,
-  },
-  modalSheet: {
-    backgroundColor: Colors.light.surface,
-    borderTopLeftRadius: Radius.xl,
-    borderTopRightRadius: Radius.xl,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.border,
-    marginBottom: Spacing.sm,
-  },
-  modalTitle: {
-    ...Typography.sectionTitle,
-    color: Colors.light.text,
-  },
-  closeBtn: {
-    width: TouchTargets.min,
-    height: TouchTargets.min,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 14,
-    paddingHorizontal: 12,
+    minHeight: TouchTargets.min,
+    paddingVertical: Spacing.smd,
+    paddingHorizontal: Spacing.smd,
     borderRadius: Radius.md,
-    marginBottom: 4,
+    marginBottom: Spacing.xs,
   },
   optionRowActive: {
     backgroundColor: Colors.light.brandBg,
   },
   optionName: {
     ...Typography.cardTitle,
-    fontSize: 15,
     color: Colors.light.text,
   },
   optionNameActive: {
     color: Colors.light.brand,
     fontWeight: '700',
-  },
-  loadingContainer: {
-    paddingHorizontal: Spacing.md,
-    gap: 10,
   },
   centerContainer: {
     flex: 1,
@@ -477,24 +420,8 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
   },
   listContent: {
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: LayoutTokens.screenHorizontal,
     paddingTop: 2,
     paddingBottom: 96,
-  },
-  fab: {
-    position: 'absolute',
-    right: Spacing.lg,
-    bottom: Spacing.lg,
-    width: 56,
-    height: 56,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.light.brand,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...Shadows.lg,
-  },
-  fabPressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.96 }],
   },
 });

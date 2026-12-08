@@ -1,11 +1,15 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { router } from 'expo-router';
-import { Plus, Coins, IndianRupee } from 'lucide-react-native';
+import { safePush } from '@/lib/navigationHistory';
+import { Plus, Coins, IndianRupee, BookOpen } from 'lucide-react-native';
 import { BudgetSummary } from '@/lib/finance';
 import { CashTransactionRow, CashBookSummary } from '@/services/cashBook';
 import { ExpenseWithSite } from '@/services/expenses';
-import { formatDateHuman } from '@/lib/dateUtils';
+import { ExpenseCategory, PaymentStatus } from '@/types/dashboard';
+import { CashTransactionCard } from '@/components/cashBook/CashTransactionCard';
+import { ExpenseCard } from '@/components/expenses/ExpenseCard';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Money } from '@/components/ui/Money';
 import { Button } from '@/components/ui/Button';
 import { UiStyles } from '@/constants/uiStyles';
@@ -15,6 +19,7 @@ import { SiteCostCashTabSkeleton } from '@/components/skeletons/DetailAndFormSke
 interface SiteCostCashTabProps {
   siteId: string;
   siteName: string;
+  isSiteReadOnly?: boolean;
   budgetSummary: BudgetSummary | null | undefined;
   cashSummary: CashBookSummary | null | undefined;
   cashTransactions: CashTransactionRow[];
@@ -32,11 +37,16 @@ interface SiteCostCashTabProps {
   onLoadMoreExpenses?: () => void;
   onOpenAddExpense: () => void;
   onOpenEditExpense: (exp: ExpenseWithSite) => void;
+  onRequestDeleteExpense?: (exp: ExpenseWithSite) => void;
+  onOpenCashEntry: () => void;
+  onOpenEditCash?: (tx: CashTransactionRow) => void;
+  onRequestDeleteCash?: (tx: CashTransactionRow) => void;
 }
 
 export function SiteCostCashTab({
   siteId,
   siteName,
+  isSiteReadOnly = false,
   budgetSummary,
   cashSummary,
   cashTransactions,
@@ -54,6 +64,10 @@ export function SiteCostCashTab({
   onLoadMoreExpenses,
   onOpenAddExpense,
   onOpenEditExpense,
+  onRequestDeleteExpense,
+  onOpenCashEntry,
+  onOpenEditCash,
+  onRequestDeleteCash,
 }: SiteCostCashTabProps) {
   if (loading) {
     return <SiteCostCashTabSkeleton />;
@@ -103,13 +117,15 @@ export function SiteCostCashTab({
 
       <View style={styles.moduleSection}>
         <View style={styles.sectionHeaderRow}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Coins size={18} color={Colors.light.success} style={{ marginRight: 6 }} />
+          <View style={styles.sectionTitleWrap}>
+            <Coins size={18} color={Colors.light.success} strokeWidth={2} />
             <Text style={styles.sectionTitle}>Site Petty Cash Book</Text>
           </View>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="View full Cash Book ledger"
             onPress={() =>
-              router.push({
+              safePush(router, {
                 pathname: '/(app)/cash-book',
                 params: { siteId, siteName },
               })
@@ -125,17 +141,14 @@ export function SiteCostCashTab({
               <Text style={styles.cashOnHandLabel}>Cash on Hand</Text>
               <Money amount={cashSummary?.cashOnHand ?? 0} style={styles.cashOnHandValue} />
             </View>
-            <Button
-              title="Cash Entry"
-              onPress={() =>
-                router.push({
-                  pathname: '/(app)/cash-book/add',
-                  params: { siteId, siteName },
-                })
-              }
-              icon={<Plus size={15} color={Colors.light.surface} />}
-              style={{ height: 38, paddingHorizontal: 12 }}
-            />
+            {!isSiteReadOnly && (
+              <Button
+                title="Cash Entry"
+                size="compact"
+                onPress={onOpenCashEntry}
+                icon={<Plus size={15} color={Colors.light.surface} strokeWidth={2} />}
+              />
+            )}
           </View>
 
           <View style={styles.cashFlowRow}>
@@ -148,58 +161,62 @@ export function SiteCostCashTab({
               <Money amount={cashSummary?.totalOutward ?? 0} style={styles.cashOutwardVal} />
             </View>
           </View>
-
-          {cashTransactions.length > 0 && (
-            <View style={styles.recentTxList}>
-              <Text style={styles.recentTxTitle}>Cash Transactions ({cashTransactions.length})</Text>
-              {cashTransactions.map((tx) => (
-                <View key={tx.id} style={styles.recentTxItem}>
-                  <View style={styles.recentTxLeft}>
-                    <Text style={styles.recentTxParticulars} numberOfLines={1}>
-                      {tx.particulars}
-                    </Text>
-                    <Text style={styles.recentTxDate}>
-                      {formatDateHuman(tx.transaction_date)}
-                    </Text>
-                  </View>
-                  <Text
-                    style={[
-                      styles.recentTxAmount,
-                      tx.transaction_type === 'INWARD' ? styles.txInward : styles.txOutward,
-                    ]}
-                  >
-                    {tx.transaction_type === 'INWARD' ? '+ ' : '- '}₹
-                    {tx.amount.toLocaleString('en-IN')}
-                  </Text>
-                </View>
-              ))}
-              {(hasMoreCash || loadingMoreCash || loadMoreCashError) && onLoadMoreCash && (
-                <View style={{ alignItems: 'center', paddingTop: Spacing.xs, gap: 6 }}>
-                  {loadMoreCashError ? (
-                    <Text style={{ color: Colors.light.error, fontSize: 12 }}>{loadMoreCashError}</Text>
-                  ) : null}
-                  <Button
-                    title={loadingMoreCash ? 'Loading...' : loadMoreCashError ? 'Retry Load More' : 'Load More Cash Entries'}
-                    variant="outline"
-                    disabled={Boolean(loadingMoreCash)}
-                    onPress={onLoadMoreCash}
-                  />
-                </View>
-              )}
-            </View>
-          )}
         </View>
+
+        {cashTransactions.length === 0 ? (
+          <View style={styles.emptyCardWrap}>
+            <EmptyState
+              icon={<BookOpen size={36} color={Colors.light.textMuted} strokeWidth={2} />}
+              title="No cash transactions"
+              description={`No petty cash entries recorded for ${siteName} yet.`}
+            />
+          </View>
+        ) : (
+          <View style={styles.cardsList}>
+            <Text style={styles.recentTxTitle}>Cash Transactions ({cashTransactions.length})</Text>
+            {cashTransactions.map((tx) => (
+              <CashTransactionCard
+                key={tx.id}
+                transaction={tx}
+                showRunningBalance={false}
+                onEdit={!isSiteReadOnly && onOpenEditCash ? () => onOpenEditCash(tx) : undefined}
+                onDelete={!isSiteReadOnly && onRequestDeleteCash ? () => onRequestDeleteCash(tx) : undefined}
+              />
+            ))}
+            {(hasMoreCash || loadingMoreCash || loadMoreCashError) && onLoadMoreCash && (
+              <View style={styles.loadMoreWrap}>
+                {loadMoreCashError ? (
+                  <Text style={styles.loadMoreError}>{loadMoreCashError}</Text>
+                ) : null}
+                <Button
+                  title={
+                    loadingMoreCash
+                      ? 'Loading...'
+                      : loadMoreCashError
+                        ? 'Retry Load More'
+                        : 'Load More Cash Entries'
+                  }
+                  variant="outline"
+                  disabled={Boolean(loadingMoreCash)}
+                  onPress={onLoadMoreCash}
+                />
+              </View>
+            )}
+          </View>
+        )}
       </View>
 
       <View style={styles.moduleSection}>
         <View style={styles.sectionHeaderRow}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <IndianRupee size={18} color={Colors.light.error} style={{ marginRight: 6 }} />
+          <View style={styles.sectionTitleWrap}>
+            <IndianRupee size={18} color={Colors.light.error} strokeWidth={2} />
             <Text style={styles.sectionTitle}>Project Expenses & Bills</Text>
           </View>
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="View all site expenses"
             onPress={() =>
-              router.push({
+              safePush(router, {
                 pathname: '/(app)/expenses',
                 params: { siteId },
               })
@@ -220,50 +237,70 @@ export function SiteCostCashTab({
                   : 'All Bills Paid'}
               </Text>
             </View>
-            <Button
-              title="Add Expense"
-              onPress={onOpenAddExpense}
-              icon={<Plus size={15} color={Colors.light.surface} />}
-              style={{ height: 38, paddingHorizontal: 12 }}
+            {!isSiteReadOnly && (
+              <Button
+                title="Add Expense"
+                size="compact"
+                onPress={onOpenAddExpense}
+                icon={<Plus size={15} color={Colors.light.surface} strokeWidth={2} />}
+              />
+            )}
+          </View>
+        </View>
+
+        {siteExpenses.length === 0 ? (
+          <View style={styles.emptyCardWrap}>
+            <EmptyState
+              icon={<IndianRupee size={36} color={Colors.light.textMuted} strokeWidth={2} />}
+              title="No expenses recorded"
+              description={`No project expenses or bills recorded for ${siteName} yet.`}
             />
           </View>
-
-          {siteExpenses.length > 0 && (
-            <View style={styles.recentTxList}>
-              <Text style={styles.recentTxTitle}>Project Expenses ({siteExpenses.length})</Text>
-              {siteExpenses.map((exp) => (
-                <Pressable
-                  key={exp.id}
-                  style={styles.recentTxItem}
-                  onPress={() => onOpenEditExpense(exp)}
-                >
-                  <View style={styles.recentTxLeft}>
-                    <Text style={styles.recentTxParticulars} numberOfLines={1}>
-                      {exp.title}
-                    </Text>
-                    <Text style={styles.recentTxDate}>
-                      {exp.category} • {exp.payment_status}
-                    </Text>
-                  </View>
-                  <Money amount={exp.amount} style={styles.recentTxExpenseVal} />
-                </Pressable>
-              ))}
-              {(hasMoreExpenses || loadingMoreExpenses || loadMoreExpensesError) && onLoadMoreExpenses && (
-                <View style={{ alignItems: 'center', paddingTop: Spacing.xs, gap: 6 }}>
-                  {loadMoreExpensesError ? (
-                    <Text style={{ color: Colors.light.error, fontSize: 12 }}>{loadMoreExpensesError}</Text>
-                  ) : null}
-                  <Button
-                    title={loadingMoreExpenses ? 'Loading...' : loadMoreExpensesError ? 'Retry Load More' : 'Load More Expenses'}
-                    variant="outline"
-                    disabled={Boolean(loadingMoreExpenses)}
-                    onPress={onLoadMoreExpenses}
-                  />
-                </View>
-              )}
-            </View>
-          )}
-        </View>
+        ) : (
+          <View style={styles.cardsList}>
+            <Text style={styles.recentTxTitle}>Project Expenses ({siteExpenses.length})</Text>
+            {siteExpenses.map((exp) => (
+              <ExpenseCard
+                key={exp.id}
+                expense={{
+                  id: exp.id,
+                  title: exp.title,
+                  amount: exp.amount || 0,
+                  category: exp.category as ExpenseCategory,
+                  siteId: exp.site_id,
+                  siteName,
+                  expenseDate: exp.expense_date,
+                  vendor: exp.vendor ?? '',
+                  paymentStatus: exp.payment_status as PaymentStatus,
+                  reference: exp.reference ?? undefined,
+                  notes: exp.notes ?? undefined,
+                }}
+                onPress={() => safePush(router, `/(app)/expenses/${exp.id}`)}
+                onEdit={!isSiteReadOnly ? () => onOpenEditExpense(exp) : undefined}
+                onDelete={!isSiteReadOnly && onRequestDeleteExpense ? () => onRequestDeleteExpense(exp) : undefined}
+              />
+            ))}
+            {(hasMoreExpenses || loadingMoreExpenses || loadMoreExpensesError) && onLoadMoreExpenses && (
+              <View style={styles.loadMoreWrap}>
+                {loadMoreExpensesError ? (
+                  <Text style={styles.loadMoreError}>{loadMoreExpensesError}</Text>
+                ) : null}
+                <Button
+                  title={
+                    loadingMoreExpenses
+                      ? 'Loading...'
+                      : loadMoreExpensesError
+                        ? 'Retry Load More'
+                        : 'Load More Expenses'
+                  }
+                  variant="outline"
+                  disabled={Boolean(loadingMoreExpenses)}
+                  onPress={onLoadMoreExpenses}
+                />
+              </View>
+            )}
+          </View>
+        )}
       </View>
     </View>
   );
@@ -300,7 +337,7 @@ const styles = StyleSheet.create({
   },
   progressTrack: {
     height: 8,
-    backgroundColor: Colors.light.border,
+    backgroundColor: Colors.light.surfaceMuted,
     borderRadius: Radius.full,
     overflow: 'hidden',
     marginTop: Spacing.sm,
@@ -322,34 +359,46 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   costSplitLabel: {
-    fontSize: 10,
+    ...Typography.caption,
     color: Colors.light.textSecondary,
   },
   costSplitValue: {
-    ...Typography.caption,
+    ...Typography.secondary,
     fontWeight: '700',
     color: Colors.light.text,
     marginTop: 2,
   },
   moduleSection: {
-    marginBottom: Spacing.md,
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.sm,
+  },
+  sectionTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs + 2,
   },
   sectionTitle: {
-    ...UiStyles.sectionTitle,
-    marginBottom: 0,
+    ...Typography.sectionTitle,
+    fontSize: 15,
+    fontWeight: '700',
+    color: Colors.light.text,
   },
   seeAllText: {
     ...Typography.caption,
     fontWeight: '700',
-    color: Colors.light.primary,
+    color: Colors.light.brand,
   },
   cashBookCard: {
+    ...UiStyles.card,
+    padding: Spacing.md,
+    ...Shadows.sm,
+  },
+  expenseSummaryCard: {
     ...UiStyles.card,
     padding: Spacing.md,
     ...Shadows.sm,
@@ -358,101 +407,71 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.md,
   },
   cashOnHandLabel: {
     ...Typography.caption,
     color: Colors.light.textSecondary,
-    fontWeight: '600',
   },
   cashOnHandValue: {
-    fontSize: 22,
+    ...Typography.sectionTitle,
+    fontSize: 20,
     fontWeight: '700',
     color: Colors.light.text,
     marginTop: 2,
   },
   pendingExpenseLabel: {
-    fontSize: 11,
+    ...Typography.caption,
+    color: Colors.light.warning,
     fontWeight: '600',
-    color: Colors.light.error,
     marginTop: 2,
   },
   cashFlowRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: Colors.light.surfaceMuted,
-    padding: 10,
-    borderRadius: Radius.md,
-    marginBottom: Spacing.md,
+    marginTop: Spacing.md,
+    paddingTop: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.borderSubtle,
   },
   cashFlowCol: {
     flex: 1,
   },
   cashFlowLabel: {
-    fontSize: 10,
+    ...Typography.caption,
     color: Colors.light.textSecondary,
   },
   cashInwardVal: {
-    ...Typography.caption,
+    ...Typography.secondary,
     fontWeight: '700',
     color: Colors.light.success,
     marginTop: 2,
   },
   cashOutwardVal: {
-    ...Typography.caption,
+    ...Typography.secondary,
     fontWeight: '700',
     color: Colors.light.error,
     marginTop: 2,
   },
-  recentTxList: {
-    paddingTop: Spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: Colors.light.borderSubtle,
+  cardsList: {
+    gap: Spacing.xs,
+  },
+  emptyCardWrap: {
+    ...UiStyles.card,
+    ...Shadows.sm,
   },
   recentTxTitle: {
     ...Typography.caption,
     fontWeight: '700',
-    color: Colors.light.textMuted,
-    marginBottom: 8,
+    color: Colors.light.textSecondary,
+    marginBottom: Spacing.xs,
   },
-  recentTxItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  loadMoreWrap: {
     alignItems: 'center',
-    paddingVertical: 6,
+    paddingTop: Spacing.xs,
+    gap: Spacing.xs + 2,
   },
-  recentTxLeft: {
-    flex: 1,
-    marginRight: 12,
-  },
-  recentTxParticulars: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.light.text,
-  },
-  recentTxDate: {
-    fontSize: 10,
-    color: Colors.light.textMuted,
-    marginTop: 2,
-  },
-  recentTxAmount: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  recentTxExpenseVal: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.light.text,
-  },
-  txInward: {
-    color: Colors.light.success,
-  },
-  txOutward: {
+  loadMoreError: {
+    ...Typography.caption,
     color: Colors.light.error,
-  },
-  expenseSummaryCard: {
-    ...UiStyles.card,
-    padding: Spacing.md,
-    ...Shadows.sm,
   },
 });

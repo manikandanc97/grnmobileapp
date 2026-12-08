@@ -23,6 +23,8 @@ export interface SignOutConfirmDialogProps {
   userName?: string;
   /** Optional user email */
   userEmail?: string;
+  /** Optional count of unsynchronized offline operations */
+  pendingOfflineCount?: number;
   /** Loading state while sign out mutation is active */
   loading?: boolean;
   /** Callback fired when user confirms sign out */
@@ -37,6 +39,7 @@ export function SignOutConfirmDialog({
   visible,
   userName,
   userEmail,
+  pendingOfflineCount = 0,
   loading = false,
   onConfirm,
   onCancel,
@@ -185,6 +188,14 @@ export function SignOutConfirmDialog({
             You can sign in again whenever you need to manage your sites.
           </Text>
 
+          {pendingOfflineCount > 0 && (
+            <View style={styles.pendingWarningBox} accessibilityRole="alert">
+              <Text style={styles.pendingWarningText}>
+                You have {pendingOfflineCount} unsynchronized offline change{pendingOfflineCount === 1 ? '' : 's'}. They will remain safely queued on this device for your account until you sign back in and sync.
+              </Text>
+            </View>
+          )}
+
           {/* Active User Account Snippet */}
           {(userName || userEmail) && (
             <View style={styles.accountCard}>
@@ -300,6 +311,22 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 19,
     marginBottom: Spacing.lg,
+  },
+  pendingWarningBox: {
+    width: '100%',
+    backgroundColor: Colors.light.warningBg,
+    borderWidth: 1,
+    borderColor: Colors.light.accent,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.smd,
+    paddingVertical: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
+  pendingWarningText: {
+    ...Typography.caption,
+    color: Colors.light.warning,
+    textAlign: 'center',
+    lineHeight: 18,
   },
   accountCard: {
     width: '100%',

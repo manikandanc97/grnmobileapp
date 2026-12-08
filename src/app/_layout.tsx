@@ -13,7 +13,7 @@ import { OfflineBanner } from '@/components/ui/OfflineBanner';
 import { AppLockProvider } from '@/providers/AppLockProvider';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { AppDialogHost } from '@/components/ui/AppDialogHost';
-import { Colors } from '@/constants/theme';
+import { ButtonTokens, Colors, Typography } from '@/constants/theme';
 
 LogBox.ignoreLogs([
   '"shadow*" style props are deprecated',
@@ -125,13 +125,14 @@ const styles = StyleSheet.create({
   },
   errorBoundaryRetryBtn: {
     backgroundColor: Colors.light.brand,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 8,
+    minHeight: ButtonTokens.standardHeight,
+    paddingHorizontal: ButtonTokens.paddingHorizontal,
+    borderRadius: ButtonTokens.borderRadius,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   errorBoundaryRetryText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 14,
+    ...Typography.button,
+    color: Colors.light.onPrimary,
   },
 });

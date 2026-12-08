@@ -5,6 +5,7 @@ import dayjs from 'dayjs';
 import { CheckCircle2, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import { SiteItem, MaterialItem } from '@/types/dashboard';
 import { ExpenseWithSite } from '@/services/expenses';
+import { CashTransactionRow } from '@/services/cashBook';
 import {
   getTodayLocalDateStr,
   getYesterdayLocalDateStr,
@@ -34,6 +35,11 @@ interface SiteDetailsDialogsProps {
   isDeletingExpense: boolean;
   onConfirmDeleteExpense: () => void;
   onCancelDeleteExpense: () => void;
+  // Delete cash transaction
+  cashToDelete?: CashTransactionRow | null;
+  isDeletingCash?: boolean;
+  onConfirmDeleteCash?: () => void;
+  onCancelDeleteCash?: () => void;
   // Delete role
   roleToDelete: { key: string; label: string } | null;
   isDeletingRole: boolean;
@@ -86,6 +92,10 @@ export function SiteDetailsDialogs({
   isDeletingExpense,
   onConfirmDeleteExpense,
   onCancelDeleteExpense,
+  cashToDelete,
+  isDeletingCash = false,
+  onConfirmDeleteCash,
+  onCancelDeleteCash,
   roleToDelete,
   isDeletingRole,
   onConfirmDeleteRole,
@@ -143,6 +153,22 @@ export function SiteDetailsDialogs({
         onConfirm={onConfirmDeleteExpense}
         onCancel={onCancelDeleteExpense}
       />
+
+      {onConfirmDeleteCash && onCancelDeleteCash && (
+        <ConfirmDeleteDialog
+          visible={Boolean(cashToDelete)}
+          title="Delete Transaction?"
+          message={
+            cashToDelete
+              ? `Delete "${cashToDelete.particulars}" (${cashToDelete.transaction_type === 'INWARD' ? '+' : '−'}${cashToDelete.amount})?\n\nThis will recalculate all affected balances.`
+              : ''
+          }
+          confirmText="Delete"
+          loading={isDeletingCash}
+          onConfirm={onConfirmDeleteCash}
+          onCancel={onCancelDeleteCash}
+        />
+      )}
 
       <ConfirmDeleteDialog
         visible={Boolean(roleToDelete)}

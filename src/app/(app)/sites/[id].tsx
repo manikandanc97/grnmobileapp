@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
-import { useLocalSearchParams, router, usePathname } from 'expo-router';
+import { useLocalSearchParams, router, usePathname, useNavigation } from 'expo-router';
 import { CheckCircle2, RotateCcw, ArrowLeft, Plus, ArrowRight, ShoppingCart } from 'lucide-react-native';
 
 import { useSiteDetails } from '@/hooks/useSites';
 import { useMaterials } from '@/hooks/useMaterials';
+import { useMaterialMovements } from '@/hooks/useMaterialMovements';
 import { useSiteLabor } from '@/hooks/useSiteLabor';
 import { useExpenses } from '@/hooks/useExpenses';
 import { useSiteBudget } from '@/hooks/useSiteBudget';
@@ -13,27 +14,19 @@ import { useSiteLabourState } from '@/hooks/useSiteLabourState';
 import { useSiteOperationsModals } from '@/hooks/useSiteOperationsModals';
 import { useSiteActions } from '@/hooks/useSiteActions';
 
-import { getMaterialMovements, computeSiteStockSummary, getSiteStockSummaryServer, MaterialStockSummary } from '@/services/materials';
-import { MaterialMovementRow } from '@/types/database';
+import { computeSiteStockSummary, getSiteStockSummaryServer, MaterialStockSummary } from '@/services/materials';
+import { CashTransactionRow, deleteCashTransaction } from '@/services/cashBook';
+import { useMasterData, mergeUniqueCategories, normalizeCategoryName } from '@/hooks/useMasterData';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
 import { dataSync } from '@/lib/dataSync';
-import { navigateBack } from '@/lib/navigationHistory';
+import { navigateBack, safePush, type StackNavigationLike } from '@/lib/navigationHistory';
 import { parseAppError } from '@/lib/errorHandler';
-import {
-  stepSiteDate,
-  filterSiteMaterials,
-  computeSiteExpenseTotals,
-  getSelectedDateExpenses,
-  getSelectedDateMaterials,
-  computeDailySpendMetrics,
-} from '@/lib/siteDetailsCalculations';
+import { stepSiteDate, filterSiteMaterials, computeSiteExpenseTotals, computeDailySpendMetrics } from '@/lib/siteDetailsCalculations';
 
 import { SiteRatesModal } from '@/components/sites/details/SiteRatesModal';
-import { SiteMaterialModal } from '@/components/sites/details/SiteMaterialModal';
 import { SiteLabourModal } from '@/components/sites/details/SiteLabourModal';
-import { SiteExpenseModal } from '@/components/sites/details/SiteExpenseModal';
 import { SiteOverviewTab } from '@/components/sites/details/SiteOverviewTab';
-import { SiteMaterialsTab } from '@/components/sites/details/SiteMaterialsTab';
+import { SiteMaterialsTab, MaterialTab } from '@/components/sites/details/SiteMaterialsTab';
 import { SiteLabourTab } from '@/components/sites/details/SiteLabourTab';
 import { SiteRatesTab } from '@/components/sites/details/SiteRatesTab';
 import { SiteCostCashTab } from '@/components/sites/details/SiteCostCashTab';
@@ -49,9 +42,10 @@ import {
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { AppTabs } from '@/components/ui/AppTabs';
+import { BottomActionBar } from '@/components/ui/BottomActionBar';
 import { Button } from '@/components/ui/Button';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
-import { Colors, Spacing, Typography, Radius } from '@/constants/theme';
+import { Colors, LayoutTokens, Spacing, Typography, Radius } from '@/constants/theme';
 
 type SiteTab = 'overview' | 'materials' | 'labor' | 'rates' | 'cost';
 
@@ -65,48 +59,89 @@ const SITE_TABS: { key: SiteTab; label: string }[] = [
 export default function SiteDetailsScreen() {
   const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   const pathname = usePathname();
+  const navigation = useNavigation();
 
   const [activeTab, setActiveTab] = useState<SiteTab>('overview');
-  const [materialSubTab, setMaterialSubTab] = useState<'stock' | 'history'>('stock');
+  const [materialSubTab, setMaterialSubTab] = useState<MaterialTab>('stock');
   const [materialSearchQuery, setMaterialSearchQuery] = useState('');
   const [debouncedMaterialSearch, setDebouncedMaterialSearch] = useState('');
   useEffect(() => {
     const t = setTimeout(() => setDebouncedMaterialSearch(materialSearchQuery.trim()), 250);
     return () => clearTimeout(t);
   }, [materialSearchQuery]);
-  const [materialMovements, setMaterialMovements] = useState<MaterialMovementRow[]>([]);
+  const { categories: masterCategories } = useMasterData();
+  const [materialCategory, setMaterialCategory] = useState<string>('All');
   const [serverStockSummary, setServerStockSummary] = useState<MaterialStockSummary[] | null>(null);
   const [showDatePickerModal, setShowDatePickerModal] = useState(false);
+  const [cashToDelete, setCashToDelete] = useState<CashTransactionRow | null>(null);
+  const [isDeletingCash, setIsDeletingCash] = useState(false);
 
   const { site, loading, error, isOffline, lastUpdated, refetch: refetchSite } = useSiteDetails(id);
   const {
     materials, loading: materialsLoading, loadingMore: loadingMoreMaterials,
     loadMoreError: loadMoreMaterialsError, hasMore: hasMoreMaterials,
     refetch: refetchMaterials, loadMore: loadMoreMaterials,
-  } = useMaterials(id, { paginated: true, pageSize: 10, searchQuery: debouncedMaterialSearch });
+  } = useMaterials(id, {
+    paginated: true,
+    pageSize: 10,
+    category: materialSubTab === 'history' ? materialCategory : undefined,
+    searchQuery: debouncedMaterialSearch,
+  });
   const { expenses: siteExpenses, summaryStats: expenseSummaryStats, loading: expensesLoading, loadingMore: loadingMoreExpenses, loadMoreError: loadMoreExpensesError, hasMore: hasMoreExpenses, refetch: refetchExpenses, loadMore: loadMoreExpenses } = useExpenses(id, { paginated: true, pageSize: 10 });
   const { budgetSummary, loading: budgetLoading, refetch: refetchBudget } = useSiteBudget(id, { site, siteLoading: loading, refetchSite, materials, materialsLoading, refetchMaterials, expenses: siteExpenses, expensesLoading, refetchExpenses, expenseTotalOverride: expenseSummaryStats?.totalAmount ?? null, materialsPaginated: true });
-  const { transactions: cashTransactions, summary: cashSummary, loading: cashLoading, loadingMore: loadingMoreCash, loadMoreError: loadMoreCashError, hasMore: hasMoreCash, loadMore: loadMoreCash } = useCashBook(id, undefined, { paginated: true, pageSize: 10 });
+  const { transactions: cashTransactions, summary: cashSummary, loading: cashLoading, loadingMore: loadingMoreCash, loadMoreError: loadMoreCashError, hasMore: hasMoreCash, refetch: refetchCashBook, loadMore: loadMoreCash } = useCashBook(id, undefined, { paginated: true, pageSize: 10 });
   const {
     labor, loading: laborLoading, refetch: refetchLabor, addLabor, editLabor, getRecentRates, selectedDate, setSelectedDate,
   } = useSiteLabor(id);
 
-  useEffect(() => {
+  const {
+    movements: materialMovements,
+    pagedMovements,
+    movementsLoading,
+    loadingMoreMovements,
+    loadMoreMovementsError,
+    hasMoreMovements,
+    loadMovements,
+    loadPagedMovements,
+    loadMoreMovements,
+  } = useMaterialMovements({
+    siteId: id,
+    searchQuery: debouncedMaterialSearch,
+    loadPaged: activeTab === 'materials' && materialSubTab === 'movements',
+  });
+
+  const loadStockSummary = useCallback(() => {
     if (!id) return;
-    let active = true;
-    const loadMovementsAndStock = (force = false) => {
-      getMaterialMovements(id, undefined, force).then((rows) => { if (active) setMaterialMovements(rows); }).catch(() => {});
-      getSiteStockSummaryServer(id).then((rows) => { if (active) setServerStockSummary(rows); }).catch(() => {});
-    };
-    loadMovementsAndStock(false);
-    const unsub = dataSync.subscribe('materials', () => loadMovementsAndStock(true));
-    return () => { active = false; unsub(); };
+    getSiteStockSummaryServer(id).then((rows) => { setServerStockSummary(rows); }).catch(() => {});
   }, [id]);
 
-  const siteStockList = useMemo(
-    () => serverStockSummary ?? computeSiteStockSummary(materials, materialMovements),
-    [serverStockSummary, materials, materialMovements]
+  useEffect(() => {
+    if (!id) return;
+    loadStockSummary();
+    const unsub = dataSync.subscribe('materials', loadStockSummary);
+    return () => { unsub(); };
+  }, [id, loadStockSummary]);
+
+  const materialCategories = useMemo(
+    () => ['All', ...mergeUniqueCategories(masterCategories, materials.map((m) => m.category))],
+    [masterCategories, materials],
   );
+
+  const siteStockList = useMemo(() => {
+    const base = serverStockSummary ?? computeSiteStockSummary(materials, materialMovements);
+    const q = materialSearchQuery.trim().toLowerCase();
+    const activeCatKey = normalizeCategoryName(materialCategory).toLowerCase();
+    return base.filter((item) => {
+      const matchesCat =
+        materialCategory === 'All' ||
+        normalizeCategoryName(item.category).toLowerCase() === activeCatKey;
+      const matchesSearch =
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q);
+      return matchesCat && matchesSearch;
+    });
+  }, [serverStockSummary, materials, materialMovements, materialSearchQuery, materialCategory]);
 
   const labourState = useSiteLabourState({
     siteId: id,
@@ -126,14 +161,22 @@ export default function SiteDetailsScreen() {
     refetchMaterials,
     refetchExpenses,
     refetchBudget,
+    refetchCashBook,
   });
 
-  const siteActions = useSiteActions({ site, from, refetchSite });
+  const siteActions = useSiteActions({
+    site,
+    from,
+    refetchSite,
+    navigation: navigation as unknown as StackNavigationLike,
+  });
 
-  const filteredMaterials = useMemo(
-    () => filterSiteMaterials(materials, materialSearchQuery),
-    [materials, materialSearchQuery]
-  );
+  const filteredMaterials = useMemo(() => {
+    const base = filterSiteMaterials(materials, materialSearchQuery);
+    if (materialCategory === 'All') return base;
+    const activeCatKey = normalizeCategoryName(materialCategory).toLowerCase();
+    return base.filter((m) => normalizeCategoryName(m.category).toLowerCase() === activeCatKey);
+  }, [materials, materialSearchQuery, materialCategory]);
 
   const { totalSiteExpenses, pendingSiteExpenses } = useMemo(() => {
     if (expenseSummaryStats) {
@@ -145,16 +188,12 @@ export default function SiteDetailsScreen() {
     return computeSiteExpenseTotals(siteExpenses);
   }, [expenseSummaryStats, siteExpenses]);
 
-  const selectedDateExpenses = useMemo(() => getSelectedDateExpenses(siteExpenses, selectedDate), [siteExpenses, selectedDate]);
-  const selectedDateMaterials = useMemo(() => getSelectedDateMaterials(materials, selectedDate), [materials, selectedDate]);
-
   const dailyMetrics = useMemo(
     () => computeDailySpendMetrics({
-      labor, selectedDateMaterials, selectedDateExpenses,
-      editingMaterialId: opsModals.editingMaterialId, matQuantity: opsModals.matQuantity,
-      matUnitPrice: opsModals.matUnitPrice, editingExpenseId: opsModals.editingExpenseId, expAmount: opsModals.expAmount,
+      labor, selectedDateMaterials: [], selectedDateExpenses: [],
+      editingMaterialId: null, matQuantity: '', matUnitPrice: '', editingExpenseId: null, expAmount: '',
     }),
-    [labor, selectedDateMaterials, selectedDateExpenses, opsModals.editingMaterialId, opsModals.matQuantity, opsModals.matUnitPrice, opsModals.editingExpenseId, opsModals.expAmount]
+    [labor],
   );
 
   const changeDate = (days: number) => {
@@ -166,21 +205,31 @@ export default function SiteDetailsScreen() {
   };
 
   const handleBack = useCallback(() => {
-    navigateBack(router, pathname, from === 'home' ? '/(app)' : '/(app)/sites');
-  }, [from, pathname]);
-
-  if (siteActions.isDeleted && siteActions.showDeleteSuccess) {
-    return (
-      <ScreenWrapper>
-        <SuccessDialog
-          visible={siteActions.showDeleteSuccess}
-          title="Site Deleted"
-          message={`"${siteActions.deletedSiteName || 'Site'}" has been removed from active projects.`}
-          buttonText="Done"
-          onClose={siteActions.handleDeleteSuccessClose}
-        />
-      </ScreenWrapper>
+    navigateBack(
+      router,
+      pathname,
+      from === 'home' ? '/(app)' : '/(app)/sites',
+      navigation as unknown as StackNavigationLike,
     );
+  }, [from, pathname, navigation]);
+
+  if (siteActions.isDeleted) {
+    if (siteActions.showDeleteSuccess) {
+      return (
+        <ScreenWrapper>
+          <SuccessDialog
+            visible={siteActions.showDeleteSuccess}
+            title="Site Deleted"
+            message={`"${siteActions.deletedSiteName || 'Site'}" has been removed from active projects.`}
+            buttonText="Done"
+            onClose={siteActions.handleDeleteSuccessClose}
+          />
+        </ScreenWrapper>
+      );
+    }
+    if (!site) {
+      return <ScreenWrapper>{null}</ScreenWrapper>;
+    }
   }
 
   const activeMainTab = activeTab === 'rates' ? 'labor' : activeTab;
@@ -200,7 +249,7 @@ export default function SiteDetailsScreen() {
         <ScreenHeader title="Site Details" subtitle="Loading project..." showBack onBack={handleBack} />
         {renderTabBar()}
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-          <SiteDetailsSkeleton activeTab={activeTab} materialSubTab={materialSubTab} />
+          <SiteDetailsSkeleton activeTab={activeTab} materialSubTab={materialSubTab === 'stock' ? 'stock' : 'history'} />
         </ScrollView>
       </ScreenWrapper>
     );
@@ -243,7 +292,7 @@ export default function SiteDetailsScreen() {
           <EntityActionMenu
             title={site.name}
             subtitle={`${site.type} • ${site.location}`}
-            onEdit={() => router.push({ pathname: '/(app)/sites/edit', params: { id: site.id } })}
+            onEdit={() => safePush(router, { pathname: '/(app)/sites/edit', params: { id: site.id } })}
             onDelete={() => siteActions.setShowConfirmDelete(true)}
             editLabel="Edit Site"
             deleteLabel="Delete Site"
@@ -298,28 +347,40 @@ export default function SiteDetailsScreen() {
 
         {activeTab === 'materials' && (
           <SiteMaterialsTab
-            siteId={site.id}
             siteName={site.name}
+            isSiteReadOnly={site.status === 'Completed'}
             materialsLoading={materialsLoading}
+            movementsLoading={movementsLoading}
             materialSubTab={materialSubTab}
             onChangeSubTab={setMaterialSubTab}
             siteStockList={siteStockList}
             filteredMaterials={filteredMaterials}
+            movements={pagedMovements}
             materialSearchQuery={materialSearchQuery}
             onChangeSearchQuery={setMaterialSearchQuery}
-            onOpenAddMaterial={opsModals.handleOpenAddMaterialModal}
-            onOpenEditMaterial={opsModals.handleOpenEditMaterialModal}
+            categories={materialCategories}
+            activeCategory={materialCategory}
+            onChangeCategory={setMaterialCategory}
+            onOpenEditMaterial={(mat) => safePush(router, { pathname: '/(app)/materials/edit', params: { id: mat.id, lockSite: '1' } })}
             onRequestDeleteMaterial={opsModals.setMaterialToDelete}
+            onMovementSaved={async () => {
+              loadStockSummary();
+              await loadMovements(true);
+              if (materialSubTab === 'movements') await loadPagedMovements();
+            }}
             hasMoreMaterials={hasMoreMaterials}
             loadingMoreMaterials={loadingMoreMaterials}
             loadMoreMaterialsError={loadMoreMaterialsError}
             onLoadMoreMaterials={() => void loadMoreMaterials()}
+            hasMoreMovements={hasMoreMovements}
+            loadingMoreMovements={loadingMoreMovements}
+            loadMoreMovementsError={loadMoreMovementsError}
+            onLoadMoreMovements={() => void loadMoreMovements()}
           />
         )}
 
         {activeTab === 'labor' && (
           <SiteLabourTab
-            siteId={site.id}
             selectedDate={selectedDate}
             labor={labor}
             laborLoading={laborLoading}
@@ -328,7 +389,6 @@ export default function SiteDetailsScreen() {
             todayLaborCost={dailyMetrics.todayLaborCost}
             onChangeDate={changeDate}
             onOpenDatePicker={() => setShowDatePickerModal(true)}
-            onOpenLabourModal={() => labourState.handleOpenLabourModal()}
           />
         )}
 
@@ -347,6 +407,7 @@ export default function SiteDetailsScreen() {
           <SiteCostCashTab
             siteId={site.id}
             siteName={site.name}
+            isSiteReadOnly={site.status === 'Completed'}
             budgetSummary={budgetSummary}
             cashSummary={cashSummary}
             cashTransactions={cashTransactions}
@@ -356,13 +417,18 @@ export default function SiteDetailsScreen() {
             hasMoreCash={hasMoreCash} loadingMoreCash={loadingMoreCash} loadMoreCashError={loadMoreCashError} onLoadMoreCash={() => void loadMoreCash()}
             hasMoreExpenses={hasMoreExpenses} loadingMoreExpenses={loadingMoreExpenses} loadMoreExpensesError={loadMoreExpensesError} onLoadMoreExpenses={() => void loadMoreExpenses()}
             loading={(budgetLoading && !budgetSummary) || (cashLoading && cashTransactions.length === 0 && !cashSummary) || (expensesLoading && siteExpenses.length === 0)}
-            onOpenAddExpense={opsModals.handleOpenAddExpenseModal} onOpenEditExpense={opsModals.handleOpenEditExpenseModal}
+            onOpenAddExpense={() => safePush(router, { pathname: '/(app)/expenses/add', params: { siteId: site.id } })}
+            onOpenEditExpense={(exp) => safePush(router, { pathname: '/(app)/expenses/edit', params: { id: exp.id, lockSite: '1' } })}
+            onRequestDeleteExpense={opsModals.setExpenseToDelete}
+            onOpenCashEntry={() => safePush(router, { pathname: '/(app)/cash-book/add', params: { siteId: site.id, siteName: site.name } })}
+            onOpenEditCash={(tx) => safePush(router, { pathname: '/(app)/cash-book/edit', params: { id: tx.id, siteId: site.id } })}
+            onRequestDeleteCash={setCashToDelete}
           />
         )}
       </ScrollView>
 
       {activeTab === 'labor' && (
-        <View style={styles.bottomActionBar}>
+        <BottomActionBar aboveTabBar>
           <Button
             title="Weekly Report"
             variant="outline"
@@ -375,24 +441,26 @@ export default function SiteDetailsScreen() {
             icon={<ArrowRight size={15} color={Colors.light.brand} />}
             style={{ flex: 1 }}
           />
-          <Button
-            title={dailyMetrics.todayWorkersCount > 0 ? 'Edit' : 'Add'}
-            onPress={() => labourState.handleOpenLabourModal()}
-            icon={<Plus size={16} color={Colors.light.onPrimary} />}
-            style={{ flex: 1 }}
-          />
-        </View>
+          {site.status !== 'Completed' && (
+            <Button
+              title={dailyMetrics.todayWorkersCount > 0 ? 'Edit' : 'Add'}
+              onPress={() => labourState.handleOpenLabourModal()}
+              icon={<Plus size={16} color={Colors.light.onPrimary} />}
+              style={{ flex: 1 }}
+            />
+          )}
+        </BottomActionBar>
       )}
 
-      {activeTab === 'materials' && (
-        <View style={styles.bottomActionBar}>
+      {activeTab === 'materials' && site.status !== 'Completed' && (
+        <BottomActionBar aboveTabBar>
           <Button
             title="Add Purchase"
-            onPress={() => opsModals.handleOpenAddMaterialModal()}
+            onPress={() => safePush(router, { pathname: '/(app)/materials/add', params: { siteId: site.id } })}
             icon={<ShoppingCart size={16} color={Colors.light.onPrimary} />}
             style={{ flex: 1 }}
           />
-        </View>
+        </BottomActionBar>
       )}
 
       <SiteRatesModal
@@ -406,29 +474,6 @@ export default function SiteDetailsScreen() {
         }
         onClose={labourState.handleCloseRatesModal}
         onSave={labourState.handleSaveRates}
-      />
-
-      <SiteMaterialModal
-        visible={opsModals.showMaterialModal}
-        isEditing={Boolean(opsModals.editingMaterialId)}
-        selectedDate={selectedDate}
-        siteName={site.name}
-        matName={opsModals.matName}
-        matCategory={opsModals.matCategory}
-        matQuantity={opsModals.matQuantity}
-        matUnit={opsModals.matUnit}
-        matUnitPrice={opsModals.matUnitPrice}
-        materialEntryTotal={dailyMetrics.materialEntryTotal}
-        projectedMaterialDailyTotal={dailyMetrics.projectedMaterialDailyTotal}
-        isSaving={opsModals.isSavingMaterial}
-        isSaveDisabled={opsModals.isSaveMaterialDisabled}
-        onChangeName={opsModals.setMatName}
-        onChangeCategory={opsModals.setMatCategory}
-        onChangeQuantity={opsModals.setMatQuantity}
-        onChangeUnit={opsModals.setMatUnit}
-        onChangeUnitPrice={opsModals.setMatUnitPrice}
-        onClose={opsModals.handleCloseMaterialModal}
-        onSave={opsModals.handleSaveMaterialModal}
       />
 
       <SiteLabourModal
@@ -456,27 +501,6 @@ export default function SiteDetailsScreen() {
         onSave={labourState.handleSaveAttendance}
       />
 
-      <SiteExpenseModal
-        visible={opsModals.showExpenseModal}
-        isEditing={Boolean(opsModals.editingExpenseId)}
-        selectedDate={selectedDate}
-        siteName={site.name}
-        expTitle={opsModals.expTitle}
-        expAmount={opsModals.expAmount}
-        expCategory={opsModals.expCategory}
-        expPaymentStatus={opsModals.expPaymentStatus}
-        expenseEntryTotal={dailyMetrics.expenseEntryTotal}
-        projectedExpenseDailyTotal={dailyMetrics.projectedExpenseDailyTotal}
-        isSaving={opsModals.isSavingExpense}
-        isSaveDisabled={opsModals.isSaveExpenseDisabled}
-        onChangeTitle={opsModals.setExpTitle}
-        onChangeAmount={opsModals.setExpAmount}
-        onChangeCategory={opsModals.setExpCategory}
-        onChangePaymentStatus={opsModals.setExpPaymentStatus}
-        onClose={opsModals.handleCloseExpenseModal}
-        onSave={opsModals.handleSaveExpenseModal}
-      />
-
       <SiteDetailsDialogs
         site={site}
         selectedDate={selectedDate}
@@ -492,6 +516,22 @@ export default function SiteDetailsScreen() {
         isDeletingExpense={opsModals.isDeletingExpense}
         onConfirmDeleteExpense={opsModals.handleConfirmDeleteExpense}
         onCancelDeleteExpense={() => opsModals.setExpenseToDelete(null)}
+        cashToDelete={cashToDelete}
+        isDeletingCash={isDeletingCash}
+        onConfirmDeleteCash={async () => {
+          if (!cashToDelete || isDeletingCash) return;
+          setIsDeletingCash(true);
+          try {
+            await deleteCashTransaction(cashToDelete.id);
+            setCashToDelete(null);
+            await refetchCashBook();
+          } finally {
+            setIsDeletingCash(false);
+          }
+        }}
+        onCancelDeleteCash={() => {
+          if (!isDeletingCash) setCashToDelete(null);
+        }}
         roleToDelete={labourState.roleToDelete}
         isDeletingRole={labourState.isDeletingRole}
         onConfirmDeleteRole={labourState.handleConfirmDeleteRole}
@@ -536,7 +576,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   content: {
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: LayoutTokens.screenHorizontal,
     paddingTop: Spacing.md,
     paddingBottom: Spacing.xl,
   },
@@ -544,9 +584,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    backgroundColor: `${Colors.light.brand}10`,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.smd,
+    backgroundColor: Colors.light.brandBg,
     borderRadius: Radius.md,
     alignSelf: 'flex-start',
     marginBottom: Spacing.md,
@@ -554,14 +594,5 @@ const styles = StyleSheet.create({
   backToOverviewText: {
     ...Typography.buttonCompact,
     color: Colors.light.brand,
-  },
-  bottomActionBar: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
-    backgroundColor: Colors.light.surface,
-    borderTopWidth: 1,
-    borderTopColor: Colors.light.border,
   },
 });

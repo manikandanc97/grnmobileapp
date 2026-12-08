@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Modal, Pressable, KeyboardAvoidingView, Platform, Clipboard } from 'react-native';
-import { LogOut, User, Mail, Info, ShieldCheck, Copy, Check } from 'lucide-react-native';
+import { View, Text, StyleSheet, ScrollView, Modal, Pressable, KeyboardAvoidingView, Platform } from 'react-native';
+import { Image } from 'expo-image';
+import { LogOut, User, Mail } from 'lucide-react-native';
 
 import { useAuth } from '@/providers/AuthProvider';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
@@ -11,10 +12,10 @@ import { SignOutConfirmDialog } from '@/components/auth/SignOutConfirmDialog';
 import { TextField } from '@/components/ui/TextField';
 import { Button } from '@/components/ui/Button';
 import { supabase } from '@/lib/supabase';
-import { resolveVerifiedUserId, selectActiveVerifiedUserId } from '@/lib/accountIdentity';
+import { getUserDisplayProfile } from '@/lib/accountIdentity';
 import { toast } from '@/lib/toast';
 import { appDialog } from '@/lib/appDialog';
-import { Colors, Spacing, Typography, Radius, IconSizes, Shadows, TouchTargets } from '@/constants/theme';
+import { Colors, LayoutTokens, Spacing, Typography, Radius, IconSizes, Shadows } from '@/constants/theme';
 
 export default function ProfileScreen() {
   const { session, loading: authLoading, signOut } = useAuth();
@@ -23,91 +24,35 @@ export default function ProfileScreen() {
   const [showNameEditor, setShowNameEditor] = useState(false);
   const [nameInput, setNameInput] = useState('');
   const [isSavingName, setIsSavingName] = useState(false);
-  const [identityState, setIdentityState] = useState<{
-    sessionUserId: string | null;
-    verifiedUserId: string | null;
-  }>({ sessionUserId: null, verifiedUserId: null });
-  const [copiedState, setCopiedState] = useState<{ userId: string | null; copied: boolean }>({
-    userId: null,
-    copied: false,
-  });
-  const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const user = session?.user;
-  const activeVerifiedUserId = selectActiveVerifiedUserId(identityState.verifiedUserId, session);
-  const isValidatingIdentity = Boolean(
-    session?.user?.id && identityState.sessionUserId !== session.user.id,
-  );
-  const copiedUserId = Boolean(
-    copiedState.copied && activeVerifiedUserId && copiedState.userId === activeVerifiedUserId,
-  );
-
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const signingOutRef = useRef(false);
+  const savingNameRef = useRef(false);
+  const mountedRef = useRef(true);
   useEffect(() => {
-    const currentSessionUserId = session?.user?.id ?? null;
-    if (!currentSessionUserId) return;
-
-    let active = true;
-    resolveVerifiedUserId(supabase, session).then((result) => {
-      if (!active) return;
-      setIdentityState({
-        sessionUserId: currentSessionUserId,
-        verifiedUserId: result.status === 'verified' ? result.userId : null,
-      });
-    });
-
+    mountedRef.current = true;
     return () => {
-      active = false;
-    };
-  }, [session]);
-
-  useEffect(() => {
-    return () => {
-      if (copyResetTimerRef.current) {
-        clearTimeout(copyResetTimerRef.current);
-      }
+      mountedRef.current = false;
     };
   }, []);
-
-  const handleCopyUserId = async () => {
-    if (!activeVerifiedUserId) return;
-    try {
-      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(activeVerifiedUserId);
-      } else {
-        Clipboard.setString(activeVerifiedUserId);
-      }
-      setCopiedState({ userId: activeVerifiedUserId, copied: true });
-      if (copyResetTimerRef.current) clearTimeout(copyResetTimerRef.current);
-      copyResetTimerRef.current = setTimeout(() => {
-        setCopiedState({ userId: null, copied: false });
-      }, 2000);
-      toast.success('User ID copied');
-    } catch {
-      toast.error('Copy failed', 'Unable to copy User ID to clipboard.');
-    }
-  };
-
-  const rawName = user?.user_metadata?.full_name || user?.user_metadata?.name;
-  const email = user?.email || 'Authenticated User';
-  const displayName = rawName || (user?.email ? user.email.split('@')[0] : 'Team Member');
+  const user = session?.user;
+  const { displayName, email, initials, avatarUrl } = getUserDisplayProfile(user);
   const provider = user?.app_metadata?.provider || 'Email';
-
-  const initials = displayName
-    .split(' ')
-    .map((part: string) => part[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase() || 'GR';
+  const showAvatarImage = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
 
   const handleConfirmSignOut = async () => {
-    if (isSigningOut) return;
+    if (signingOutRef.current || isSigningOut) return;
+    signingOutRef.current = true;
     setIsSigningOut(true);
     try {
       await signOut();
-      setShowSignOutConfirm(false);
+      if (mountedRef.current) setShowSignOutConfirm(false);
     } catch (err) {
-      toast.error('Sign Out Failed', err instanceof Error ? err.message : 'Unable to sign out.');
+      if (mountedRef.current) {
+        toast.error('Sign Out Failed', err instanceof Error ? err.message : 'Unable to sign out.', undefined, 'profile-signout-err');
+      }
     } finally {
-      setIsSigningOut(false);
+      signingOutRef.current = false;
+      if (mountedRef.current) setIsSigningOut(false);
     }
   };
 
@@ -117,33 +62,40 @@ export default function ProfileScreen() {
   };
 
   const handleSaveName = async () => {
-    if (isSavingName) return;
+    if (savingNameRef.current || isSavingName) return;
     const fullName = nameInput.trim().replace(/\s+/g, ' ');
     if (!fullName) {
-      toast.error('Name required', 'Enter your full name to continue.');
+      toast.error('Name required', 'Enter your full name to continue.', undefined, 'profile-name-required');
       return;
     }
 
+    savingNameRef.current = true;
     setIsSavingName(true);
     try {
       const { error } = await supabase.auth.updateUser({
         data: { full_name: fullName, name: fullName },
       });
 
+      if (!mountedRef.current) return;
       if (error) {
-        toast.error('Unable to update name', error.message);
+        toast.error('Unable to update name', error.message, undefined, 'profile-name-err');
         return;
       }
 
       setShowNameEditor(false);
-      toast.success('Name updated');
+      toast.success('Name updated', undefined, undefined, `profile-name-updated:${Date.now()}`);
     } catch (err) {
-      toast.error(
-        'Unable to update name',
-        err instanceof Error ? err.message : 'Something went wrong while updating your name.'
-      );
+      if (mountedRef.current) {
+        toast.error(
+          'Unable to update name',
+          err instanceof Error ? err.message : 'Something went wrong while updating your name.',
+          undefined,
+          `profile-name-err:${Date.now()}`
+        );
+      }
     } finally {
-      setIsSavingName(false);
+      savingNameRef.current = false;
+      if (mountedRef.current) setIsSavingName(false);
     }
   };
 
@@ -166,7 +118,7 @@ export default function ProfileScreen() {
 
   return (
     <ScreenWrapper>
-      <ScreenHeader title="Profile" showBack />
+      <ScreenHeader title="Profile" showBack fallback="/(app)/more" />
 
       <ScrollView
         style={styles.scroll}
@@ -180,7 +132,19 @@ export default function ProfileScreen() {
             {/* Main Avatar Section */}
             <View style={styles.avatarSection}>
               <View style={styles.mainAvatar}>
-                <Text style={styles.mainAvatarText}>{initials}</Text>
+                {showAvatarImage && avatarUrl ? (
+                  <Image
+                    source={{ uri: avatarUrl }}
+                    style={styles.mainAvatarImage}
+                    contentFit="cover"
+                    cachePolicy="memory-disk"
+                    transition={150}
+                    onError={() => setFailedAvatarUrl(avatarUrl)}
+                    accessibilityLabel={`${displayName} profile picture`}
+                  />
+                ) : (
+                  <Text style={styles.mainAvatarText}>{initials}</Text>
+                )}
               </View>
               <Text style={styles.mainName}>{displayName}</Text>
               <Text style={styles.mainEmail}>{email}</Text>
@@ -206,59 +170,8 @@ export default function ProfileScreen() {
                 hideDivider
               />
             </SettingsGroup>
-
-            <SettingsGroup title="Account Information">
-              <View style={styles.identityRow}>
-                <View style={styles.identityLeft}>
-                  <View style={styles.identityIcon}>
-                    <ShieldCheck size={IconSizes.sm} color={Colors.light.brand} />
-                  </View>
-                  <View style={styles.identityText}>
-                    <Text style={styles.identityLabel}>User ID</Text>
-                    <Text
-                      style={styles.identityValue}
-                      selectable={Boolean(activeVerifiedUserId)}
-                      numberOfLines={1}
-                      ellipsizeMode="middle"
-                    >
-                      {activeVerifiedUserId || (isValidatingIdentity ? 'Validating...' : 'Unavailable')}
-                    </Text>
-                  </View>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Copy User ID"
-                  disabled={!activeVerifiedUserId}
-                  onPress={() => void handleCopyUserId()}
-                  style={({ pressed }) => [
-                    styles.copyBtn,
-                    !activeVerifiedUserId && styles.copyBtnDisabled,
-                    pressed && activeVerifiedUserId && styles.copyBtnPressed,
-                  ]}
-                >
-                  {copiedUserId ? (
-                    <Check size={14} color={Colors.light.success} />
-                  ) : (
-                    <Copy size={14} color={Colors.light.brand} />
-                  )}
-                  <Text style={[styles.copyBtnText, copiedUserId && styles.copyBtnTextCopied]}>
-                    {copiedUserId ? 'Copied' : 'Copy'}
-                  </Text>
-                </Pressable>
-              </View>
-            </SettingsGroup>
           </>
         )}
-
-        <SettingsGroup title="App">
-          <SettingsRow
-            icon={<Info size={IconSizes.sm} color={Colors.light.textSecondary} />}
-            title="Version"
-            value="1.0.0"
-            showChevron={false}
-            hideDivider
-          />
-        </SettingsGroup>
 
         <SettingsGroup>
           <SettingsRow
@@ -339,7 +252,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: Spacing.lg,
+    padding: LayoutTokens.screenHorizontal,
     paddingBottom: Spacing.md,
   },
   avatarSection: {
@@ -357,6 +270,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.light.border,
     marginBottom: Spacing.md,
+    overflow: 'hidden',
+  },
+  mainAvatarImage: {
+    width: '100%',
+    height: '100%',
   },
   mainAvatarText: {
     color: Colors.light.brand,
@@ -418,70 +336,5 @@ const styles = StyleSheet.create({
   },
   editorButton: {
     flex: 1,
-  },
-  identityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    minHeight: TouchTargets.min,
-    gap: Spacing.md,
-  },
-  identityLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    minWidth: 0,
-  },
-  identityIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.brandBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: Spacing.md,
-  },
-  identityText: {
-    flex: 1,
-    minWidth: 0,
-  },
-  identityLabel: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: Colors.light.text,
-  },
-  identityValue: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    marginTop: 2,
-    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
-  },
-  copyBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    minHeight: 36,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.brandBg,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  copyBtnDisabled: {
-    opacity: 0.5,
-  },
-  copyBtnPressed: {
-    opacity: 0.75,
-  },
-  copyBtnText: {
-    ...Typography.caption,
-    fontWeight: '600',
-    color: Colors.light.brand,
-  },
-  copyBtnTextCopied: {
-    color: Colors.light.success,
   },
 });

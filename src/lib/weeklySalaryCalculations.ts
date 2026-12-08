@@ -248,12 +248,12 @@ export function buildWeeklySalaryPdfHtml(params: {
       <head>
         <style>
           body { font-family: sans-serif; padding: 20px; color: #173C43; }
-          h1 { color: #07566A; margin-bottom: 4px; }
+          h1 { color: #0F5D71; margin-bottom: 4px; }
           .meta { color: #607376; font-size: 13px; margin-bottom: 16px; }
           table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12px; }
           th, td { border: 1px solid #DFE7E3; padding: 8px; }
-          th { background: #07566A; color: #FFFFFF; text-align: left; }
-          .summary { background: #E8F2F2; padding: 12px; border-radius: 6px; font-weight: bold; font-size: 15px; color: #07566A; }
+          th { background: #0F5D71; color: #FFFFFF; text-align: left; }
+          .summary { background: #E7F0F2; padding: 12px; border-radius: 6px; font-weight: bold; font-size: 15px; color: #0F5D71; }
         </style>
       </head>
       <body>

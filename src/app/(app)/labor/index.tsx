@@ -1,8 +1,8 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { View, Text, StyleSheet, Pressable, TextInput, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
-import { router, useLocalSearchParams, usePathname } from 'expo-router';
+import { router, useLocalSearchParams, usePathname, useNavigation } from 'expo-router';
 import { BarChart3, Check } from 'lucide-react-native';
-import { navigateBack } from '@/lib/navigationHistory';
+import { navigateBack, safePush, safeNavigate, type StackNavigationLike } from '@/lib/navigationHistory';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { LabourAttendanceGrid } from '@/components/labor/LabourAttendanceGrid';
@@ -27,12 +27,9 @@ import { Colors, Spacing, Typography, Radius } from '@/constants/theme';
 export default function LabourAttendanceScreen() {
   const params = useLocalSearchParams<{ siteId?: string; date?: string }>();
   const pathname = usePathname();
+  const navigation = useNavigation();
   const { sites, loading: sitesLoading, error: sitesError, refetch: refetchSites } = useSites();
 
-  const handleBackNavigation = useCallback(() => {
-    const fallback = params.siteId ? `/(app)/sites/${params.siteId}` : '/(app)';
-    navigateBack(router, pathname, fallback);
-  }, [pathname, params.siteId]);
   const activeSites = useMemo(() => sites.filter((s) => s.status !== 'Completed'), [sites]);
   const [showDatePicker, setShowDatePicker] = useState(false);
 
@@ -42,11 +39,18 @@ export default function LabourAttendanceScreen() {
     initialDate: params.date,
   });
 
-  useUnsavedChangesGuard({
+  const { confirmDiscard } = useUnsavedChangesGuard({
     hasUnsavedChanges: form.hasChanges,
     isSubmitting: form.saving,
     message: 'You have unsaved attendance changes. Discard them and leave?',
   });
+
+  const handleBackNavigation = useCallback(() => {
+    const fallback = params.siteId ? `/(app)/sites/${params.siteId}` : '/(app)';
+    confirmDiscard(() =>
+      navigateBack(router, pathname, fallback, navigation as unknown as StackNavigationLike),
+    );
+  }, [confirmDiscard, pathname, params.siteId, navigation]);
 
   const activeRateRole = form.rateEditorRoleKey
     ? WORKER_ROLES.find((r) => r.key === form.rateEditorRoleKey)
@@ -57,8 +61,7 @@ export default function LabourAttendanceScreen() {
       <ScreenHeader
         title="Labour Attendance"
         subtitle={form.labor ? 'Saved record • Edit anytime' : 'New daily entry'}
-        showMenu={!params.siteId}
-        showBack={Boolean(params.siteId)}
+        showBack
         onBack={handleBackNavigation}
         actionButton={
           <AppButton
@@ -68,10 +71,10 @@ export default function LabourAttendanceScreen() {
             accessibilityLabel="Weekly Salary Report"
             icon={<BarChart3 size={14} color={Colors.light.brand} />}
             onPress={() =>
-              router.push({
+              safePush(router, {
                 pathname: '/(app)/labor/weekly',
                 params: { siteId: form.selectedSiteId },
-              } as never)
+              })
             }
           />
         }
@@ -107,7 +110,7 @@ export default function LabourAttendanceScreen() {
           title="No Active Sites"
           description="Create an active site to record daily labour attendance."
           actionLabel="Go to Sites"
-          onAction={() => router.push('/(app)/sites')}
+          onAction={() => safeNavigate(router, '/(app)/sites')}
         />
       ) : form.laborError && !form.labor ? (
         <ErrorState
@@ -233,26 +236,6 @@ export default function LabourAttendanceScreen() {
 }
 
 const styles = StyleSheet.create({
-  weeklyBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    height: 38,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.brandBg,
-    borderWidth: 1,
-    borderColor: Colors.light.borderStrong,
-  },
-  weeklyBtnText: {
-    ...Typography.caption,
-    fontWeight: '700',
-    color: Colors.light.brand,
-  },
-  loadingWrap: {
-    padding: Spacing.md,
-    gap: Spacing.md,
-  },
   scroll: {
     flex: 1,
   },
@@ -281,9 +264,6 @@ const styles = StyleSheet.create({
     ...Typography.cardTitle,
     fontWeight: '700',
     color: Colors.light.brand,
-  },
-  pressed: {
-    opacity: 0.75,
   },
   compactRateEditor: {
     flexDirection: 'row',

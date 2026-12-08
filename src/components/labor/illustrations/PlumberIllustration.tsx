@@ -41,8 +41,8 @@ export function PlumberIllustration({ size = 64 }: IllustrationProps) {
         strokeWidth={3}
         strokeLinejoin="round"
       />
-      <Rect x="32" y="75" width="7" height="37" fill={Colors.light.brandSecondary} stroke={OUTLINE} strokeWidth={2.2} />
-      <Rect x="50" y="75" width="7" height="37" fill={Colors.light.brandSecondary} stroke={OUTLINE} strokeWidth={2.2} />
+      <Rect x="32" y="75" width="7" height="37" fill={Colors.light.primaryPressed} stroke={OUTLINE} strokeWidth={2.2} />
+      <Rect x="50" y="75" width="7" height="37" fill={Colors.light.primaryPressed} stroke={OUTLINE} strokeWidth={2.2} />
 
       {/* Neck & Head */}
       <Rect x="37" y="62" width="14" height="14" rx="5" fill={SKIN} stroke={OUTLINE} strokeWidth={2.5} />

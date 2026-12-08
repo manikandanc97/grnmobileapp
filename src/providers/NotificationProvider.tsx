@@ -18,8 +18,11 @@ import {
   markAllNotificationsAsRead as apiMarkAllAsRead,
   deleteNotification as apiDeleteNotification,
   createNotification as apiCreateNotification,
+  isLocallyCreatedNotification,
+  clearLocallyCreatedNotifications,
 } from '@/services/notifications';
 import { dataSync } from '@/lib/dataSync';
+import { toast } from '@/lib/toast';
 import { useAuth } from '@/providers/AuthProvider';
 
 interface NotificationContextType {
@@ -77,7 +80,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     }, 4500);
   }, []);
 
-  const upsertIncomingNotification = useCallback((row: NotificationItem) => {
+  const upsertIncomingNotification = useCallback((row: NotificationItem, options?: { suppressBanner?: boolean }) => {
     const isDuplicate = seenNotificationIdsRef.current.has(row.id);
     seenNotificationIdsRef.current.add(row.id);
 
@@ -92,7 +95,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       if (!row.read) {
         setUnreadCount((prev) => prev + 1);
       }
-      triggerBanner(row);
+      if (
+        !options?.suppressBanner &&
+        !isLocallyCreatedNotification(row.id) &&
+        !(dataSync as any).isLocalNotification?.(row.id)
+      ) {
+        triggerBanner(row);
+      }
     }
   }, [triggerBanner]);
 
@@ -187,6 +196,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     }
 
     seenNotificationIdsRef.current.clear();
+    clearLocallyCreatedNotifications();
+    (dataSync as any).clearLocalNotifications?.();
+    toast.reset();
     nextCursorRef.current = null;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setHasMore(false);
@@ -280,7 +292,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       if (event.action === 'create') {
         const item = event.payload as NotificationItem;
         if (item.user_id && item.user_id !== currentUserId) return;
-        upsertIncomingNotification(item);
+        upsertIncomingNotification(item, { suppressBanner: event.suppressBanner });
       } else if (event.action === 'update') {
         const item = event.payload as NotificationItem;
         if (item.user_id && item.user_id !== currentUserId) return;

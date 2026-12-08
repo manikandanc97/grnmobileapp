@@ -9,6 +9,7 @@ import {
   Modal,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { safePush } from '@/lib/navigationHistory';
 import {
   FileDown,
   FileSpreadsheet,
@@ -17,9 +18,7 @@ import {
   ChevronDown,
   ChevronRight,
   Check,
-  X,
 } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePicker from 'react-native-ui-datepicker';
 import dayjs from 'dayjs';
 import { datePickerStyles } from '@/constants/datePickerTheme';
@@ -29,6 +28,8 @@ import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
 import { DonutChart } from '@/components/ui/DonutChart';
 import { Button } from '@/components/ui/Button';
 import { AppTabs } from '@/components/ui/AppTabs';
+import { BottomActionBar } from '@/components/ui/BottomActionBar';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { ReportsSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { useAuth } from '@/providers/AuthProvider';
@@ -87,13 +88,17 @@ export default function ReportsScreen() {
   const { userId } = useAuth();
   const { sites } = useSites();
 
-  const [userSiteId, setUserSiteId] = useState<string>('');
+  const [userSiteSelection, setUserSiteSelection] = useState<{ routeSiteId?: string; siteId: string } | null>(null);
+  const userSiteId = userSiteSelection && userSiteSelection.routeSiteId === params.siteId ? userSiteSelection.siteId : '';
+  const setUserSiteId = useCallback(
+    (siteId: string) => setUserSiteSelection({ routeSiteId: params.siteId, siteId }),
+    [params.siteId],
+  );
   const selectedSiteId = userSiteId || params.siteId || 'all';
 
   const [activeTab, setActiveTab] = useState<ReportTab>('site');
   const [period, setPeriod] = useState<PeriodFilter>('all');
   const [periodModalVisible, setPeriodModalVisible] = useState(false);
-  const insets = useSafeAreaInsets();
   const currentPeriodLabel = PERIOD_OPTIONS.find((p) => p.key === period)?.label || 'All Time';
 
   const [customStart, setCustomStart] = useState<string>(() => {
@@ -415,8 +420,18 @@ export default function ReportsScreen() {
     return { summary: siteSummary, total: totals.total };
   }, [siteSummary, totals.total, userId, selectedSiteId, dateRange]);
 
+  const exportingRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const handleExportPdf = async () => {
-    if (exporting) return;
+    if (exportingRef.current || exporting) return;
+    exportingRef.current = true;
     setExporting(true);
     try {
       const [{ summary, total }, laborData] = await Promise.all([
@@ -437,14 +452,18 @@ export default function ReportsScreen() {
         : `${dateRange.start}_${dateRange.end}`;
       await exportHtmlAsPdf(html, `GRN_Report_${fileSuffix}`);
     } catch (err) {
-      toast.error('Export Failed', parseAppError(err, 'Could not export PDF.').message);
+      if (mountedRef.current) {
+        toast.error('Export Failed', parseAppError(err, 'Could not export PDF.').message, undefined, `reports-export-pdf-err:${Date.now()}`);
+      }
     } finally {
-      setExporting(false);
+      exportingRef.current = false;
+      if (mountedRef.current) setExporting(false);
     }
   };
 
   const handleExportCsv = async () => {
-    if (exporting) return;
+    if (exportingRef.current || exporting) return;
+    exportingRef.current = true;
     setExporting(true);
     try {
       const { summary } = await ensureSiteSummaryForExport();
@@ -462,11 +481,16 @@ export default function ReportsScreen() {
         ? 'All_Time'
         : `${dateRange.start}_${dateRange.end}`;
       await exportRowsAsCsv(headers, rows, `GRN_Report_${fileSuffix}`);
-      toast.success('Excel (CSV) Exported', 'Report ready to share');
+      if (mountedRef.current) {
+        toast.success('Excel (CSV) Exported', 'Report ready to share', undefined, `reports-export-csv:${Date.now()}`);
+      }
     } catch (err) {
-      toast.error('Export Failed', parseAppError(err, 'Could not export CSV.').message);
+      if (mountedRef.current) {
+        toast.error('Export Failed', parseAppError(err, 'Could not export CSV.').message, undefined, `reports-export-csv-err:${Date.now()}`);
+      }
     } finally {
-      setExporting(false);
+      exportingRef.current = false;
+      if (mountedRef.current) setExporting(false);
     }
   };
 
@@ -478,7 +502,6 @@ export default function ReportsScreen() {
       <ScreenHeader
         title="Reports & Analytics"
         subtitle={dateRange.isAllTime ? 'All Time' : `${dateRange.start} to ${dateRange.end}`}
-        showMenu={!params.siteId}
         showBack={Boolean(params.siteId)}
         showSearch
       />
@@ -582,7 +605,7 @@ export default function ReportsScreen() {
                 {visibleSites.map((s, idx) => (
                   <Pressable
                     key={s.siteId}
-                    onPress={() => router.push(`/(app)/sites/${s.siteId}` as never)}
+                    onPress={() => safePush(router, `/(app)/sites/${s.siteId}`)}
                     style={({ pressed }) => [
                       styles.rowItem,
                       idx === visibleSites.length - 1 && styles.rowItemLast,
@@ -691,10 +714,10 @@ export default function ReportsScreen() {
                   title="Open Weekly Salary Report"
                   variant="outline"
                   onPress={() =>
-                    router.push({
+                    safePush(router, {
                       pathname: '/(app)/labor/weekly',
                       params: selectedSiteId !== 'all' ? { siteId: selectedSiteId } : {},
-                    } as never)
+                    })
                   }
                   icon={<ArrowRight size={15} color={Colors.light.brand} />}
                 />
@@ -772,7 +795,7 @@ export default function ReportsScreen() {
       )}
 
       {!error && (
-        <View style={styles.exportBar}>
+        <BottomActionBar>
           <Button
             title="Export PDF"
             variant="outline"
@@ -788,12 +811,13 @@ export default function ReportsScreen() {
             icon={<FileSpreadsheet size={16} color={Colors.light.onPrimary} />}
             style={{ flex: 1 }}
           />
-        </View>
+        </BottomActionBar>
       )}
 
       <Modal
         visible={Boolean(pickingDateFor)}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setPickingDateFor(null)}
       >
@@ -818,42 +842,32 @@ export default function ReportsScreen() {
       </Modal>
 
       {/* Period Select Modal */}
-      <Modal
+      <BottomSheetModal
         visible={periodModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setPeriodModalVisible(false)}
+        title="Select Period"
+        onClose={() => setPeriodModalVisible(false)}
+        closeAccessibilityLabel="Close period selector"
       >
-        <View style={styles.sheetBackdrop}>
-          <Pressable style={{ flex: 1 }} onPress={() => setPeriodModalVisible(false)} />
-          <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>Select Period</Text>
-              <Pressable onPress={() => setPeriodModalVisible(false)} style={styles.sheetClose}>
-                <X size={20} color={Colors.light.textSecondary} />
-              </Pressable>
-            </View>
-            {PERIOD_OPTIONS.map((opt) => {
-              const active = opt.key === period;
-              return (
-                <Pressable
-                  key={opt.key}
-                  onPress={() => {
-                    setPeriod(opt.key);
-                    setPeriodModalVisible(false);
-                  }}
-                  style={[styles.sheetOption, active && styles.sheetOptionActive]}
-                >
-                  <Text style={[styles.sheetOptionText, active && styles.sheetOptionTextActive]}>
-                    {opt.label}
-                  </Text>
-                  {active && <Check size={18} color={Colors.light.brand} />}
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-      </Modal>
+        {PERIOD_OPTIONS.map((opt) => {
+          const active = opt.key === period;
+          return (
+            <Pressable
+              key={opt.key}
+              accessibilityRole="button"
+              onPress={() => {
+                setPeriod(opt.key);
+                setPeriodModalVisible(false);
+              }}
+              style={[styles.sheetOption, active && styles.sheetOptionActive]}
+            >
+              <Text style={[styles.sheetOptionText, active && styles.sheetOptionTextActive]}>
+                {opt.label}
+              </Text>
+              {active && <Check size={18} color={Colors.light.brand} />}
+            </Pressable>
+          );
+        })}
+      </BottomSheetModal>
     </ScreenWrapper>
   );
 }
@@ -945,15 +959,6 @@ const styles = StyleSheet.create({
   rowAmount: { ...Typography.secondary, fontWeight: '700', color: Colors.light.brand },
   showMoreWrap: { marginTop: Spacing.xs, alignItems: 'center' },
   emptyText: { ...Typography.secondary, color: Colors.light.textSecondary, textAlign: 'center', paddingVertical: 12 },
-  exportBar: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
-    backgroundColor: Colors.light.surface,
-    borderTopWidth: 1,
-    borderTopColor: Colors.light.border,
-  },
   modalBackdrop: { flex: 1, backgroundColor: Colors.light.backdrop, justifyContent: 'center', padding: Spacing.lg },
   dateCard: { backgroundColor: Colors.light.surface, borderRadius: Radius.xl, padding: Spacing.md, gap: Spacing.sm },
   siteAndPeriodRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -969,35 +974,17 @@ const styles = StyleSheet.create({
     borderColor: Colors.light.border,
   },
   periodSelectText: { ...Typography.caption, fontWeight: '700', color: Colors.light.text },
-  sheetBackdrop: { flex: 1, backgroundColor: Colors.light.backdrop, justifyContent: 'flex-end' },
-  sheetCard: {
-    backgroundColor: Colors.light.surface,
-    borderTopLeftRadius: Radius.xl,
-    borderTopRightRadius: Radius.xl,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-  },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.border,
-    marginBottom: Spacing.sm,
-  },
-  sheetTitle: { ...Typography.sectionTitle, color: Colors.light.text },
-  sheetClose: { width: TouchTargets.min, height: TouchTargets.min, alignItems: 'center', justifyContent: 'center' },
   sheetOption: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 14,
-    paddingHorizontal: 12,
+    minHeight: TouchTargets.min,
+    paddingVertical: Spacing.smd,
+    paddingHorizontal: Spacing.smd,
     borderRadius: Radius.md,
-    marginBottom: 4,
+    marginBottom: Spacing.xs,
   },
   sheetOptionActive: { backgroundColor: Colors.light.brandBg },
-  sheetOptionText: { ...Typography.cardTitle, fontSize: 15, color: Colors.light.text },
+  sheetOptionText: { ...Typography.cardTitle, color: Colors.light.text },
   sheetOptionTextActive: { color: Colors.light.brand, fontWeight: '700' },
 });

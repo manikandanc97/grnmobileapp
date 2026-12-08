@@ -6,7 +6,7 @@ import { Building2, ChevronRight, MapPin } from 'lucide-react-native';
 import { SiteItem } from '@/types/dashboard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
-import { Colors, Radius, Spacing } from '@/constants/theme';
+import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
 
 interface SiteCardProps {
   site: SiteItem;
@@ -71,8 +71,8 @@ export const SiteCard = React.memo(function SiteCard({ site, onPress, onEdit, on
 const styles = StyleSheet.create({
   card: {
     ...UiStyles.card,
-    padding: 12,
-    marginBottom: 10,
+    padding: Spacing.smd,
+    marginBottom: Spacing.smd,
   },
   cardPressed: {
     transform: [{ scale: 0.985 }],
@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm + 4,
+    gap: Spacing.smd,
   },
   thumbWrapper: {
     width: 68,
@@ -99,38 +99,36 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     justifyContent: 'space-between',
-    gap: 8,
+    gap: Spacing.sm,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: Spacing.sm,
   },
   siteName: {
     flex: 1,
-    fontSize: 16,
+    ...Typography.cardTitle,
     fontWeight: '700',
     color: Colors.light.text,
-    letterSpacing: -0.2,
   },
   bottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.sm + 4,
+    gap: Spacing.smd,
   },
   locationWrapper: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: Spacing.xs,
     minWidth: 0,
   },
   locationText: {
     flex: 1,
-    fontSize: 13,
+    ...Typography.secondary,
     color: Colors.light.textSecondary,
-    fontWeight: '500',
   },
 });

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, TextInput, StyleSheet, Pressable, ViewStyle } from 'react-native';
 import { Search, X } from 'lucide-react-native';
-import { Typography, Spacing, Radius , Colors } from '@/constants/theme';
+import { Typography, Spacing, Radius, Colors, InputTokens } from '@/constants/theme';
 
 export interface SearchBarProps {
   value: string;
@@ -18,7 +18,8 @@ export function SearchBar({
   onClear,
   style,
 }: SearchBarProps) {
-  const showClear = Boolean(value.length > 0 && onClear);
+  const handleClear = onClear ?? (() => onChangeText(''));
+  const showClear = value.length > 0;
 
   return (
     <View style={[styles.container, style]}>
@@ -36,7 +37,7 @@ export function SearchBar({
       />
       {showClear && (
         <Pressable
-          onPress={onClear}
+          onPress={handleClear}
           style={styles.clearBtn}
           hitSlop={10}
           accessibilityRole="button"
@@ -56,18 +57,17 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.surfaceMuted,
     borderWidth: 1,
     borderColor: Colors.light.border,
-    borderRadius: Radius.lg,
-    paddingHorizontal: Spacing.md,
-    minHeight: 48,
+    borderRadius: InputTokens.borderRadius,
+    paddingHorizontal: InputTokens.paddingHorizontal,
+    minHeight: InputTokens.minHeight,
   },
   icon: {
     marginRight: Spacing.sm,
   },
   input: {
     flex: 1,
-    minHeight: 46,
+    minHeight: InputTokens.minHeight - 2,
     ...Typography.body,
-    fontSize: 14,
     color: Colors.light.text,
     paddingVertical: 0,
   },

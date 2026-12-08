@@ -11,11 +11,11 @@ import {
   View,
   Text,
 } from 'react-native';
-import { router, usePathname } from 'expo-router';
-import { navigateBack } from '@/lib/navigationHistory';
+import { router, usePathname, useNavigation } from 'expo-router';
+import { safeGoBack, type StackNavigationLike } from '@/lib/navigationHistory';
 import { appDialog } from '@/lib/appDialog';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
-import { MapPin, Check, Camera, Building2 } from 'lucide-react-native';
+import { MapPin, Check, Building2 } from 'lucide-react-native';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 import { SiteType } from '@/types/dashboard';
@@ -34,7 +34,7 @@ import {
 import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
 import { SiteImageActionSheet } from '@/components/sites/SiteImageActionSheet';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
-import { generateUUID } from '@/services/offlineQueue';
+import { generateUUID, offlineQueue } from '@/services/offlineQueue';
 
 
 // Shared UI Architecture
@@ -48,7 +48,6 @@ import { Button } from '@/components/ui/Button';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
-import { toast } from '@/lib/toast';
 
 dayjs.extend(customParseFormat);
 
@@ -133,6 +132,7 @@ export function SiteForm({
   const [errorDialogMessage, setErrorDialogMessage] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<'load' | 'photo' | 'submit' | null>(null);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [savedLocally, setSavedLocally] = useState(false);
   const [savedSiteName, setSavedSiteName] = useState('');
 
   // Field refs for focus chaining
@@ -335,11 +335,8 @@ export function SiteForm({
       Keyboard.dismiss();
       submittingRef.current = false;
       setIsSubmitting(false);
+      setSavedLocally(offlineQueue.consumeEnqueuedOffline(result.id) || isOffline);
       setSavedSiteName(siteName);
-      toast.success(
-        isEdit ? 'Site Updated' : 'Site Created',
-        `${siteName} • ${location.trim()}`
-      );
       setShowSuccess(true);
       if (onSuccess) {
         onSuccess(result);
@@ -400,21 +397,18 @@ export function SiteForm({
     isSubmitting,
   });
 
+  const navigation = useNavigation();
   const handleSuccessClose = () => {
     allowNextNavigation();
     setShowSuccess(false);
-    router.back();
+    safeGoBack(router, pathname, '/(app)/sites', navigation as unknown as StackNavigationLike);
   };
 
   const pathname = usePathname();
   const handleCancel = () => {
     if (isSubmitting) return;
     const leaveForm = () => {
-      if (router.canGoBack()) {
-        router.back();
-      } else {
-        navigateBack(router, pathname, '/(app)/sites');
-      }
+      safeGoBack(router, pathname, '/(app)/sites', navigation as unknown as StackNavigationLike);
     };
     confirmDiscard(leaveForm);
   };
@@ -425,6 +419,7 @@ export function SiteForm({
         title="Edit Site"
         subtitle="Update your site details."
         showBack
+        fallback="/(app)/sites"
       >
         <SiteFormSkeleton />
       </FormScreen>
@@ -441,6 +436,7 @@ export function SiteForm({
       }
       showBack
       onBack={handleCancel}
+      fallback="/(app)/sites"
       bottomBar={
         <BottomActionBar>
           <Button
@@ -485,12 +481,6 @@ export function SiteForm({
               </View>
             }
           />
-          <View style={styles.photoBadge}>
-            <Camera size={14} color={Colors.light.onPrimary} />
-            <Text style={styles.photoBadgeText}>
-              {pendingLocalUri || (!removeRequested && existingCoverPath) ? 'Change' : 'Add Photo'}
-            </Text>
-          </View>
           {uploadingPhoto && (
             <View style={styles.photoUploadingOverlay}>
               <ActivityIndicator size="small" color={Colors.light.onPrimary} />
@@ -644,9 +634,9 @@ export function SiteForm({
       {/* Success Dialog */}
       <SuccessDialog
         visible={showSuccess}
-        title={isOffline ? 'Saved Locally' : isEdit ? 'Changes Saved' : 'Site Created'}
+        title={savedLocally ? 'Saved Locally' : isEdit ? 'Changes Saved' : 'Site Created'}
         message={
-          isOffline
+          savedLocally
             ? `"${savedSiteName || 'Site'}" has been saved to this device and will sync automatically once an internet connection is available.`
             : isEdit
             ? `"${savedSiteName || 'Site'}" has been successfully updated.`
@@ -718,16 +708,6 @@ export function SiteForm({
 }
 
 const styles = StyleSheet.create({
-  centerContainer: {
-    padding: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 14,
-    color: Colors.light.textSecondary,
-  },
   section: {
     ...UiStyles.card,
     marginBottom: Spacing.lg,
@@ -810,23 +790,6 @@ const styles = StyleSheet.create({
   photoEmptySub: {
     fontSize: 12,
     color: Colors.light.textSecondary,
-  },
-  photoBadge: {
-    position: 'absolute',
-    right: 10,
-    bottom: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: Colors.light.brand,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
-  },
-  photoBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.light.onPrimary,
   },
   photoUploadingOverlay: {
     position: 'absolute',

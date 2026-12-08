@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, StyleSheet, Pressable, Modal, ScrollView } from 'react-native';
 import { CloudOff, RefreshCw, AlertTriangle, X, Trash2 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +8,7 @@ import { AppButton } from '@/components/ui/Button';
 import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { isPermanentSyncError } from '@/services/offlineSync';
+import { toast, createMutationAttemptId } from '@/lib/toast';
 import type { EntityType, QueuedOperation } from '@/services/offlineQueue';
 
 function useOfflineSyncSafe(): ReturnType<typeof import('@/hooks/useOfflineSync').useOfflineSync> {
@@ -91,6 +92,7 @@ export function OfflineIndicator({
   const { isOffline } = useNetworkStatus();
   const {
     hydrated,
+    hydratedUserId,
     isSyncing,
     pendingCount,
     failedCount,
@@ -107,6 +109,19 @@ export function OfflineIndicator({
   const [discardCandidate, setDiscardCandidate] = useState<QueuedOperation | null>(null);
   const [isDiscarding, setIsDiscarding] = useState(false);
   const [corruptionDialogVisible, setCorruptionDialogVisible] = useState(false);
+
+  const mountedRef = useRef(true);
+  const manualSyncRef = useRef(false);
+  const activeHydratedUserIdRef = useRef(hydratedUserId);
+  useEffect(() => {
+    activeHydratedUserIdRef.current = hydratedUserId;
+  }, [hydratedUserId]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const hasSyncAlert =
     hydrated &&
@@ -140,17 +155,71 @@ export function OfflineIndicator({
     displayText = `${formatOfflineIndicatorText(lastUpdated)} • ${pendingCount} pending`;
   }
 
+  const runManualSync = async (mode: 'retry' | 'sync', closeModalOnSuccess = false) => {
+    if (manualSyncRef.current || isSyncing) return;
+    const startUserId = activeHydratedUserIdRef.current;
+    const attemptId = createMutationAttemptId('manual-sync');
+    manualSyncRef.current = true;
+    try {
+      const res = mode === 'retry' ? await retryFailedOperations() : await syncNow();
+      if (!mountedRef.current || activeHydratedUserIdRef.current !== startUserId) return;
+      if (res.authExpired) {
+        toast.error('Sign In Required', 'Please sign in again to sync pending changes.', undefined, attemptId);
+      } else if (res.failed > 0) {
+        const syncedPrefix = res.synced > 0 ? `${res.synced} synced, ` : '';
+        toast.error(
+          'Sync Failed',
+          `${syncedPrefix}${res.failed} change${res.failed === 1 ? '' : 's'} could not sync. Tap for details.`,
+          undefined,
+          attemptId
+        );
+      } else if (res.synced > 0 && res.remaining > 0) {
+        toast.warning(
+          'Partially Synced',
+          `${res.synced} synced, ${res.remaining} pending.`,
+          undefined,
+          attemptId
+        );
+      } else if (res.synced > 0 && res.remaining === 0) {
+        toast.success(
+          'Sync Complete',
+          `${res.synced} change${res.synced === 1 ? '' : 's'} synced.`,
+          undefined,
+          attemptId
+        );
+        if (closeModalOnSuccess && failedOperations.length <= 1) {
+          setDetailsVisible(false);
+        }
+      } else if (res.remaining > 0) {
+        toast.info(
+          'Sync Pending',
+          `${res.remaining} change${res.remaining === 1 ? '' : 's'} still waiting to sync.`,
+          undefined,
+          attemptId
+        );
+      } else {
+        toast.info('Up to Date', 'All changes are already synced.', undefined, attemptId);
+      }
+    } catch {
+      if (mountedRef.current && activeHydratedUserIdRef.current === startUserId) {
+        toast.error('Sync Failed', 'Unable to sync pending changes. Please try again.', undefined, attemptId);
+      }
+    } finally {
+      manualSyncRef.current = false;
+    }
+  };
+
   const handleAction = () => {
     if (corruptionInfo) {
       setCorruptionDialogVisible(true);
       return;
     }
     if (!isOffline && failedCount > 0) {
-      void retryFailedOperations();
+      void runManualSync('retry');
       return;
     }
     if (!isOffline && pendingCount > 0) {
-      void syncNow();
+      void runManualSync('sync');
       return;
     }
     (onRetry || onRefresh)?.();
@@ -162,15 +231,20 @@ export function OfflineIndicator({
 
   const executeDiscard = async () => {
     if (!discardCandidate || isDiscarding) return;
+    const startUserId = activeHydratedUserIdRef.current;
+    const targetId = discardCandidate.operation_id;
+    const attemptId = createMutationAttemptId('discard-op');
     setIsDiscarding(true);
     try {
-      await discardFailedOperation(discardCandidate.operation_id);
+      await discardFailedOperation(targetId);
+      if (!mountedRef.current || activeHydratedUserIdRef.current !== startUserId) return;
       setDiscardCandidate(null);
+      toast.info('Change Discarded', 'Removed unsynchronized operation from queue.', undefined, attemptId);
       if (failedOperations.length <= 1) {
         setDetailsVisible(false);
       }
     } finally {
-      setIsDiscarding(false);
+      if (mountedRef.current) setIsDiscarding(false);
     }
   };
 
@@ -296,11 +370,7 @@ export function OfflineIndicator({
                         loading={isSyncing}
                         disabled={isOffline || isSyncing}
                         onPress={() => {
-                          void retryFailedOperations().then(() => {
-                            if (failedOperations.length <= 1) {
-                              setDetailsVisible(false);
-                            }
-                          });
+                          void runManualSync('retry', true);
                         }}
                         style={styles.opActionBtn}
                       />

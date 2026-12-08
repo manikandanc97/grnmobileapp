@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import dayjs from 'dayjs';
 import {
   softDeleteMaterial,
@@ -11,8 +11,16 @@ import {
   softDeleteExpense,
   ExpenseWithSite,
 } from '@/services/expenses';
+import {
+  createCashTransaction,
+  getTodayLocalDate,
+  TransactionType,
+} from '@/services/cashBook';
+import { networkStatus } from '@/services/networkStatus';
+import { offlineQueue, generateUUID } from '@/services/offlineQueue';
+import { useAuth } from '@/providers/AuthProvider';
 import { MaterialItem } from '@/types/dashboard';
-import { toast } from '@/lib/toast';
+import { toast, createMutationAttemptId } from '@/lib/toast';
 import { appDialog } from '@/lib/appDialog';
 import {
   MaterialFormValues,
@@ -27,6 +35,7 @@ interface UseSiteOperationsModalsParams {
   refetchMaterials: () => Promise<any>;
   refetchExpenses: () => Promise<any>;
   refetchBudget: () => Promise<any>;
+  refetchCashBook?: () => Promise<any>;
 }
 
 export function useSiteOperationsModals({
@@ -35,8 +44,29 @@ export function useSiteOperationsModals({
   refetchMaterials,
   refetchExpenses,
   refetchBudget,
+  refetchCashBook,
 }: UseSiteOperationsModalsParams) {
+  const { userId } = useAuth();
+  const activeUserIdRef = useRef(userId);
+  useEffect(() => {
+    activeUserIdRef.current = userId;
+  }, [userId]);
+
   // Material modal state
+  const mountedRef = useRef(true);
+  const savingMaterialRef = useRef(false);
+  const deletingMaterialRef = useRef(false);
+  const savingExpenseRef = useRef(false);
+  const deletingExpenseRef = useRef(false);
+  const savingCashRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const [showMaterialModal, setShowMaterialModal] = useState(false);
   const [editingMaterialId, setEditingMaterialId] = useState<string | null>(null);
   const [initialMaterialValues, setInitialMaterialValues] = useState<MaterialFormValues | null>(null);
@@ -151,7 +181,7 @@ export function useSiteOperationsModals({
   };
 
   const handleSaveMaterialModal = async () => {
-    if (!siteId) return;
+    if (!siteId || savingMaterialRef.current || isSavingMaterial) return;
     const nameTrimmed = matName.trim();
     if (!nameTrimmed) {
       appDialog.warning('Validation Error', 'Please enter a material name');
@@ -169,10 +199,14 @@ export function useSiteOperationsModals({
     }
     const total = qty * price;
 
+    const startUserId = activeUserIdRef.current;
+    const attemptId = createMutationAttemptId(editingMaterialId ? 'material-modal-update' : 'material-modal-create');
+    savingMaterialRef.current = true;
     setIsSavingMaterial(true);
     try {
       if (editingMaterialId) {
-        await updateMaterial(editingMaterialId, {
+        const targetId = editingMaterialId;
+        await updateMaterial(targetId, {
           site_id: siteId,
           name: nameTrimmed,
           category: matCategory,
@@ -181,14 +215,20 @@ export function useSiteOperationsModals({
           unit_price: price,
           total_cost: total,
         });
+        if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
+        const isOfflineSave = offlineQueue.consumeEnqueuedOffline(targetId) || !networkStatus.getNetworkState().isConnected;
         setShowMaterialModal(false);
         resetMaterialForm();
         toast.success(
-          'Material Updated',
-          `${qty} ${matUnit} of ${nameTrimmed} (₹${total.toLocaleString('en-IN')})`
+          isOfflineSave ? 'Saved locally' : 'Material Updated',
+          isOfflineSave
+            ? 'Material update will sync when online.'
+            : `${qty} ${matUnit} of ${nameTrimmed} (₹${total.toLocaleString('en-IN')})`,
+          undefined,
+          attemptId
         );
       } else {
-        await createMaterial({
+        const created = await createMaterial({
           site_id: siteId,
           name: nameTrimmed,
           category: matCategory,
@@ -202,38 +242,59 @@ export function useSiteOperationsModals({
           purchase_date: selectedDate,
           created_at: dayjs(selectedDate).toISOString(),
         });
+        if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
+        const isOfflineSave = offlineQueue.consumeEnqueuedOffline(created.id) || !networkStatus.getNetworkState().isConnected;
         setShowMaterialModal(false);
         resetMaterialForm();
         toast.success(
-          'Material Added',
-          `${qty} ${matUnit} of ${nameTrimmed} (₹${total.toLocaleString('en-IN')})`
+          isOfflineSave ? 'Saved locally' : 'Material Added',
+          isOfflineSave
+            ? 'Material will sync when online.'
+            : `${qty} ${matUnit} of ${nameTrimmed} (₹${total.toLocaleString('en-IN')})`,
+          undefined,
+          attemptId
         );
       }
       await Promise.all([refetchMaterials(), refetchBudget()]);
     } catch (err: any) {
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
       appDialog.error(
         'Error',
         err?.message || (editingMaterialId ? 'Failed to update material' : 'Failed to add material')
       );
     } finally {
-      setIsSavingMaterial(false);
+      savingMaterialRef.current = false;
+      if (mountedRef.current) setIsSavingMaterial(false);
     }
   };
 
   const handleConfirmDeleteMaterial = async () => {
-    if (!materialToDelete) return;
+    if (!materialToDelete || deletingMaterialRef.current || isDeletingMaterial) return;
+    const startUserId = activeUserIdRef.current;
+    const targetId = materialToDelete.id;
+    const attemptId = createMutationAttemptId('material-modal-delete');
+    deletingMaterialRef.current = true;
     setIsDeletingMaterial(true);
     try {
-      await softDeleteMaterial(materialToDelete.id);
+      await softDeleteMaterial(targetId);
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
+      const isOfflineSave = offlineQueue.consumeEnqueuedOffline(targetId) || !networkStatus.getNetworkState().isConnected;
       setMaterialToDelete(null);
       setShowMaterialModal(false);
       resetMaterialForm();
-      toast.success('Material Deleted', 'Material removed successfully');
+      toast.success(
+        isOfflineSave ? 'Saved locally' : 'Material Deleted',
+        isOfflineSave ? 'Deletion will sync when online.' : 'Material removed successfully',
+        undefined,
+        attemptId
+      );
       await Promise.all([refetchMaterials(), refetchBudget()]);
     } catch (err: any) {
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
       appDialog.error('Error', err?.message || 'Failed to delete material');
     } finally {
-      setIsDeletingMaterial(false);
+      deletingMaterialRef.current = false;
+      if (mountedRef.current) setIsDeletingMaterial(false);
     }
   };
 
@@ -322,7 +383,7 @@ export function useSiteOperationsModals({
   };
 
   const handleSaveExpenseModal = async () => {
-    if (!siteId) return;
+    if (!siteId || savingExpenseRef.current || isSavingExpense) return;
     const titleTrimmed = expTitle.trim();
     if (!titleTrimmed) {
       appDialog.warning('Validation Error', 'Please enter an expense title / description');
@@ -334,21 +395,32 @@ export function useSiteOperationsModals({
       return;
     }
 
+    const startUserId = activeUserIdRef.current;
+    const attemptId = createMutationAttemptId(editingExpenseId ? 'expense-modal-update' : 'expense-modal-create');
+    savingExpenseRef.current = true;
     setIsSavingExpense(true);
     try {
       if (editingExpenseId) {
-        await updateExpense(editingExpenseId, {
+        const targetId = editingExpenseId;
+        await updateExpense(targetId, {
           site_id: siteId,
           title: titleTrimmed,
           amount: amt,
           category: expCategory,
           payment_status: expPaymentStatus,
         });
+        if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
+        const isOfflineSave = offlineQueue.consumeEnqueuedOffline(targetId) || !networkStatus.getNetworkState().isConnected;
         setShowExpenseModal(false);
         resetExpenseForm();
-        toast.success('Expense Updated', `₹${amt.toLocaleString('en-IN')} • ${titleTrimmed}`);
+        toast.success(
+          isOfflineSave ? 'Saved locally' : 'Expense Updated',
+          isOfflineSave ? 'Expense update will sync when online.' : `₹${amt.toLocaleString('en-IN')} • ${titleTrimmed}`,
+          undefined,
+          attemptId
+        );
       } else {
-        await createExpense({
+        const created = await createExpense({
           site_id: siteId,
           title: titleTrimmed,
           amount: amt,
@@ -358,35 +430,168 @@ export function useSiteOperationsModals({
           payment_status: expPaymentStatus,
           notes: '',
         });
+        if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
+        const isOfflineSave = offlineQueue.consumeEnqueuedOffline(created.id) || !networkStatus.getNetworkState().isConnected;
         setShowExpenseModal(false);
         resetExpenseForm();
-        toast.success('Expense Added', `₹${amt.toLocaleString('en-IN')} • ${titleTrimmed}`);
+        toast.success(
+          isOfflineSave ? 'Saved locally' : 'Expense Added',
+          isOfflineSave ? 'Expense will sync when online.' : `₹${amt.toLocaleString('en-IN')} • ${titleTrimmed}`,
+          undefined,
+          attemptId
+        );
       }
       await Promise.all([refetchExpenses(), refetchBudget()]);
     } catch (err: any) {
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
       appDialog.error(
         'Error',
         err?.message || (editingExpenseId ? 'Failed to update expense' : 'Failed to add expense')
       );
     } finally {
-      setIsSavingExpense(false);
+      savingExpenseRef.current = false;
+      if (mountedRef.current) setIsSavingExpense(false);
     }
   };
 
   const handleConfirmDeleteExpense = async () => {
-    if (!expenseToDelete) return;
+    if (!expenseToDelete || deletingExpenseRef.current || isDeletingExpense) return;
+    const startUserId = activeUserIdRef.current;
+    const targetId = expenseToDelete.id;
+    const attemptId = createMutationAttemptId('expense-modal-delete');
+    deletingExpenseRef.current = true;
     setIsDeletingExpense(true);
     try {
-      await softDeleteExpense(expenseToDelete.id);
+      await softDeleteExpense(targetId);
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
+      const isOfflineSave = offlineQueue.consumeEnqueuedOffline(targetId) || !networkStatus.getNetworkState().isConnected;
       setExpenseToDelete(null);
       setShowExpenseModal(false);
       resetExpenseForm();
-      toast.success('Expense Deleted', 'Expense removed successfully');
+      toast.success(
+        isOfflineSave ? 'Saved locally' : 'Expense Deleted',
+        isOfflineSave ? 'Deletion will sync when online.' : 'Expense removed successfully',
+        undefined,
+        attemptId
+      );
       await Promise.all([refetchExpenses(), refetchBudget()]);
     } catch (err: any) {
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
       appDialog.error('Error', err?.message || 'Failed to delete expense');
     } finally {
-      setIsDeletingExpense(false);
+      deletingExpenseRef.current = false;
+      if (mountedRef.current) setIsDeletingExpense(false);
+    }
+  };
+
+  // Cash Entry modal state
+  const [showCashModal, setShowCashModal] = useState(false);
+  const [cashType, setCashType] = useState<TransactionType>('INWARD');
+  const [cashDate, setCashDate] = useState<string>(() => getTodayLocalDate());
+  const [cashParticulars, setCashParticulars] = useState('');
+  const [cashAmount, setCashAmount] = useState('');
+  const [isSavingCash, setIsSavingCash] = useState(false);
+
+  const resetCashForm = () => {
+    setCashType('INWARD');
+    setCashDate(getTodayLocalDate());
+    setCashParticulars('');
+    setCashAmount('');
+  };
+
+  const handleOpenCashModal = () => {
+    resetCashForm();
+    setShowCashModal(true);
+  };
+
+  const isSaveCashDisabled = useMemo(() => {
+    const amt = Number(cashAmount.replace(/[₹,\s]/g, ''));
+    return !cashParticulars.trim() || !Number.isFinite(amt) || amt <= 0 || !cashDate || cashDate.trim().length < 10;
+  }, [cashParticulars, cashAmount, cashDate]);
+
+  const hasCashUnsavedChanges = useMemo(() => {
+    return Boolean(cashParticulars.trim() || cashAmount.trim());
+  }, [cashParticulars, cashAmount]);
+
+  const handleCloseCashModal = () => {
+    if (isSavingCash) return;
+    const closeAndReset = () => {
+      setShowCashModal(false);
+      resetCashForm();
+    };
+    if (!hasCashUnsavedChanges) {
+      closeAndReset();
+      return;
+    }
+    appDialog.alert(
+      'Discard Changes?',
+      'You have unsaved changes. Are you sure you want to leave?',
+      [
+        { text: 'Keep Editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: closeAndReset },
+      ],
+      'warning'
+    );
+  };
+
+  const handleSaveCashModal = async () => {
+    if (!siteId || savingCashRef.current || isSavingCash) return;
+    if (!cashDate || cashDate.trim().length < 10) {
+      appDialog.warning('Validation Error', 'Please select a valid date');
+      return;
+    }
+    const trimmedParticulars = cashParticulars.trim();
+    if (!trimmedParticulars) {
+      appDialog.warning('Validation Error', 'Please enter particulars');
+      return;
+    }
+    const amt = Number(cashAmount.replace(/[₹,\s]/g, ''));
+    if (!Number.isFinite(amt) || amt <= 0) {
+      appDialog.warning('Validation Error', 'Please enter a valid amount greater than zero');
+      return;
+    }
+
+    const startUserId = activeUserIdRef.current;
+    const attemptId = createMutationAttemptId('cash-modal-create');
+    const clientUUID = generateUUID();
+    savingCashRef.current = true;
+    setIsSavingCash(true);
+    try {
+      const created = await createCashTransaction({
+        id: clientUUID,
+        site_id: siteId,
+        transaction_type: cashType,
+        transaction_date: cashDate,
+        particulars: trimmedParticulars,
+        amount: amt,
+      });
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
+      const isOfflineSave =
+        offlineQueue.consumeEnqueuedOffline(created.id) ||
+        !networkStatus.getNetworkState().isConnected;
+      setShowCashModal(false);
+      resetCashForm();
+      toast.success(
+        isOfflineSave
+          ? 'Saved locally'
+          : cashType === 'INWARD'
+          ? 'Inward Cash Recorded'
+          : 'Outward Cash Recorded',
+        isOfflineSave
+          ? 'Cash transaction will sync when online.'
+          : `₹${amt.toLocaleString('en-IN')} • ${trimmedParticulars}`,
+        undefined,
+        attemptId
+      );
+      if (refetchCashBook) {
+        await refetchCashBook();
+      }
+    } catch (err: any) {
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
+      appDialog.error('Error', err?.message || 'Failed to save cash transaction');
+    } finally {
+      savingCashRef.current = false;
+      if (mountedRef.current) setIsSavingCash(false);
     }
   };
 
@@ -439,5 +644,20 @@ export function useSiteOperationsModals({
     handleCloseExpenseModal,
     handleSaveExpenseModal,
     handleConfirmDeleteExpense,
+    // Cash Entry
+    showCashModal,
+    cashType,
+    setCashType,
+    cashDate,
+    setCashDate,
+    cashParticulars,
+    setCashParticulars,
+    cashAmount,
+    setCashAmount,
+    isSavingCash,
+    isSaveCashDisabled,
+    handleOpenCashModal,
+    handleCloseCashModal,
+    handleSaveCashModal,
   };
 }

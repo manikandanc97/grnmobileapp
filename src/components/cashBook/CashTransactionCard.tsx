@@ -193,23 +193,4 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Colors.light.textSecondary,
   },
-  actions: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-  },
-  actionBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.brandBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deleteBtn: {
-    backgroundColor: Colors.light.errorBg,
-  },
-  actionBtnPressed: {
-    opacity: 0.7,
-  },
 });

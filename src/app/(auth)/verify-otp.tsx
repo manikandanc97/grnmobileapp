@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, View, TouchableOpacity, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
+import { StyleSheet, View, Pressable, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ThemedView } from '@/components/themed-view';
@@ -7,7 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { OtpInput } from '@/components/auth/OtpInput';
 import { PrimaryButton } from '@/components/auth/PrimaryButton';
-import { Spacing, Radius , Colors } from '@/constants/theme';
+import { LayoutTokens, Spacing, Radius, Colors, TouchTargets, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { supabase } from '@/lib/supabase';
 import { appDialog } from '@/lib/appDialog';
@@ -114,18 +114,28 @@ export default function VerifyOtpScreen() {
                     Resend code in 00:{countdown.toString().padStart(2, '0')}
                   </ThemedText>
                 ) : (
-                  <TouchableOpacity onPress={handleResend} style={styles.actionButton}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Resend OTP"
+                    onPress={handleResend}
+                    style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}
+                  >
                     <ThemedText style={[styles.actionText, { color: primaryColor }]}>
                       Resend OTP
                     </ThemedText>
-                  </TouchableOpacity>
+                  </Pressable>
                 )}
 
-                <TouchableOpacity onPress={handleChangeNumber} style={styles.actionButton}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Change mobile number"
+                  onPress={handleChangeNumber}
+                  style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}
+                >
                   <ThemedText style={[styles.actionText, { color: textSecondaryColor, textDecorationLine: 'underline' }]}>
                     Change mobile number
                   </ThemedText>
-                </TouchableOpacity>
+                </Pressable>
               </View>
             </View>
         </ScrollView>
@@ -142,14 +152,11 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  keyboardView: {
-    flex: 1,
-  },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.five,
-    paddingBottom: Spacing.five,
+    paddingHorizontal: LayoutTokens.screenHorizontal,
+    paddingTop: Spacing.xl,
+    paddingBottom: Spacing.xl,
   },
   header: {
     alignItems: 'flex-start',
@@ -157,27 +164,25 @@ const styles = StyleSheet.create({
     marginTop: Spacing.xl,
   },
   title: {
-    fontSize: 26,
-    fontWeight: '700',
+    ...Typography.pageTitle,
     color: Colors.light.text,
     marginBottom: 6,
     textAlign: 'left',
-    letterSpacing: -0.5,
   },
   subtitle: {
-    fontSize: 15,
+    ...Typography.body,
     color: Colors.light.textSecondary,
     textAlign: 'left',
-    marginBottom: 8,
+    marginBottom: Spacing.sm,
   },
   phoneText: {
-    fontSize: 16,
+    ...Typography.cardTitle,
     fontWeight: '700',
     color: Colors.light.text,
     textAlign: 'center',
     backgroundColor: Colors.light.surfaceMuted,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingHorizontal: Spacing.smd,
+    paddingVertical: Spacing.xs,
     borderRadius: Radius.full,
     overflow: 'hidden',
   },
@@ -197,19 +202,22 @@ const styles = StyleSheet.create({
   actionsContainer: {
     alignItems: 'center',
     marginTop: Spacing.lg,
-    gap: Spacing.md,
+    gap: Spacing.sm,
   },
   resendText: {
-    fontSize: 14,
-    fontWeight: '600',
+    ...Typography.button,
     color: Colors.light.textSecondary,
   },
   actionButton: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
+    minHeight: TouchTargets.min,
+    justifyContent: 'center',
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.smd,
   },
   actionText: {
-    fontSize: 14,
-    fontWeight: '600',
+    ...Typography.button,
+  },
+  pressed: {
+    opacity: 0.75,
   },
 });

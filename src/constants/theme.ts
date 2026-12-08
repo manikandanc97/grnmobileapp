@@ -7,13 +7,12 @@ import '@/global.css';
 import { Platform } from 'react-native';
 
 export const BrandColors = {
-  primary: '#07566A',
-  accent: '#C9863F',
+  primary: '#0F5D71',
+  accent: '#CB863F',
   accentInk: '#865320',
   accentBg: '#FBF1E4',
-  brand: '#07566A',
-  brandSecondary: '#0B5364',
-  background: '#F5F4EF',
+  brand: '#0F5D71',
+  background: '#F8F7F4',
   surface: '#FFFFFF',
   text: '#173C43',
   textSecondary: '#607376',
@@ -21,15 +20,16 @@ export const BrandColors = {
   success: '#247252',
   warning: '#94601E',
   error: '#B8413D',
-  info: '#07566A',
+  info: '#0F5D71',
 
-  // Subtle backgrounds for status/badges
+  // Subtle & selected backgrounds
+  selectedBg: '#E7F0F2',
   successBg: '#EDF6EF',
   warningBg: '#FBF1E4',
   errorBg: '#FCF0EE',
-  infoBg: '#E8F2F2',
-  primaryBg: '#E8F2F2',
-  brandBg: '#E8F2F2',
+  infoBg: '#E7F0F2',
+  primaryBg: '#E7F0F2',
+  brandBg: '#E7F0F2',
 
   // Borders
   border: '#DFE7E3',
@@ -39,27 +39,29 @@ export const BrandColors = {
 
 export const Colors = {
   light: {
-    // New Semantic Tokens
+    // Semantic Tokens
     text: BrandColors.text,
     textSecondary: BrandColors.textSecondary,
     textMuted: BrandColors.muted,
-    
+
     background: BrandColors.background,
     surface: BrandColors.surface,
     surfaceMuted: '#F0F4F1',
+    selectedBg: BrandColors.selectedBg,
     accent: BrandColors.accent,
     accentInk: BrandColors.accentInk,
     accentBg: BrandColors.accentBg,
     onPrimary: '#FFFFFF',
     backdrop: 'rgba(23, 60, 67, 0.45)',
-    
+
     border: BrandColors.border,
     borderSubtle: BrandColors.borderSubtle,
     borderStrong: BrandColors.borderStrong,
-    
+
     primary: BrandColors.primary,
-    primaryPressed: '#064453',
-    
+    primaryPressed: '#0B4757',
+    primaryFocused: BrandColors.primary,
+
     success: BrandColors.success,
     warning: BrandColors.warning,
     error: BrandColors.error,
@@ -73,8 +75,7 @@ export const Colors = {
     brandBg: BrandColors.brandBg,
 
     brand: BrandColors.brand,
-    brandSecondary: BrandColors.brandSecondary,
-    
+
     // Legacy mappings for backward compatibility
     /** @deprecated Use surface */
     backgroundElement: BrandColors.surface,
@@ -82,14 +83,12 @@ export const Colors = {
     backgroundSelected: '#E0E4E8',
     /** @deprecated Use text */
     primaryText: BrandColors.text,
-    /** @deprecated Use brandSecondary */
-    secondaryDark: BrandColors.brandSecondary,
   },
   dark: {
     text: '#F7F9FA',
     textSecondary: '#A7C4CC',
     textMuted: '#71808A',
-    
+
     accent: BrandColors.accent,
     accentInk: '#F2C797',
     accentBg: '#3C3024',
@@ -98,29 +97,30 @@ export const Colors = {
     background: '#121212',
     surface: '#1E1E1E',
     surfaceMuted: '#2C2C2C',
-    
+    selectedBg: 'rgba(15, 93, 113, 0.24)',
+
     border: '#333333',
     borderSubtle: '#262626',
     borderStrong: '#444444',
-    
+
     primary: BrandColors.primary,
-    primaryPressed: '#C47A15',
-    
+    primaryPressed: '#0B4757',
+    primaryFocused: BrandColors.primary,
+
     success: BrandColors.success,
     warning: BrandColors.warning,
     error: BrandColors.error,
     info: BrandColors.info,
 
-    successBg: 'rgba(22, 165, 122, 0.2)',
-    warningBg: 'rgba(245, 158, 11, 0.2)',
-    errorBg: 'rgba(220, 38, 38, 0.2)',
-    infoBg: 'rgba(37, 99, 235, 0.2)',
-    primaryBg: 'rgba(231, 149, 36, 0.2)',
-    brandBg: 'rgba(7, 86, 106, 0.2)',
+    successBg: 'rgba(36, 114, 82, 0.2)',
+    warningBg: 'rgba(148, 96, 30, 0.2)',
+    errorBg: 'rgba(184, 65, 61, 0.2)',
+    infoBg: 'rgba(15, 93, 113, 0.2)',
+    primaryBg: 'rgba(15, 93, 113, 0.2)',
+    brandBg: 'rgba(15, 93, 113, 0.2)',
 
     brand: BrandColors.brand,
-    brandSecondary: BrandColors.brandSecondary,
-    
+
     // Legacy mappings for backward compatibility
     /** @deprecated Use surface */
     backgroundElement: '#1E1E1E',
@@ -128,8 +128,6 @@ export const Colors = {
     backgroundSelected: '#2C2C2C',
     /** @deprecated Use text */
     primaryText: '#FFFFFF',
-    /** @deprecated Use brandSecondary */
-    secondaryDark: '#0B3F4D',
   },
 } as const;
 
@@ -158,26 +156,34 @@ export const Fonts = Platform.select({
 
 export const Typography = {
   display: { fontSize: 32, lineHeight: 40, fontWeight: '700' as const },
-  pageTitle: { fontSize: 24, lineHeight: 32, fontWeight: '700' as const },
-  sectionTitle: { fontSize: 18, lineHeight: 26, fontWeight: '600' as const },
-  cardTitle: { fontSize: 16, fontWeight: '600' as const },
-  body: { fontSize: 15, lineHeight: 22, fontWeight: '400' as const },
-  secondary: { fontSize: 13, fontWeight: '500' as const },
-  caption: { fontSize: 12, fontWeight: '500' as const },
-  label: { fontSize: 12, fontWeight: '600' as const },
+  pageTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700' as const },
+  screenHeading: { fontSize: 20, lineHeight: 26, fontWeight: '600' as const },
+  sectionTitle: { fontSize: 17, lineHeight: 24, fontWeight: '600' as const },
+  cardTitle: { fontSize: 15, lineHeight: 21, fontWeight: '600' as const },
+  body: { fontSize: 14, lineHeight: 20, fontWeight: '400' as const },
+  secondary: { fontSize: 13, lineHeight: 18, fontWeight: '500' as const },
+  caption: { fontSize: 12, lineHeight: 16, fontWeight: '500' as const },
+  formLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600' as const },
+  label: { fontSize: 12, lineHeight: 16, fontWeight: '600' as const },
   button: { fontSize: 14, lineHeight: 20, fontWeight: '600' as const },
   buttonCompact: { fontSize: 13, lineHeight: 18, fontWeight: '600' as const },
   tab: { fontSize: 13, lineHeight: 18, fontWeight: '600' as const },
   tabActive: { fontSize: 13, lineHeight: 18, fontWeight: '700' as const },
+  financialLarge: { fontSize: 20, lineHeight: 26, fontWeight: '700' as const, fontVariant: ['tabular-nums'] as ('tabular-nums')[] },
+  financialMedium: { fontSize: 16, lineHeight: 22, fontWeight: '700' as const, fontVariant: ['tabular-nums'] as ('tabular-nums')[] },
+  financialSmall: { fontSize: 14, lineHeight: 20, fontWeight: '600' as const, fontVariant: ['tabular-nums'] as ('tabular-nums')[] },
 } as const;
 
 export const Spacing = {
-  // Modern design tokens
+  // Standardized 4dp-grid design tokens (4, 8, 12, 16, 20, 24, 32, 40, 48, 64)
   xs: 4,
   sm: 8,
+  smd: 12,
   md: 16,
+  mdl: 20,
   lg: 24,
   xl: 32,
+  xxl: 40,
   '2xl': 48,
   '3xl': 64,
 
@@ -217,21 +223,21 @@ export const Shadows = {
     elevation: 0,
   },
   sm: {
-    shadowColor: '#07566A',
+    shadowColor: '#0F5D71',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.025,
     shadowRadius: 4,
     elevation: 1,
   },
   md: {
-    shadowColor: '#07566A',
+    shadowColor: '#0F5D71',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.035,
     shadowRadius: 8,
     elevation: 2,
   },
   lg: {
-    shadowColor: '#07566A',
+    shadowColor: '#0F5D71',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.06,
     shadowRadius: 18,
@@ -282,5 +288,53 @@ export const TabTokens = {
   iconGap: 6,
 } as const;
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
+export const BorderWidths = {
+  hairline: 1,
+  medium: 1.5,
+  strong: 2,
+} as const;
+
+export const OpacityTokens = {
+  disabled: 0.45,
+  pressed: 0.8,
+  backdrop: 0.45,
+} as const;
+
+export const InputTokens = {
+  minHeight: 48,
+  multilineMinHeight: 100,
+  borderRadius: Radius.md,
+  paddingHorizontal: Spacing.md,
+} as const;
+
+export const CardTokens = {
+  padding: Spacing.md,
+  borderRadius: Radius.lg,
+  borderWidth: BorderWidths.hairline,
+  gap: Spacing.smd,
+} as const;
+
+export const ModalTokens = {
+  sheetRadius: Radius.xl,
+  dialogRadius: Radius.lg,
+  padding: Spacing.mdl,
+  maxWidthDialog: 360,
+  maxWidthSheetWeb: 480,
+} as const;
+
+export const HeaderTokens = {
+  paddingHorizontal: Spacing.md,
+  paddingVertical: Spacing.smd,
+  actionButtonSize: TouchTargets.min,
+  iconSize: IconSizes.md,
+  strokeWidth: 2,
+} as const;
+
+export const LayoutTokens = {
+  screenHorizontal: Spacing.md,
+  sectionGap: Spacing.lg,
+  cardGap: Spacing.smd,
+  elementGap: Spacing.sm,
+} as const;
+
 export const MaxContentWidth = 800;

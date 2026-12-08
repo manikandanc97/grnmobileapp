@@ -14,7 +14,7 @@
     "android": {
       "package": "com.grnconstruction.app",
       "adaptiveIcon": {
-        "backgroundColor": "#C9863F",
+        "backgroundColor": "#CB863F",
         "foregroundImage": "./assets/images/grn-adaptive-foreground.png"
       },
       "predictiveBackGestureEnabled": false
@@ -28,7 +28,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#C9863F",
+          "backgroundColor": "#CB863F",
           "image": "./assets/images/logo.jpg",
           "imageWidth": 200
         }

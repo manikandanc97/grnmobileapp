@@ -151,3 +151,60 @@ test('normal attendance preserves extended roles before the shift migration is a
     assert.equal(shifts.calculateRecordLaborCost(result), 3000);
   }
 });
+
+test('all 10 worker roles map into the 6 client trade tabs', () => {
+  const mappedRoles = new Set(shifts.LABOR_TRADES.flatMap((t) => t.roleKeys));
+  for (const role of shifts.WORKER_ROLES) {
+    assert.equal(mappedRoles.has(role.key), true, `Missing role ${role.key} in LABOR_TRADES`);
+  }
+  assert.equal(shifts.LABOR_TRADES.length, 6);
+});
+
+test('painting weekly calculation: 6 painters x 6 days x 900 = 32400 (not 5400)', () => {
+  let weeklyTotal = 0;
+  for (let d = 0; d < 6; d++) {
+    const dayRecord = { painter_count: 6, painter_rate: 900 };
+    weeklyTotal += shifts.calculateTradeCost(dayRecord, 'painting');
+  }
+  assert.equal(weeklyTotal, 32400);
+});
+
+test('lump sum entry never double counts wage-based counts for the same trade', () => {
+  const record = {
+    mason_count: 2,
+    mason_rate: 1000,
+    electrician_count: 4,
+    electrician_rate: 1000,
+    lump_sum_entries: {
+      electrical: {
+        enabled: true,
+        persons: 4,
+        shift: '1',
+        labourDays: 4,
+        amount: 3500,
+      },
+    },
+  };
+  assert.equal(shifts.calculateRecordLaborCost(record), 5500);
+  assert.equal(shifts.calculateRecordLaborCount(record), 6);
+});
+
+test('getDraftRoleTotals computes 1.5 shifts, mixed shifts, cleared normal group, and zero rates accurately', () => {
+  const halfExtra = shifts.getDraftRoleTotals('0', { '1.5': '2' });
+  assert.equal(halfExtra.workers, 2);
+  assert.equal(halfExtra.shifts, 3);
+  assert.equal(halfExtra.shifts * 1200, 3600);
+
+  const mixed = shifts.getDraftRoleTotals('3', { '1.5': '4', '2': '1' });
+  assert.equal(mixed.workers, 8);
+  assert.equal(mixed.shifts, 11);
+  assert.equal(mixed.shifts * 1200, 13200);
+
+  const clearedNormal = shifts.getDraftRoleTotals('0', { '1.5': '2' });
+  assert.equal(clearedNormal.workers, 2);
+  assert.equal(clearedNormal.shifts * 1200, 3600);
+
+  const zeroRateRecord = shifts.buildLaborPayload({ mason: '3' }, { mason: '0' }, { mason: { '1.5': '2' } });
+  assert.equal(shifts.calculateRecordLaborCost(zeroRateRecord), 0);
+  assert.equal(shifts.calculateRecordLaborCount(zeroRateRecord), 5);
+});

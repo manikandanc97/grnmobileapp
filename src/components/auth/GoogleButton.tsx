@@ -1,7 +1,7 @@
 import React from 'react';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { ActivityIndicator, StyleSheet, TouchableOpacity, TouchableOpacityProps, View, Text } from 'react-native';
-import { Spacing, Radius, Colors, Typography } from '@/constants/theme';
+import { ButtonTokens, Spacing, Colors, Typography } from '@/constants/theme';
 import { Image } from 'expo-image';
 
 interface GoogleButtonProps extends TouchableOpacityProps {
@@ -64,9 +64,10 @@ export function GoogleButton({ title = "Continue with Google", loading = false, 
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: 52,
-    paddingVertical: 14,
-    borderRadius: Radius.lg,
+    minHeight: ButtonTokens.standardHeight,
+    paddingVertical: 12,
+    paddingHorizontal: ButtonTokens.paddingHorizontal,
+    borderRadius: ButtonTokens.borderRadius,
     backgroundColor: Colors.light.surface,
     borderWidth: 1,
     borderColor: Colors.light.border,
@@ -76,7 +77,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   disabled: {
-    opacity: 0.5,
+    opacity: ButtonTokens.disabledOpacity,
   },
   contentContainer: {
     flexDirection: 'row',

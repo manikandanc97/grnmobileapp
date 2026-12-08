@@ -6,10 +6,12 @@ The application now uses a consistent light design built around the supplied GRN
 
 | Use | Token | Colour |
 | --- | --- | --- |
-| Primary actions, navigation, brand surfaces | `brand` / `primary` | `#07566A` |
-| Logo accent and small brand details | `accent` | `#C9863F` |
-| Accent text | `accentInk` | `#865320` |
-| Screen background | `background` | `#F5F4EF` |
+| Primary actions, navigation, brand surfaces | `brand` / `primary` | `#0F5D71` |
+| Pressed primary action | `primaryPressed` | `#0B4757` |
+| Logo accent and small brand details | `accent` | `#CB863F` |
+| Accent text on light surfaces | `accentInk` | `#865320` |
+| Screen background | `background` | `#F8F7F4` |
+| Selected / subtle brand surface | `selectedBg` / `brandBg` | `#E7F0F2` |
 | Cards and fields | `surface` | `#FFFFFF` |
 | Main text | `text` | `#173C43` |
 | Secondary text | `textSecondary` | `#607376` |

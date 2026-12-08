@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { offlineSync, SyncResult } from '@/services/offlineSync';
@@ -261,10 +261,6 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
   );
 
   return <OfflineSyncContext.Provider value={value}>{children}</OfflineSyncContext.Provider>;
-}
-
-export function useOfflineSyncContext(): OfflineSyncContextValue | null {
-  return useContext(OfflineSyncContext);
 }
 
 export { DEFAULT_CONTEXT as DEFAULT_OFFLINE_SYNC_STATE };

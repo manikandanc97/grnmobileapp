@@ -31,7 +31,7 @@ export default function AddMaterialScreen() {
 
   if (!resolvedSiteId && sitesLoading) {
     return (
-      <FormScreen title="Add Material" subtitle="Choose a site and enter the material quantity." showBack>
+      <FormScreen title="Add Material" subtitle="Choose a site and enter the material quantity." showBack fallback="/(app)/materials">
         <MaterialFormSkeleton />
       </FormScreen>
     );

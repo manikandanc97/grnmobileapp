@@ -10,11 +10,12 @@ import {
   TextInput,
   Keyboard,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, usePathname, useNavigation } from 'expo-router';
+import { safeGoBack, safePush, type StackNavigationLike } from '@/lib/navigationHistory';
 import { Check, Building2 } from 'lucide-react-native';
 import { useSites } from '@/hooks/useSites';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
-import { generateUUID } from '@/services/offlineQueue';
+import { generateUUID, offlineQueue } from '@/services/offlineQueue';
 import {
   createMaterial,
   updateMaterial,
@@ -44,7 +45,7 @@ import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { TextPromptModal } from '@/components/ui/TextPromptModal';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { toast } from '@/lib/toast';
+import { toast, createMutationAttemptId } from '@/lib/toast';
 
 function formatLocalYmd(date: Date): string {
   const y = date.getFullYear();
@@ -63,6 +64,7 @@ const MATERIAL_STATUSES: MaterialStatus[] = [
 export interface MaterialFormProps {
   mode: 'create' | 'edit';
   materialId?: string;
+  lockSite?: boolean;
   initialData?: Partial<CreateMaterialParams & { purchaseDate?: Date; supplier?: string; notes?: string }>;
   onSuccess?: (material: MaterialItem) => void;
 }
@@ -70,6 +72,7 @@ export interface MaterialFormProps {
 export function MaterialForm({
   mode,
   materialId,
+  lockSite = false,
   initialData,
   onSuccess,
 }: MaterialFormProps) {
@@ -145,6 +148,7 @@ export function MaterialForm({
   const [errorKind, setErrorKind] = useState<'load' | 'save' | null>(null);
   const [showAddCategoryModal, setShowAddCategoryModal] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [savedLocally, setSavedLocally] = useState(false);
   const [savedMaterialName, setSavedMaterialName] = useState('');
 
   // Input refs for focus chaining
@@ -339,11 +343,8 @@ export function MaterialForm({
       Keyboard.dismiss();
       savingRef.current = false;
       setIsSaving(false);
+      setSavedLocally(offlineQueue.consumeEnqueuedOffline(result.id) || isOffline);
       setSavedMaterialName(materialName);
-      toast.success(
-        isEdit ? 'Material Updated' : 'Material Added',
-        `${materialName} • ${quantity} ${unit}`
-      );
       setShowSuccess(true);
       if (onSuccess) {
         onSuccess(result);
@@ -363,10 +364,13 @@ export function MaterialForm({
     }
   };
 
+  const pathname = usePathname();
+  const navigation = useNavigation();
+
   const handleSuccessClose = () => {
     allowNextNavigation();
     setShowSuccess(false);
-    router.back();
+    safeGoBack(router, pathname, '/(app)/materials', navigation as unknown as StackNavigationLike);
   };
 
   const handleAddCategory = () => {
@@ -379,7 +383,7 @@ export function MaterialForm({
       setCategory(res.category as MaterialCategory);
       if (errors.category) setErrors((e) => ({ ...e, category: '' }));
       setShowAddCategoryModal(false);
-      toast.success('Category Added', `"${res.category}" added to material categories.`);
+      toast.success('Category Added', `"${res.category}" added to material categories.`, undefined, createMutationAttemptId('category-add'));
     } else if (res.message) {
       appDialog.warning('Invalid Category', res.message);
     }
@@ -475,7 +479,9 @@ export function MaterialForm({
   });
 
   const handleCancel = () => {
-    confirmDiscard(() => router.back());
+    confirmDiscard(() =>
+      safeGoBack(router, pathname, '/(app)/materials', navigation as unknown as StackNavigationLike),
+    );
   };
 
   if (isLoadingInitial) {
@@ -484,6 +490,7 @@ export function MaterialForm({
         title="Edit Material"
         subtitle="Update the stock or purchase details."
         showBack
+        fallback="/(app)/materials"
       >
         <MaterialFormSkeleton />
       </FormScreen>
@@ -496,12 +503,15 @@ export function MaterialForm({
         title="Material Not Found"
         subtitle="This material record is no longer available."
         showBack
+        fallback="/(app)/materials"
       >
         <EmptyState
           title="Material not found"
           description="It may have been deleted or belongs to a removed site."
           actionLabel="Go Back"
-          onAction={() => router.back()}
+          onAction={() =>
+            safeGoBack(router, pathname, '/(app)/materials', navigation as unknown as StackNavigationLike)
+          }
         />
       </FormScreen>
     );
@@ -517,6 +527,7 @@ export function MaterialForm({
       }
       showBack
       onBack={handleCancel}
+      fallback="/(app)/materials"
       bottomBar={
         <BottomActionBar>
           <Button
@@ -593,7 +604,7 @@ export function MaterialForm({
       {/* PROJECT */}
       <View style={styles.section}>
         <FormField id="siteId" label="Site" required error={errors.siteId}>
-          {!isEdit && initialData?.site_id ? <TextField
+          {((!isEdit && initialData?.site_id) || lockSite) ? <TextField
             value={siteOptions.find(option => option.value === effectiveSiteId)?.label || (sitesLoading ? 'Loading site...' : 'Selected site')}
             editable={false}
             leftIcon={<Building2 size={18} color={Colors.light.textMuted} />}
@@ -605,7 +616,7 @@ export function MaterialForm({
               <Button
                 title="Create Site"
                 variant="secondary"
-                onPress={() => router.push('/(app)/sites/add')}
+                onPress={() => safePush(router, '/(app)/sites/add')}
               />
             </View>
           ) : <SelectField
@@ -761,9 +772,9 @@ export function MaterialForm({
       {/* Success Dialog */}
       <SuccessDialog
         visible={showSuccess}
-        title={isOffline ? 'Saved Locally' : isEdit ? 'Changes Saved' : 'Material Added'}
+        title={savedLocally ? 'Saved Locally' : isEdit ? 'Changes Saved' : 'Material Added'}
         message={
-          isOffline
+          savedLocally
             ? `"${savedMaterialName || 'Material'}" has been saved to this device and will sync automatically once an internet connection is available.`
             : isEdit
             ? `"${savedMaterialName || 'Material'}" has been updated.`
@@ -803,16 +814,6 @@ export function MaterialForm({
 }
 
 const styles = StyleSheet.create({
-  centerContainer: {
-    padding: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 14,
-    color: Colors.light.textSecondary,
-  },
   section: {
     ...UiStyles.card,
     marginBottom: Spacing.md,

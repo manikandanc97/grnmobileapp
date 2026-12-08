@@ -3,6 +3,6 @@ import { useLocalSearchParams } from 'expo-router';
 import { MaterialForm } from '@/components/forms/MaterialForm';
 
 export default function EditMaterialScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  return <MaterialForm mode="edit" materialId={id} />;
+  const { id, lockSite } = useLocalSearchParams<{ id: string; lockSite?: string }>();
+  return <MaterialForm mode="edit" materialId={id} lockSite={lockSite === '1'} />;
 }

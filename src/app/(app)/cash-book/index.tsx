@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { safePush } from '@/lib/navigationHistory';
 import { Plus, BookOpen, TrendingUp, TrendingDown, X } from 'lucide-react-native';
 
 import { useCashBook, CashTransactionWithBalance } from '@/hooks/useCashBook';
@@ -25,6 +26,7 @@ import { CashBookSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
+import { BottomActionBar } from '@/components/ui/BottomActionBar';
 import { AppTabs } from '@/components/ui/AppTabs';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { parseAppError } from '@/lib/errorHandler';
@@ -34,7 +36,7 @@ import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { CashTransactionCard } from '@/components/cashBook/CashTransactionCard';
 import { CashBookSummaryCard } from '@/components/cashBook/CashBookSummaryCard';
 
-import { Colors, Spacing, Typography, Radius, IconSizes } from '@/constants/theme';
+import { Colors, LayoutTokens, Spacing, Typography, Radius, IconSizes } from '@/constants/theme';
 
 type FilterType = 'ALL' | 'INWARD' | 'OUTWARD';
 
@@ -61,6 +63,7 @@ export default function CashBookScreen() {
     [sites, siteId],
   );
   const displaySiteName = params.siteName || selectedSite?.name || 'Site';
+  const isSiteReadOnly = selectedSite?.status === 'Completed';
 
   // Filter state — stored as YYYY-MM-DD strings internally
   const [searchQuery, setSearchQuery] = useState('');
@@ -119,13 +122,15 @@ export default function CashBookScreen() {
   // Delete flow
   const [deleteTarget, setDeleteTarget] = useState<CashTransactionWithBalance | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const deletingRef = useRef(false);
   const [deleteSuccess, setDeleteSuccess] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const hasDateFilter = Boolean(fromDate && toDate);
 
   const handleDeleteConfirm = useCallback(async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deletingRef.current || isDeleting) return;
+    deletingRef.current = true;
     setIsDeleting(true);
     try {
       await deleteCashTransaction(deleteTarget.id);
@@ -134,9 +139,10 @@ export default function CashBookScreen() {
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : 'Failed to delete transaction.');
     } finally {
+      deletingRef.current = false;
       setIsDeleting(false);
     }
-  }, [deleteTarget]);
+  }, [deleteTarget, isDeleting]);
 
   const handleClearDates = useCallback(() => {
     setFromDate('');
@@ -149,7 +155,7 @@ export default function CashBookScreen() {
         transaction={item}
         showRunningBalance={true}
         onEdit={() =>
-          router.push({
+          safePush(router, {
             pathname: '/(app)/cash-book/edit',
             params: { id: item.id, siteId },
           })
@@ -249,7 +255,7 @@ export default function CashBookScreen() {
           ]}
           activeKey={filterType}
           onSelect={setFilterType}
-          variant="equal"
+          variant="adaptive"
           style={styles.cashTabs}
         />
 
@@ -288,8 +294,7 @@ export default function CashBookScreen() {
       <ScreenHeader
         title="Accounts & Cash Book"
         subtitle={displaySiteName}
-        showMenu={!params.siteId}
-        showBack={Boolean(params.siteId)}
+        showBack
         showSearch
       />
 
@@ -350,23 +355,15 @@ export default function CashBookScreen() {
                 <ActivityIndicator size="small" color={Colors.light.brand} />
               </View>
             ) : loadMoreError ? (
-              <View style={{ paddingVertical: Spacing.md, alignItems: 'center', gap: 6 }}>
-                <Text style={{ color: Colors.light.error, fontSize: 13 }}>{loadMoreError}</Text>
-                <Pressable
+              <View style={{ paddingVertical: Spacing.md, alignItems: 'center', gap: Spacing.sm }}>
+                <Text style={{ ...Typography.secondary, color: Colors.light.error }}>{loadMoreError}</Text>
+                <Button
+                  title="Retry"
+                  variant="secondary"
+                  size="compact"
                   onPress={() => void loadMore()}
-                  accessibilityRole="button"
                   accessibilityLabel="Retry loading more cash transactions"
-                  style={{
-                    paddingHorizontal: Spacing.md,
-                    paddingVertical: 8,
-                    borderRadius: Radius.md,
-                    backgroundColor: Colors.light.surfaceMuted,
-                    borderWidth: 1,
-                    borderColor: Colors.light.border,
-                  }}
-                >
-                  <Text style={{ color: Colors.light.brand, fontWeight: '600', fontSize: 13 }}>Retry</Text>
-                </Pressable>
+                />
               </View>
             ) : null
           }
@@ -376,7 +373,7 @@ export default function CashBookScreen() {
               description={
                 searchQuery || hasDateFilter || filterType !== 'ALL'
                   ? 'No transactions match your current filters.'
-                  : 'No cash transactions recorded yet.\nTap "+ Add Transaction" to begin.'
+                  : 'No cash transactions recorded yet.'
               }
               icon={<BookOpen size={40} color={Colors.light.textSecondary} />}
             />
@@ -384,20 +381,22 @@ export default function CashBookScreen() {
         />
       )}
 
-      {/* Floating Add button */}
-      <View style={styles.fab}>
-        <Button
-          title="Add Transaction"
-          onPress={() =>
-            router.push({
-              pathname: '/(app)/cash-book/add',
-              params: { siteId, siteName: displaySiteName },
-            })
-          }
-          variant="primary"
-          icon={<Plus size={IconSizes.sm} color={Colors.light.surface} />}
-        />
-      </View>
+      {Boolean(siteId) && !isSiteReadOnly && (
+        <BottomActionBar aboveTabBar>
+          <Button
+            title="Add Transaction"
+            onPress={() =>
+              safePush(router, {
+                pathname: '/(app)/cash-book/add',
+                params: { siteId, siteName: displaySiteName },
+              })
+            }
+            variant="primary"
+            icon={<Plus size={IconSizes.sm} color={Colors.light.surface} />}
+            style={{ flex: 1 }}
+          />
+        </BottomActionBar>
+      )}
 
       {/* Delete confirmation */}
       <ConfirmDeleteDialog
@@ -433,24 +432,20 @@ export default function CashBookScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: {
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
   errorContainer: {
     flex: 1,
     padding: Spacing.xl,
     justifyContent: 'center',
   },
   searchRow: {
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: LayoutTokens.screenHorizontal,
     paddingTop: Spacing.sm,
     paddingBottom: Spacing.xs,
   },
   listContent: {
-    padding: Spacing.lg,
+    padding: LayoutTokens.screenHorizontal,
     paddingTop: Spacing.sm,
-    paddingBottom: 100,
+    paddingBottom: Spacing.xl,
   },
   dateFilterRow: {
     flexDirection: 'row',
@@ -462,11 +457,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   clearDateBtn: {
-    width: 32,
-    height: 44,
+    width: 48,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 2,
   },
   cashTabs: {
     marginBottom: Spacing.md,
@@ -477,11 +471,5 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Colors.light.textSecondary,
     marginBottom: Spacing.sm,
-  },
-  fab: {
-    position: 'absolute',
-    bottom: Spacing.lg,
-    left: Spacing.lg,
-    right: Spacing.lg,
   },
 });

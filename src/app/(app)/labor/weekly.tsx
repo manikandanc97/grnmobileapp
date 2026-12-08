@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -48,7 +48,12 @@ import { Colors, Spacing, Typography, Radius } from '@/constants/theme';
 export default function WeeklySalaryScreen() {
   const params = useLocalSearchParams<{ siteId?: string }>();
   const { sites } = useSites();
-  const [userSiteId, setUserSiteId] = useState<string>('');
+  const [userSiteSelection, setUserSiteSelection] = useState<{ routeSiteId?: string; siteId: string } | null>(null);
+  const userSiteId = userSiteSelection && userSiteSelection.routeSiteId === params.siteId ? userSiteSelection.siteId : '';
+  const setUserSiteId = useCallback(
+    (siteId: string) => setUserSiteSelection({ routeSiteId: params.siteId, siteId }),
+    [params.siteId],
+  );
   const selectedSiteId = useMemo(() => {
     if (userSiteId) return userSiteId;
     if (params.siteId) return params.siteId;
@@ -141,8 +146,18 @@ export default function WeeklySalaryScreen() {
 
   const siteName = sites.find((s) => s.id === selectedSiteId)?.name || 'Site';
 
+  const exportingRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const handleExportPdf = async () => {
-    if (exporting) return;
+    if (exportingRef.current || exporting) return;
+    exportingRef.current = true;
     setExporting(true);
     try {
       const html = buildWeeklySalaryPdfHtml({
@@ -158,14 +173,18 @@ export default function WeeklySalaryScreen() {
       });
       await exportHtmlAsPdf(html, `Weekly_Salary_${siteName}_${fromDate}`);
     } catch (err) {
-      toast.error('Export Failed', parseAppError(err, 'Could not export PDF').message);
+      if (mountedRef.current) {
+        toast.error('Export Failed', parseAppError(err, 'Could not export PDF').message, undefined, `weekly-export-pdf-err:${Date.now()}`);
+      }
     } finally {
-      setExporting(false);
+      exportingRef.current = false;
+      if (mountedRef.current) setExporting(false);
     }
   };
 
   const handleExportCsv = async () => {
-    if (exporting) return;
+    if (exportingRef.current || exporting) return;
+    exportingRef.current = true;
     setExporting(true);
     try {
       const { headers, rows } = buildWeeklySalaryCsvRows({
@@ -179,17 +198,22 @@ export default function WeeklySalaryScreen() {
         tradeFilter,
       });
       await exportRowsAsCsv(headers, rows, `Weekly_Salary_${siteName}_${fromDate}`);
-      toast.success('Excel (CSV) Exported', 'File ready to share');
+      if (mountedRef.current) {
+        toast.success('Excel (CSV) Exported', 'File ready to share', undefined, `weekly-export-csv:${Date.now()}`);
+      }
     } catch (err) {
-      toast.error('Export Failed', parseAppError(err, 'Could not export CSV').message);
+      if (mountedRef.current) {
+        toast.error('Export Failed', parseAppError(err, 'Could not export CSV').message, undefined, `weekly-export-csv-err:${Date.now()}`);
+      }
     } finally {
-      setExporting(false);
+      exportingRef.current = false;
+      if (mountedRef.current) setExporting(false);
     }
   };
 
   return (
     <ScreenWrapper>
-      <ScreenHeader title="Weekly Labour Salary" subtitle="Calculated from saved attendance" showBack />
+      <ScreenHeader title="Weekly Labour Salary" subtitle="Calculated from saved attendance" showBack fallback="/(app)/labor" />
 
       <View style={styles.controlsWrap}>
         <SiteSelectorBar
@@ -200,7 +224,13 @@ export default function WeeklySalaryScreen() {
 
         {/* Week Selector */}
         <View style={styles.weekBar}>
-          <Pressable onPress={() => shiftWeek(-1)} style={styles.weekArrow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Previous week"
+            hitSlop={6}
+            onPress={() => shiftWeek(-1)}
+            style={styles.weekArrow}
+          >
             <ChevronLeft size={18} color={Colors.light.brand} />
           </Pressable>
           <View style={styles.weekCenter}>
@@ -209,7 +239,13 @@ export default function WeeklySalaryScreen() {
               {formatShortDate(fromDate)} to {formatShortDate(toDate)}
             </Text>
           </View>
-          <Pressable onPress={() => shiftWeek(1)} style={styles.weekArrow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Next week"
+            hitSlop={6}
+            onPress={() => shiftWeek(1)}
+            style={styles.weekArrow}
+          >
             <ChevronRight size={18} color={Colors.light.brand} />
           </Pressable>
         </View>
@@ -462,10 +498,6 @@ const styles = StyleSheet.create({
   filterChipTextActive: {
     color: Colors.light.onPrimary,
   },
-  loadingWrap: {
-    padding: Spacing.md,
-    gap: Spacing.md,
-  },
   scroll: { flex: 1 },
   scrollContent: {
     padding: Spacing.md,
@@ -503,7 +535,6 @@ const styles = StyleSheet.create({
   },
   holidayChipText: {
     ...Typography.caption,
-    fontSize: 11,
     color: Colors.light.textSecondary,
     fontWeight: '600',
   },

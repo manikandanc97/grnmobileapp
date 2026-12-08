@@ -1,12 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from 'lucide-react-native';
+import { View, StyleSheet } from 'react-native';
 import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
+import { DateSelectorBar } from '@/components/ui/DateSelectorBar';
 import { AppTabs } from '@/components/ui/AppTabs';
 import { LABOR_TRADES, TradeKey } from '@/lib/laborShifts';
 import { SiteItem } from '@/types/dashboard';
-import { getTodayLocalDateStr, formatDateHuman } from '@/lib/dateUtils';
-import { Colors, Spacing, Typography, Radius } from '@/constants/theme';
+import { Colors, LayoutTokens, Spacing } from '@/constants/theme';
 
 interface LabourTopControlsProps {
   sites: SiteItem[];
@@ -29,8 +28,6 @@ export function LabourTopControls({
   activeTrade,
   onSelectTrade,
 }: LabourTopControlsProps) {
-  const todayStr = getTodayLocalDateStr();
-
   return (
     <>
       <View style={styles.topControls}>
@@ -40,41 +37,11 @@ export function LabourTopControls({
           onSelectSite={onSelectSite}
         />
 
-        <View style={styles.dateRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Previous day"
-            onPress={() => onChangeDate(-1)}
-            style={styles.dateArrow}
-          >
-            <ChevronLeft size={18} color={Colors.light.brand} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Select date"
-            onPress={onOpenDatePicker}
-            style={styles.dateCenter}
-          >
-            <CalendarIcon size={15} color={Colors.light.brand} />
-            <Text style={styles.dateText}>
-              {selectedDate === todayStr
-                ? `Today • ${formatDateHuman(selectedDate)}`
-                : formatDateHuman(selectedDate)}
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Next day"
-            disabled={selectedDate >= todayStr}
-            onPress={() => onChangeDate(1)}
-            style={[styles.dateArrow, selectedDate >= todayStr && styles.dateArrowDisabled]}
-          >
-            <ChevronRight
-              size={18}
-              color={selectedDate >= todayStr ? Colors.light.textMuted : Colors.light.brand}
-            />
-          </Pressable>
-        </View>
+        <DateSelectorBar
+          selectedDate={selectedDate}
+          onChangeDate={onChangeDate}
+          onOpenDatePicker={onOpenDatePicker}
+        />
       </View>
 
       <AppTabs
@@ -90,42 +57,10 @@ export function LabourTopControls({
 
 const styles = StyleSheet.create({
   topControls: {
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: LayoutTokens.screenHorizontal,
     paddingTop: Spacing.sm,
     gap: Spacing.sm,
     backgroundColor: Colors.light.background,
-  },
-  dateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.light.surface,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    height: 44,
-    paddingHorizontal: 4,
-  },
-  dateArrow: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: Radius.sm,
-  },
-  dateArrowDisabled: {
-    opacity: 0.4,
-  },
-  dateCenter: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  dateText: {
-    ...Typography.secondary,
-    fontWeight: '700',
-    color: Colors.light.text,
   },
   tradeTabsWrap: {
     marginTop: Spacing.sm,

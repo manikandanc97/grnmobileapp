@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, Pressable, Modal, FlatList, Keyboard, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronDown, X, Plus, Trash2 } from 'lucide-react-native';
-import { Colors, Typography, Spacing, Radius, TouchTargets, IconSizes } from '@/constants/theme';
+import { Colors, InputTokens, ModalTokens, Typography, Spacing, Radius, TouchTargets, IconSizes } from '@/constants/theme';
 
 export interface SelectOption {
   label: string;
@@ -71,6 +71,7 @@ export function SelectField({
         visible={modalVisible}
         animationType="slide"
         transparent={true}
+        statusBarTranslucent
         onRequestClose={() => setModalVisible(false)}
       >
         <Pressable style={styles.modalOverlay} onPress={() => setModalVisible(false)}>
@@ -150,9 +151,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.surface,
     borderWidth: 1,
     borderColor: Colors.light.borderStrong,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    minHeight: 52,
+    borderRadius: InputTokens.borderRadius,
+    paddingHorizontal: InputTokens.paddingHorizontal,
+    minHeight: InputTokens.minHeight,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -187,10 +188,10 @@ const styles = StyleSheet.create({
   },
   modalContent: {
     width: '100%',
-    maxWidth: Platform.OS === 'web' ? 480 : '100%',
+    maxWidth: Platform.OS === 'web' ? ModalTokens.maxWidthSheetWeb : '100%',
     backgroundColor: Colors.light.surface,
-    borderTopLeftRadius: Radius.xl,
-    borderTopRightRadius: Radius.xl,
+    borderTopLeftRadius: ModalTokens.sheetRadius,
+    borderTopRightRadius: ModalTokens.sheetRadius,
     maxHeight: '75%',
     paddingBottom: Platform.OS === 'ios' ? 34 : Spacing.md,
   },

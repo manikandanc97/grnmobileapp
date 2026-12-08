@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { safePush } from '@/lib/navigationHistory';
 import { Bell, Box, Users, IndianRupee, Activity, X } from 'lucide-react-native';
 import { useNotifications } from '@/providers/NotificationProvider';
 import { Colors, Typography, Radius, Shadows } from '@/constants/theme';
@@ -89,7 +90,7 @@ export function NotificationBanner() {
     if (activeBanner) {
       markAsRead(activeBanner.id);
       dismissBanner();
-      router.push('/(app)/more/notifications' as any);
+      safePush(router, '/(app)/more/notifications');
     }
   };
 

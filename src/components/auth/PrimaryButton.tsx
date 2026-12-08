@@ -2,7 +2,7 @@ import React from 'react';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { ActivityIndicator, StyleSheet, TouchableOpacity, TouchableOpacityProps, Text } from 'react-native';
 import { useTheme } from '@/hooks/use-theme';
-import { Spacing, Radius, Colors, Typography } from '@/constants/theme';
+import { ButtonTokens, Spacing, Colors, Typography } from '@/constants/theme';
 
 interface PrimaryButtonProps extends TouchableOpacityProps {
   title: string;
@@ -61,16 +61,17 @@ export function PrimaryButton({ title, loading = false, disabled, style, ...prop
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: 52,
-    paddingVertical: 14,
-    borderRadius: Radius.lg,
+    minHeight: ButtonTokens.standardHeight,
+    paddingVertical: 12,
+    paddingHorizontal: ButtonTokens.paddingHorizontal,
+    borderRadius: ButtonTokens.borderRadius,
     justifyContent: 'center',
     alignItems: 'center',
     width: '100%',
     marginBottom: Spacing.md,
   },
   disabled: {
-    opacity: 0.5,
+    opacity: ButtonTokens.disabledOpacity,
     elevation: 0,
     shadowOpacity: 0,
   },

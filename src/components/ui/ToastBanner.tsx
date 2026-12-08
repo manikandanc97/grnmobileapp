@@ -11,7 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react-native';
 import { toast, ToastOptions } from '@/lib/toast';
-import { Colors, Typography, Radius, Shadows, Spacing } from '@/constants/theme';
+import { Colors, Typography, Radius, Shadows, Spacing, Fonts, IconSizes, HeaderTokens } from '@/constants/theme';
 
 export function ToastBanner() {
   const insets = useSafeAreaInsets();
@@ -32,14 +32,14 @@ export function ToastBanner() {
       Animated.parallel([
         Animated.spring(translateY, {
           toValue: 0,
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== 'web',
           tension: 75,
           friction: 9,
         }),
         Animated.timing(opacity, {
           toValue: 1,
           duration: 220,
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== 'web',
         }),
       ]).start();
     } else {
@@ -47,12 +47,12 @@ export function ToastBanner() {
         Animated.timing(translateY, {
           toValue: -120,
           duration: 200,
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== 'web',
         }),
         Animated.timing(opacity, {
           toValue: 0,
           duration: 180,
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== 'web',
         }),
       ]).start();
     }
@@ -68,37 +68,37 @@ export function ToastBanner() {
     switch (type) {
       case 'success':
         return {
-          icon: <CheckCircle2 size={19} color={Colors.light.success} strokeWidth={2.4} />,
+          icon: <CheckCircle2 size={IconSizes.md} color={Colors.light.success} strokeWidth={HeaderTokens.strokeWidth} />,
           iconBg: Colors.light.successBg,
-          borderColor: Colors.light.successBg,
+          borderColor: Colors.light.border,
           accentColor: Colors.light.success,
         };
       case 'error':
         return {
-          icon: <AlertCircle size={19} color={Colors.light.error} strokeWidth={2.4} />,
+          icon: <AlertCircle size={IconSizes.md} color={Colors.light.error} strokeWidth={HeaderTokens.strokeWidth} />,
           iconBg: Colors.light.errorBg,
-          borderColor: Colors.light.errorBg,
+          borderColor: Colors.light.border,
           accentColor: Colors.light.error,
         };
       case 'warning':
         return {
-          icon: <AlertTriangle size={19} color={Colors.light.warning} strokeWidth={2.4} />,
+          icon: <AlertTriangle size={IconSizes.md} color={Colors.light.warning} strokeWidth={HeaderTokens.strokeWidth} />,
           iconBg: Colors.light.warningBg,
-          borderColor: Colors.light.warningBg,
-          accentColor: Colors.light.warning,
+          borderColor: Colors.light.border,
+          accentColor: Colors.light.accent,
         };
       default:
         return {
-          icon: <Info size={19} color={Colors.light.brand} strokeWidth={2.4} />,
-          iconBg: Colors.light.brandBg,
-          borderColor: Colors.light.borderStrong,
-          accentColor: Colors.light.brand,
+          icon: <Info size={IconSizes.md} color={Colors.light.primary} strokeWidth={HeaderTokens.strokeWidth} />,
+          iconBg: Colors.light.primaryBg,
+          borderColor: Colors.light.border,
+          accentColor: Colors.light.primary,
         };
     }
   };
 
   const theme = getTheme();
-  const topInset = Math.max(insets.top, 16);
+  const topInset = Math.max(insets.top, 12);
 
   return (
     <Animated.View
@@ -115,11 +115,12 @@ export function ToastBanner() {
       <Pressable
         style={[
           styles.toastCard,
-          { borderColor: theme.borderColor },
+          { borderColor: theme.borderColor, borderLeftColor: theme.accentColor },
         ]}
         onPress={() => toast.dismiss()}
         accessibilityRole="alert"
-        accessibilityLabel={`${type} notification: ${activeToast.title}`}
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={`${type} notification: ${activeToast.title}${activeToast.message ? `. ${activeToast.message}` : ''}`}
       >
         <View style={[styles.iconWrapper, { backgroundColor: theme.iconBg }]}>
           {theme.icon}
@@ -153,9 +154,10 @@ export function ToastBanner() {
             style={styles.closeBtn}
             onPress={() => toast.dismiss()}
             hitSlop={8}
+            accessibilityRole="button"
             accessibilityLabel="Close notification"
           >
-            <X size={15} color={Colors.light.textMuted} />
+            <X size={IconSizes.sm} color={Colors.light.textMuted} strokeWidth={HeaderTokens.strokeWidth} />
           </Pressable>
         )}
       </Pressable>
@@ -174,51 +176,62 @@ const styles = StyleSheet.create({
   },
   toastCard: {
     ...UiStyles.card,
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderLeftWidth: 4,
     width: '100%',
     maxWidth: 440,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    paddingVertical: Spacing.smd,
+    paddingHorizontal: Spacing.md,
     ...Shadows.lg,
   },
   iconWrapper: {
-    width: 34,
-    height: 34,
+    width: 36,
+    height: 36,
     borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 10,
+    marginRight: Spacing.smd,
   },
   content: {
     flex: 1,
     justifyContent: 'center',
   },
   title: {
-    ...Typography.body,
-    fontSize: 13,
+    ...Typography.cardTitle,
+    fontFamily: Fonts?.sans,
+    fontSize: 14,
+    lineHeight: 20,
     fontWeight: '700',
     color: Colors.light.text,
+    textAlign: 'left',
   },
   message: {
     ...Typography.caption,
-    fontSize: 11,
+    fontFamily: Fonts?.sans,
+    fontSize: 12,
+    lineHeight: 16,
     color: Colors.light.textSecondary,
-    marginTop: 1,
+    textAlign: 'left',
+    marginTop: 2,
   },
   actionBtn: {
     borderWidth: 1,
     borderRadius: Radius.sm,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    marginLeft: 8,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    marginLeft: Spacing.sm,
   },
   actionLabel: {
-    fontSize: 11,
+    ...Typography.caption,
+    fontFamily: Fonts?.sans,
     fontWeight: '700',
   },
   closeBtn: {
-    padding: 4,
-    marginLeft: 6,
+    padding: Spacing.xs,
+    marginLeft: Spacing.sm,
   },
 });

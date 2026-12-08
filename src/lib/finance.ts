@@ -49,11 +49,6 @@ export const sumCurrency = (amounts: readonly (number | string | null | undefine
 };
 
 /**
- * Adds two rupee amounts using integer paise.
- */
-export const addCurrency = (a: number, b: number): number => fromPaise(toPaise(a) + toPaise(b));
-
-/**
  * Subtracts b from a using integer paise (preserves legitimate negative balances).
  */
 export const subtractCurrency = (a: number, b: number): number => fromPaise(toPaise(a) - toPaise(b));

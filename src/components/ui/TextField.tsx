@@ -8,7 +8,7 @@ import {
   ViewStyle,
   StyleProp,
 } from 'react-native';
-import { Colors, Typography, Spacing, Radius } from '@/constants/theme';
+import { Colors, InputTokens, Typography, Spacing } from '@/constants/theme';
 import { useFormContext } from '@/components/ui/KeyboardAwareForm';
 
 export interface TextFieldProps extends TextInputProps {
@@ -119,10 +119,10 @@ const styles = StyleSheet.create({
   container: {
     backgroundColor: Colors.light.surface,
     borderWidth: 1,
-    borderRadius: Radius.md,
+    borderRadius: InputTokens.borderRadius,
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 52,
+    minHeight: InputTokens.minHeight,
   },
   containerFocused: {
     backgroundColor: Colors.light.surface,
@@ -134,7 +134,7 @@ const styles = StyleSheet.create({
   },
   containerMultiline: {
     alignItems: 'flex-start',
-    minHeight: 104,
+    minHeight: InputTokens.multilineMinHeight,
   },
   leftIconContainer: {
     paddingLeft: Spacing.md,

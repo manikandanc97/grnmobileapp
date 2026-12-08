@@ -25,7 +25,7 @@ export default function AddExpenseScreen() {
 
   if (!resolvedSiteId && sitesLoading) {
     return (
-      <FormScreen title="Add Expense" subtitle="Choose a site and record what you spent." showBack>
+      <FormScreen title="Add Expense" subtitle="Choose a site and record what you spent." showBack fallback="/(app)/expenses">
         <ExpenseFormSkeleton />
       </FormScreen>
     );

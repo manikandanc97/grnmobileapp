@@ -506,12 +506,6 @@ export async function getSiteCoverImageUrl(
   });
 }
 
-export function clearCachedSignedUrl(coverImagePath?: string | null): void {
-  if (coverImagePath) {
-    signedUrlCache.delete(coverImagePath);
-  }
-}
-
 export function clearAllCachedSignedUrls(): void {
   signedUrlCache.clear();
   hydratedUserId = null;

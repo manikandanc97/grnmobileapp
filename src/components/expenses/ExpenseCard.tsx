@@ -150,27 +150,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.light.text,
   },
-  cardActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  actionPill: {
-    width: 34,
-    height: 34,
-    borderRadius: Radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.light.surfaceMuted,
-  },
-  actionPillPressed: {
-    opacity: 0.7,
-    transform: [{ scale: 0.95 }],
-  },
-  editPill: {
-    backgroundColor: Colors.light.brandBg,
-  },
-  deletePill: {
-    backgroundColor: Colors.light.errorBg,
-  },
 });

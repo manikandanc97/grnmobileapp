@@ -41,11 +41,11 @@ export function isMaterialInReportRange(
 }
 
 export const REPORT_CHART_COLORS = [
-  '#07566A',
-  '#F58C24',
-  '#157347',
-  '#1E5B70',
-  '#B45309',
+  '#0F5D71',
+  '#CB863F',
+  '#247252',
+  '#607376',
+  '#94601E',
   '#173C43',
 ];
 
@@ -199,11 +199,11 @@ export function buildCostReportPdfHtml(params: {
       <head>
         <style>
           body { font-family: sans-serif; padding: 20px; color: #173C43; }
-          h1 { color: #07566A; margin-bottom: 4px; }
+          h1 { color: #0F5D71; margin-bottom: 4px; }
           .meta { color: #607376; font-size: 13px; margin-bottom: 16px; }
           table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12px; }
           th, td { border: 1px solid #DFE7E3; padding: 8px; }
-          th { background: #07566A; color: #FFFFFF; text-align: left; }
+          th { background: #0F5D71; color: #FFFFFF; text-align: left; }
         </style>
       </head>
       <body>

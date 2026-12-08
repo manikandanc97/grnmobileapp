@@ -4,7 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePicker from 'react-native-ui-datepicker';
 import dayjs from 'dayjs';
 import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
-import { Colors, Typography, Spacing, Radius, TouchTargets, IconSizes } from '@/constants/theme';
+import { Colors, InputTokens, ModalTokens, Typography, Spacing, Radius, TouchTargets, IconSizes } from '@/constants/theme';
+import { AppButton } from '@/components/ui/Button';
 import { datePickerStyles } from '@/constants/datePickerTheme';
 
 export interface DateFieldProps {
@@ -74,6 +75,7 @@ export function DateField({
       <Modal
         transparent
         animationType="slide"
+        statusBarTranslucent
         visible={show}
         onRequestClose={() => setShow(false)}
       >
@@ -115,9 +117,9 @@ export function DateField({
               />
             </View>
 
-            <Pressable style={styles.doneButton} onPress={() => setShow(false)}>
-              <Text style={styles.doneButtonText}>Done</Text>
-            </Pressable>
+            <View style={styles.doneButtonWrap}>
+              <AppButton title="Done" onPress={() => setShow(false)} fullWidth />
+            </View>
           </Pressable>
         </Pressable>
       </Modal>
@@ -130,9 +132,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.surface,
     borderWidth: 1,
     borderColor: Colors.light.borderStrong,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    minHeight: 52,
+    borderRadius: InputTokens.borderRadius,
+    paddingHorizontal: InputTokens.paddingHorizontal,
+    minHeight: InputTokens.minHeight,
     flexDirection: 'row',
     alignItems: 'center',
   },
@@ -159,10 +161,10 @@ const styles = StyleSheet.create({
   },
   modalContent: {
     width: '100%',
-    maxWidth: Platform.OS === 'web' ? 440 : '100%',
+    maxWidth: Platform.OS === 'web' ? ModalTokens.maxWidthSheetWeb : '100%',
     backgroundColor: Colors.light.surface,
-    borderTopLeftRadius: Radius.xl,
-    borderTopRightRadius: Radius.xl,
+    borderTopLeftRadius: ModalTokens.sheetRadius,
+    borderTopRightRadius: ModalTokens.sheetRadius,
     paddingHorizontal: Spacing.md,
     paddingTop: Spacing.sm,
     paddingBottom: Platform.OS === 'ios' ? 36 : Spacing.lg,
@@ -200,16 +202,7 @@ const styles = StyleSheet.create({
   pickerContainer: {
     paddingVertical: Spacing.sm,
   },
-  doneButton: {
-    minHeight: 48,
-    backgroundColor: Colors.light.brand,
-    borderRadius: Radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
+  doneButtonWrap: {
     marginTop: Spacing.sm,
-  },
-  doneButtonText: {
-    ...Typography.button,
-    color: Colors.light.surface,
   },
 });

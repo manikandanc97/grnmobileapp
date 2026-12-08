@@ -937,6 +937,7 @@ class OfflineSyncEngine {
             ...payload,
             user_id: userId,
           };
+          (dataSync as any).markLocalNotification?.(entity_id);
           let { data, error } = await supabase
             .from('notifications')
             .insert(insertPayload)
@@ -965,7 +966,7 @@ class OfflineSyncEngine {
           }
 
           if (error || !data) throw error || new Error('Notification sync failed.');
-          dataSync.notify({ entity: 'notifications', action: 'create', payload: data });
+          dataSync.notify({ entity: 'notifications', action: 'create', payload: data, suppressBanner: true });
         }
         break;
       }

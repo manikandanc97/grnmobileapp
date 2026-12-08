@@ -7,6 +7,26 @@ import { networkStatus } from './networkStatus';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+const locallyCreatedNotificationIds = new Set<string>();
+const MAX_LOCAL_NOTIFICATION_IDS = 200;
+
+export function markNotificationLocallyCreated(id: string): void {
+  if (!id) return;
+  if (locallyCreatedNotificationIds.size >= MAX_LOCAL_NOTIFICATION_IDS) {
+    const first = locallyCreatedNotificationIds.values().next().value;
+    if (first) locallyCreatedNotificationIds.delete(first);
+  }
+  locallyCreatedNotificationIds.add(id);
+}
+
+export function isLocallyCreatedNotification(id: string): boolean {
+  return Boolean(id && locallyCreatedNotificationIds.has(id));
+}
+
+export function clearLocallyCreatedNotifications(): void {
+  locallyCreatedNotificationIds.clear();
+}
+
 function isValidUuid(value: unknown): value is string {
   return typeof value === 'string' && UUID_PATTERN.test(value.trim());
 }
@@ -241,11 +261,14 @@ export async function createNotification(
           read: false,
         },
       });
-      dataSync.notify({ entity: 'notifications', action: 'create', payload: offlineRow });
+      markNotificationLocallyCreated(offlineRow.id);
+      dataSync.notify({ entity: 'notifications', action: 'create', payload: offlineRow, suppressBanner: true });
       return offlineRow;
     }
 
-    const payload: NotificationInsert = {
+    const notificationId = generateUUID();
+    const payload: NotificationInsert & { id: string } = {
+      id: notificationId,
       title: cleanTitle,
       message: cleanMessage,
       type: params.type,
@@ -253,6 +276,10 @@ export async function createNotification(
       user_id: verifiedUserId,
       read: false,
     };
+
+    // Register ID before the network insert so a Realtime INSERT arriving before
+    // the HTTP response resolves does not trigger a duplicate NotificationBanner.
+    markNotificationLocallyCreated(notificationId);
 
     const { data, error } = await supabase
       .from('notifications')
@@ -271,7 +298,7 @@ export async function createNotification(
         return null;
       }
 
-      const offlineId = generateUUID();
+      const offlineId = notificationId;
       const offlineRow: NotificationRow = {
         id: offlineId,
         title: cleanTitle,
@@ -297,11 +324,13 @@ export async function createNotification(
           read: false,
         },
       });
-      dataSync.notify({ entity: 'notifications', action: 'create', payload: offlineRow });
+      markNotificationLocallyCreated(offlineRow.id);
+      dataSync.notify({ entity: 'notifications', action: 'create', payload: offlineRow, suppressBanner: true });
       return offlineRow;
     }
 
-    dataSync.notify({ entity: 'notifications', action: 'create', payload: data });
+    markNotificationLocallyCreated(data.id);
+    dataSync.notify({ entity: 'notifications', action: 'create', payload: data, suppressBanner: true });
     return data;
   } catch (err) {
     console.warn('[notifications] Exception while creating notification:', err);

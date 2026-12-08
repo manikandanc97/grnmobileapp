@@ -7,12 +7,15 @@ import {
 } from 'react-native';
 
 import { useRouter } from 'expo-router';
+import { safePush, safeNavigate } from '@/lib/navigationHistory';
 import { HomeHeader } from '@/components/dashboard/HomeHeader';
 import { OverviewSection, DashboardCardTarget } from '@/components/dashboard/OverviewSection';
 import { ActiveSitesSection } from '@/components/dashboard/ActiveSitesSection';
 import { SiteItem } from '@/types/dashboard';
 import { useSites } from '@/hooks/useSites';
 import { useDashboard } from '@/hooks/useDashboard';
+import { useDoubleBackToExit } from '@/hooks/useDoubleBackToExit';
+import { useAccountSheet } from '@/providers/AccountSheetProvider';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { DashboardSkeleton, ActiveSitesSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -25,6 +28,9 @@ import { Colors, Spacing, MaxContentWidth } from '@/constants/theme';
 export default function HomeDashboardScreen() {
   const router = useRouter();
   const [refreshing, setRefreshing] = useState(false);
+  const { isOpen: isAccountSheetOpen } = useAccountSheet();
+
+  useDoubleBackToExit({ enabled: true, isBlocked: isAccountSheetOpen });
 
   const { sites, loading: sitesLoading, error: sitesError, refetch: refetchSites } = useSites();
   const {
@@ -50,22 +56,22 @@ export default function HomeDashboardScreen() {
   }, [refetchSites, refetchDashboard]);
 
   const handleSitePress = (site: SiteItem) => {
-    router.push({ pathname: '/(app)/sites/[id]', params: { id: site.id, from: 'home' } });
+    safePush(router, { pathname: '/(app)/sites/[id]', params: { id: site.id, from: 'home' } });
   };
 
   const handleCardPress = (target: DashboardCardTarget) => {
     switch (target) {
       case 'labor':
-        router.push('/(app)/labor' as never);
+        safeNavigate(router, '/(app)/labor');
         break;
       case 'materials':
-        router.push('/(app)/materials' as never);
+        safeNavigate(router, '/(app)/materials');
         break;
       case 'sites':
-        router.push('/(app)/sites' as never);
+        safeNavigate(router, '/(app)/sites');
         break;
       case 'expenses':
-        router.push('/(app)/expenses' as never);
+        safeNavigate(router, '/(app)/expenses');
         break;
     }
   };
@@ -114,13 +120,13 @@ export default function HomeDashboardScreen() {
                 period={period}
                 onPeriodChange={setPeriod}
                 onCardPress={handleCardPress}
-                onViewAllOverview={() => router.push('/(app)/reports' as never)}
+                onViewAllOverview={() => safeNavigate(router, '/(app)/reports')}
               />
 
               <OfflineIndicator
                 lastUpdated={lastUpdated}
                 onRetry={onRefresh}
-                style={{ marginHorizontal: Spacing.lg, marginTop: Spacing.md }}
+                style={{ marginHorizontal: Spacing.md, marginTop: Spacing.md }}
               />
 
               {sitesLoading && sites.length === 0 && !refreshing ? (
@@ -136,13 +142,13 @@ export default function HomeDashboardScreen() {
               ) : (
                 <ActiveSitesSection
                   sites={sites.filter((s) => s.status !== 'Completed' && s.status !== 'On Hold').slice(0, 4)}
-                  onOpenSitesPress={() => router.push('/(app)/sites')}
+                  onOpenSitesPress={() => safeNavigate(router, '/(app)/sites')}
                   onSitePress={handleSitePress}
                   onViewAllPress={() =>
-                    router.push({
+                    safeNavigate(router, {
                       pathname: '/(app)/sites',
                       params: { filter: 'Active' },
-                    } as never)
+                    })
                   }
                 />
               )}
@@ -166,15 +172,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: Spacing.xl,
-  },
-  loadingContainer: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    gap: Spacing.md,
-  },
-  loadingGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
   },
   errorContainer: {
     padding: Spacing.lg,

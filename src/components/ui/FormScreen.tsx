@@ -10,6 +10,7 @@ export interface FormScreenProps extends Omit<KeyboardAwareFormProps, 'children'
   subtitle?: string;
   showBack?: boolean;
   onBack?: () => void;
+  fallback?: string;
   headerRight?: React.ReactNode;
   children: React.ReactNode;
   wrapperStyle?: StyleProp<ViewStyle>;
@@ -20,6 +21,7 @@ export function FormScreen({
   subtitle,
   showBack = true,
   onBack,
+  fallback,
   headerRight,
   children,
   bottomBar,
@@ -34,6 +36,7 @@ export function FormScreen({
         subtitle={subtitle}
         showBack={showBack}
         onBack={onBack}
+        fallback={fallback}
         actionButton={headerRight}
       />
       <KeyboardAwareForm

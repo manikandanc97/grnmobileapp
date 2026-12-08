@@ -8,8 +8,9 @@ import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { AuthHeader } from '@/components/auth/AuthHeader';
 import { GoogleButton } from '@/components/auth/GoogleButton';
-import { Spacing, Colors, Radius, Shadows } from '@/constants/theme';
+import { ButtonTokens, InputTokens, LayoutTokens, Spacing, Colors, Radius, Shadows, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useDoubleBackToExit } from '@/hooks/useDoubleBackToExit';
 import { supabase } from '@/lib/supabase';
 import { appDialog } from '@/lib/appDialog';
 import { Lock, ShieldCheck } from 'lucide-react-native';
@@ -35,6 +36,7 @@ const IS_DEV_ISOLATED_AUTH_ENABLED =
   process.env.EXPO_PUBLIC_SUPABASE_URL === ISOLATED_SUPABASE_URL;
 
 export default function LoginScreen() {
+  useDoubleBackToExit({ enabled: true });
   const [googleLoading, setGoogleLoading] = useState(false);
   const [devEmail, setDevEmail] = useState('');
   const [devPassword, setDevPassword] = useState('');
@@ -250,9 +252,9 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.four,
-    paddingBottom: Spacing.five,
+    paddingHorizontal: LayoutTokens.screenHorizontal,
+    paddingTop: Spacing.lg,
+    paddingBottom: Spacing.xl,
     justifyContent: 'center',
   },
   formContainer: {
@@ -260,45 +262,44 @@ const styles = StyleSheet.create({
     maxWidth: 420,
     alignSelf: 'center',
     backgroundColor: Colors.light.surface,
-    padding: 24,
+    padding: Spacing.lg,
     borderWidth: 1,
     borderColor: Colors.light.border,
     borderRadius: Radius.xl,
     ...Shadows.sm,
   },
   cardHeader: {
-    marginBottom: Spacing.three,
+    marginBottom: Spacing.md,
   },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: Spacing.smd,
+    paddingVertical: Spacing.xs,
     borderRadius: Radius.full,
     backgroundColor: Colors.light.brandBg,
-    marginBottom: Spacing.two,
+    marginBottom: Spacing.sm,
   },
   badgeText: {
-    fontSize: 12,
+    ...Typography.caption,
     fontWeight: '600',
     color: Colors.light.brand,
     letterSpacing: 0.3,
   },
   cardTitle: {
-    fontSize: 18,
+    ...Typography.sectionTitle,
     fontWeight: '700',
     color: Colors.light.text,
     marginBottom: 6,
   },
   cardSubtitle: {
-    fontSize: 13,
-    lineHeight: 18,
+    ...Typography.secondary,
     color: Colors.light.textSecondary,
   },
   buttonWrapper: {
-    marginTop: Spacing.one,
+    marginTop: Spacing.xs,
   },
   securityNote: {
     flexDirection: 'row',
@@ -308,58 +309,56 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   securityText: {
-    fontSize: 12,
+    ...Typography.caption,
     color: Colors.light.textMuted,
-    fontWeight: '500',
   },
   footer: {
     marginTop: Spacing.lg,
     alignItems: 'center',
-    paddingTop: Spacing.four,
+    paddingTop: Spacing.lg,
   },
   footerText: {
-    fontSize: 12,
+    ...Typography.caption,
   },
   devAuthBox: {
-    marginTop: Spacing.four,
-    paddingTop: Spacing.three,
+    marginTop: Spacing.lg,
+    paddingTop: Spacing.md,
     borderTopWidth: 1,
     borderTopColor: Colors.light.borderSubtle,
-    gap: 8,
+    gap: Spacing.sm,
   },
   devAuthTitle: {
-    fontSize: 11,
+    ...Typography.label,
     fontWeight: '700',
     color: Colors.light.brand,
     letterSpacing: 0.4,
   },
   devAuthInput: {
+    minHeight: InputTokens.minHeight,
     borderWidth: 1,
-    borderColor: Colors.light.border,
-    borderRadius: Radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
+    borderColor: Colors.light.borderStrong,
+    borderRadius: InputTokens.borderRadius,
+    paddingHorizontal: InputTokens.paddingHorizontal,
+    ...Typography.body,
     color: Colors.light.text,
     backgroundColor: Colors.light.surface,
   },
   devAuthError: {
-    fontSize: 12,
+    ...Typography.caption,
     color: Colors.light.error,
-    fontWeight: '500',
   },
   devAuthButton: {
+    minHeight: ButtonTokens.standardHeight,
     backgroundColor: Colors.light.brand,
-    borderRadius: Radius.md,
-    paddingVertical: 12,
+    borderRadius: ButtonTokens.borderRadius,
+    justifyContent: 'center',
     alignItems: 'center',
   },
   devAuthButtonDisabled: {
-    opacity: 0.6,
+    opacity: ButtonTokens.disabledOpacity,
   },
   devAuthButtonText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
+    ...Typography.button,
+    color: Colors.light.onPrimary,
   },
 });

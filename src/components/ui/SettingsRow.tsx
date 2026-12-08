@@ -86,14 +86,12 @@ export function SettingsGroup({ children, title }: { children: React.ReactNode; 
 
 const styles = StyleSheet.create({
   groupWrapper: {
-    marginBottom: Spacing.xl,
+    marginBottom: Spacing.lg,
   },
   groupTitle: {
-    fontSize: 13,
-    fontWeight: '600',
+    ...Typography.formLabel,
     color: Colors.light.textSecondary,
-    textTransform: 'none',
-    letterSpacing: 0.6,
+    letterSpacing: 0.4,
     marginBottom: Spacing.sm,
     paddingHorizontal: Spacing.xs,
   },
@@ -137,15 +135,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   title: {
-    fontSize: 15,
-    fontWeight: '700',
+    ...Typography.cardTitle,
+    fontWeight: '600',
     color: Colors.light.text,
   },
   subtitle: {
-    fontSize: 12,
+    ...Typography.caption,
     color: Colors.light.textSecondary,
     marginTop: 2,
-    fontWeight: '500',
   },
   right: {
     flexShrink: 1,

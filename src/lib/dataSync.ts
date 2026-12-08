@@ -32,6 +32,7 @@ export type SyncEvent<E extends SyncEntity = SyncEntity> =
       entity: E;
       action: 'create';
       payload: EntityPayloadMap[E];
+      suppressBanner?: boolean;
     }
   | {
       entity: E;
@@ -65,6 +66,24 @@ const ENTITY_CACHE_PREFIXES: Record<SyncEntity, string[]> = {
 class DataSyncEngine {
   private listeners: Map<SyncEntity, Set<SyncListener<any>>> = new Map();
   private staleEntities: Set<SyncEntity> = new Set();
+  private localNotificationIds: Set<string> = new Set();
+
+  public markLocalNotification(id: string): void {
+    if (!id) return;
+    if (this.localNotificationIds.size >= 200) {
+      const first = this.localNotificationIds.values().next().value;
+      if (first) this.localNotificationIds.delete(first);
+    }
+    this.localNotificationIds.add(id);
+  }
+
+  public isLocalNotification(id: string): boolean {
+    return Boolean(id && this.localNotificationIds.has(id));
+  }
+
+  public clearLocalNotifications(): void {
+    this.localNotificationIds.clear();
+  }
 
   /**
    * Subscribe to live events for a given entity collection.

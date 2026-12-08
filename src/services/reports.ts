@@ -1,11 +1,11 @@
 import { supabase } from '@/lib/supabase';
-import { MaterialItem, MaterialCategory, MaterialUnit, MaterialStatus } from '@/types/dashboard';
+import { MaterialItem } from '@/types/dashboard';
 import { MaterialMovementRow } from '@/types/database';
 import { ExpenseWithSite } from '@/services/expenses';
+import { transformMaterialRow } from '@/services/materials';
 import { getWithShortTtl, fetchAllSupabasePages, invalidateRequestCache } from '@/lib/requestCache';
 import { networkStatus } from '@/services/networkStatus';
 import { offlineStorage } from '@/services/offlineStorage';
-import { resolveMaterialTotalCost } from '@/lib/finance';
 import { ReportDateRange } from '@/lib/reportsCalculations';
 
 export interface SiteCostSummaryRow {
@@ -127,28 +127,7 @@ export async function fetchReportMaterials(params: {
         return q;
       });
 
-      return rows.map((row: any): MaterialItem => {
-        const siteName = Array.isArray(row.sites) ? row.sites[0]?.name : row.sites?.name;
-        const qty = Number.isFinite(Number(row.quantity)) ? Number(row.quantity) : 0;
-        const unitPrice = Number.isFinite(Number(row.unit_price)) ? Number(row.unit_price) : 0;
-        return {
-          id: row.id,
-          name: row.name,
-          category: row.category as MaterialCategory,
-          siteId: row.site_id,
-          siteName: siteName || 'Unknown Site',
-          quantity: qty,
-          unit: row.unit as MaterialUnit,
-          status: row.status as MaterialStatus,
-          used: Number.isFinite(Number(row.used)) ? Number(row.used) : 0,
-          received: row.received != null && Number.isFinite(Number(row.received)) ? Number(row.received) : 0,
-          unitPrice,
-          totalCost: resolveMaterialTotalCost(row.total_cost, qty, unitPrice),
-          purchaseDate: row.purchase_date ?? undefined,
-          lastUpdated: new Date(row.last_updated || row.updated_at).toLocaleDateString(),
-          createdAt: row.created_at,
-        };
-      });
+      return rows.map((row: any): MaterialItem => transformMaterialRow(row));
     },
     forceRefresh,
   );

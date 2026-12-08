@@ -1,3 +1,5 @@
+import { resetExitAttempt } from '@/lib/doubleBackExit';
+
 /**
  * GRN Construction - Global Themed Alert/Confirm Dialog Manager
  * Replaces native Alert.alert with a consistent theme-aligned modal dialog.
@@ -65,6 +67,7 @@ class AppDialogManager {
   }
 
   public show(options: AppDialogOptions) {
+    resetExitAttempt({ dismissToast: true });
     const normalized: AppDialogOptions = {
       id: options.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       title: options.title,
@@ -107,6 +110,7 @@ class AppDialogManager {
   }
 
   public dismiss() {
+    resetExitAttempt({ dismissToast: true });
     if (this.queue.length > 0) {
       const next = this.queue.shift() || null;
       this.notify(next);

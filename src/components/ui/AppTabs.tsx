@@ -24,7 +24,7 @@ export interface AppTabsProps<T extends string = string> {
   tabs: readonly AppTabItem<T>[];
   activeKey: T;
   onSelect: (key: T) => void;
-  variant?: 'equal' | 'scrollable';
+  variant?: 'equal' | 'scrollable' | 'adaptive';
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
   testID?: string;
@@ -44,15 +44,17 @@ export function AppTabs<T extends string = string>({
   const tabLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
   const containerWidthRef = useRef<number>(0);
 
+  const isScrollable = variant === 'scrollable' || variant === 'adaptive';
+
   const scrollToActiveTab = useCallback(() => {
-    if (variant !== 'scrollable' || !scrollRef.current) return;
+    if (!isScrollable || !scrollRef.current) return;
     const layout = tabLayoutsRef.current[activeKey];
     const containerWidth = containerWidthRef.current;
     if (!layout || containerWidth <= 0) return;
 
     const targetX = Math.max(0, layout.x - (containerWidth - layout.width) / 2);
     scrollRef.current.scrollTo({ x: targetX, animated: true });
-  }, [activeKey, variant]);
+  }, [activeKey, isScrollable]);
 
   useEffect(() => {
     scrollToActiveTab();
@@ -79,7 +81,7 @@ export function AppTabs<T extends string = string>({
         accessibilityLabel={tab.accessibilityLabel ?? tab.label}
         accessibilityState={{ selected: isActive, disabled: isDisabled }}
         disabled={isDisabled}
-        onLayout={variant === 'scrollable' ? handleTabLayout(tab.key) : undefined}
+        onLayout={isScrollable ? handleTabLayout(tab.key) : undefined}
         onPress={() => {
           if (!isDisabled) {
             onSelect(tab.key);
@@ -87,7 +89,11 @@ export function AppTabs<T extends string = string>({
         }}
         style={({ pressed }) => [
           styles.tabItem,
-          variant === 'equal' ? styles.tabItemEqual : styles.tabItemScrollable,
+          variant === 'equal'
+            ? styles.tabItemEqual
+            : variant === 'adaptive'
+              ? styles.tabItemAdaptive
+              : styles.tabItemScrollable,
           isActive && { borderBottomColor: theme.brand },
           pressed && !isDisabled && styles.pressed,
           isDisabled && styles.disabled,
@@ -98,6 +104,7 @@ export function AppTabs<T extends string = string>({
           numberOfLines={1}
           style={[
             styles.tabText,
+            isScrollable && styles.tabTextNoShrink,
             { color: theme.textSecondary },
             isActive && [styles.tabTextActive, { color: theme.brand }],
           ]}
@@ -108,7 +115,7 @@ export function AppTabs<T extends string = string>({
     );
   };
 
-  if (variant === 'scrollable') {
+  if (isScrollable) {
     return (
       <View
         accessibilityRole="tablist"
@@ -130,7 +137,11 @@ export function AppTabs<T extends string = string>({
           ref={scrollRef}
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
+          contentContainerStyle={[
+            styles.scrollContent,
+            variant === 'adaptive' && styles.adaptiveScrollContent,
+            contentContainerStyle,
+          ]}
         >
           {tabs.map(renderTab)}
         </ScrollView>
@@ -169,6 +180,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     gap: Spacing.xs,
   },
+  adaptiveScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'space-between',
+  },
   tabItem: {
     minHeight: TabTokens.minHeight,
     flexDirection: 'row',
@@ -184,6 +199,10 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  tabItemAdaptive: {
+    flexGrow: 1,
+    flexShrink: 0,
+  },
   tabItemScrollable: {
     flexShrink: 0,
   },
@@ -195,6 +214,9 @@ const styles = StyleSheet.create({
     ...Typography.tab,
     textAlign: 'center',
     flexShrink: 1,
+  },
+  tabTextNoShrink: {
+    flexShrink: 0,
   },
   tabTextActive: {
     ...Typography.tabActive,

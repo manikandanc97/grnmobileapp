@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, Modal, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput } from 'react-native';
 import { Users, X, Check } from 'lucide-react-native';
 import { Button } from '@/components/ui/Button';
+import { AppTabs } from '@/components/ui/AppTabs';
 import { LabourAttendanceGrid } from '@/components/labor/LabourAttendanceGrid';
 import { LabourShiftSelector, ShiftOptionValue, SHIFT_OPTIONS } from '@/components/labor/LabourShiftSelector';
 import { LabourAttendanceSummary, SummaryBreakdownLine } from '@/components/labor/LabourAttendanceSummary';
@@ -126,28 +127,12 @@ export function SiteLabourModal({
             style={styles.modalScrollBody}
             contentContainerStyle={{ gap: 10, paddingBottom: 8 }}
           >
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.modalTradeTabs}
-            >
-              {LABOR_TRADES.map((trade) => {
-                const active = trade.key === modalTrade;
-                return (
-                  <Pressable
-                    key={trade.key}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => onSelectTrade(trade.key)}
-                    style={[styles.modalTradeTab, active && styles.modalTradeTabActive]}
-                  >
-                    <Text style={[styles.modalTradeTabText, active && styles.modalTradeTabTextActive]}>
-                      {trade.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+            <AppTabs
+              tabs={LABOR_TRADES.map((trade) => ({ key: trade.key, label: trade.label }))}
+              activeKey={modalTrade}
+              onSelect={onSelectTrade}
+              variant="scrollable"
+            />
 
             <LabourAttendanceGrid
               items={gridItems}

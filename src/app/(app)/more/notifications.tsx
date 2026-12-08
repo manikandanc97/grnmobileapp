@@ -1,5 +1,5 @@
 import { UiStyles } from '@/constants/uiStyles';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -19,20 +19,26 @@ import {
   Layers,
 } from 'lucide-react-native';
 import { formatDistanceToNow, isValid, parseISO } from 'date-fns';
+import { useRouter } from 'expo-router';
+import { safePush } from '@/lib/navigationHistory';
 
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AppTabs } from '@/components/ui/AppTabs';
 import { AppButton } from '@/components/ui/Button';
+import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { NotificationsSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
-import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
+import { Colors, LayoutTokens, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
 import { useNotifications } from '@/hooks/useNotifications';
 import { NotificationType, NotificationItem } from '@/services/notifications';
 
 type FilterType = 'all' | 'unread' | 'material' | 'expense' | 'attendance';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export default function NotificationsScreen() {
+  const router = useRouter();
 
   const {
     notifications,
@@ -49,6 +55,34 @@ export default function NotificationsScreen() {
   } = useNotifications();
 
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
+  const [notificationToDelete, setNotificationToDelete] = useState<NotificationItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const deletingRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const handleConfirmDelete = async () => {
+    if (!notificationToDelete || deletingRef.current || isDeleting) return;
+    deletingRef.current = true;
+    setIsDeleting(true);
+    try {
+      await deleteNotification(notificationToDelete.id);
+      if (mountedRef.current) {
+        setNotificationToDelete(null);
+      }
+    } finally {
+      deletingRef.current = false;
+      if (mountedRef.current) {
+        setIsDeleting(false);
+      }
+    }
+  };
 
   const filteredNotifications = useMemo(() => {
     return notifications.filter((item) => {
@@ -59,6 +93,43 @@ export default function NotificationsScreen() {
       return true;
     });
   }, [notifications, activeFilter]);
+
+  const handleNotificationPress = (notification: NotificationItem) => {
+    if (!notification.read) {
+      markAsRead(notification.id);
+    }
+    const siteId =
+      typeof notification.site_id === 'string' && UUID_REGEX.test(notification.site_id.trim())
+        ? notification.site_id.trim()
+        : '';
+
+    switch (notification.type) {
+      case 'material':
+        safePush(
+          router,
+          siteId ? { pathname: '/(app)/materials', params: { siteId } } : '/(app)/materials',
+        );
+        break;
+      case 'expense':
+        safePush(
+          router,
+          siteId ? { pathname: '/(app)/expenses', params: { siteId } } : '/(app)/expenses',
+        );
+        break;
+      case 'attendance':
+        safePush(
+          router,
+          siteId ? { pathname: '/(app)/labor', params: { siteId } } : '/(app)/labor',
+        );
+        break;
+      case 'progress':
+      case 'system':
+        if (siteId) {
+          safePush(router, { pathname: '/(app)/sites/[id]', params: { id: siteId } });
+        }
+        break;
+    }
+  };
 
   const formatRelativeTime = (isoString?: string) => {
     if (!isoString) return 'Recent';
@@ -166,11 +237,7 @@ export default function NotificationsScreen() {
                 !notification.read && styles.notificationCardUnread,
                 pressed && styles.notificationCardPressed,
               ]}
-              onPress={() => {
-                if (!notification.read) {
-                  markAsRead(notification.id);
-                }
-              }}
+              onPress={() => handleNotificationPress(notification)}
             >
               {!notification.read && <View style={styles.unreadDot} />}
 
@@ -215,9 +282,10 @@ export default function NotificationsScreen() {
                 style={styles.deleteButton}
                 onPress={(e) => {
                   e.stopPropagation();
-                  deleteNotification(notification.id);
+                  setNotificationToDelete(notification);
                 }}
                 hitSlop={10}
+                accessibilityRole="button"
                 accessibilityLabel="Delete notification"
               >
                 <Trash2 size={15} color={Colors.light.textMuted} />
@@ -226,30 +294,34 @@ export default function NotificationsScreen() {
           ))
         )}
         {hasMore && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Load older notifications"
-            onPress={() => void loadMore()}
+          <AppButton
+            title={loadingMore ? 'Loading older notifications...' : 'Load Older Notifications'}
+            variant="outline"
+            loading={loadingMore}
             disabled={loadingMore}
-            style={{
-              marginVertical: Spacing.md,
-              paddingVertical: Spacing.sm,
-              paddingHorizontal: Spacing.md,
-              minHeight: 48,
-              borderRadius: Radius.md,
-              borderWidth: 1,
-              borderColor: Colors.light.border,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: Colors.light.surface,
-            }}
-          >
-            <Text style={{ ...Typography.body, color: Colors.light.brand, fontWeight: '600' }}>
-              {loadingMore ? 'Loading older notifications...' : 'Load Older Notifications'}
-            </Text>
-          </Pressable>
+            onPress={() => void loadMore()}
+            accessibilityLabel="Load older notifications"
+            style={{ marginVertical: Spacing.md }}
+          />
         )}
       </ScrollView>
+
+      <ConfirmDeleteDialog
+        visible={Boolean(notificationToDelete)}
+        title="Delete Notification?"
+        message={
+          notificationToDelete
+            ? `Are you sure you want to delete "${notificationToDelete.title}"? This action cannot be undone.`
+            : ''
+        }
+        confirmText="Delete"
+        cancelText="Cancel"
+        loading={isDeleting}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => {
+          if (!isDeleting) setNotificationToDelete(null);
+        }}
+      />
     </ScreenWrapper>
   );
 }
@@ -259,24 +331,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: Spacing.lg,
+    padding: LayoutTokens.screenHorizontal,
     paddingBottom: Spacing.xl,
-  },
-  loadingContainer: {
-    paddingVertical: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loadingText: {
-    ...Typography.body,
-    color: Colors.light.textSecondary,
-    marginTop: 12,
   },
   notificationCard: {
     ...UiStyles.card,
     flexDirection: 'row',
     padding: Spacing.md,
-    marginBottom: Spacing.md,
+    marginBottom: LayoutTokens.cardGap,
     ...Shadows.sm,
     position: 'relative',
     overflow: 'hidden',

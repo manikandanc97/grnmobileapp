@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { View, Text, StyleSheet, Pressable, Modal } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import {
   Users,
   Boxes,
@@ -9,13 +9,12 @@ import {
   ChevronDown,
   Calendar,
   Check,
-  X,
 } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DashboardMetrics, DashboardPeriod } from '@/services/dashboard';
 import { formatCurrency } from '@/lib/finance';
 import { DonutChart } from '@/components/ui/DonutChart';
-import { Colors, Spacing, Radius, Typography, Shadows, TouchTargets } from '@/constants/theme';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { CardTokens, Colors, LayoutTokens, Spacing, Radius, Typography, Shadows, TouchTargets } from '@/constants/theme';
 
 export type DashboardCardTarget = 'labor' | 'materials' | 'sites' | 'expenses';
 
@@ -38,8 +37,8 @@ const CHART_PALETTE = [
   Colors.light.brand,
   Colors.light.accent,
   Colors.light.success,
-  Colors.light.brandSecondary,
   Colors.light.textSecondary,
+  Colors.light.borderStrong,
 ];
 
 export function OverviewSection({
@@ -50,7 +49,6 @@ export function OverviewSection({
   onViewAllOverview,
 }: Props) {
   const [periodModalVisible, setPeriodModalVisible] = useState(false);
-  const insets = useSafeAreaInsets();
 
   const currentPeriodLabel =
     PERIOD_OPTIONS.find((p) => p.key === period)?.label || 'All Time';
@@ -225,61 +223,45 @@ export function OverviewSection({
       </View>
 
       {/* Period Select Modal */}
-      <Modal
+      <BottomSheetModal
         visible={periodModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setPeriodModalVisible(false)}
+        title="Select Period"
+        onClose={() => setPeriodModalVisible(false)}
+        closeAccessibilityLabel="Close period selector"
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable style={styles.modalDismiss} onPress={() => setPeriodModalVisible(false)} />
-          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Period</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close period selector"
-                onPress={() => setPeriodModalVisible(false)}
-                style={styles.closeBtn}
-              >
-                <X size={20} color={Colors.light.textSecondary} />
-              </Pressable>
-            </View>
-            {PERIOD_OPTIONS.map((opt) => {
-              const active = opt.key === period;
-              return (
-                <Pressable
-                  key={opt.key}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    onPeriodChange(opt.key);
-                    setPeriodModalVisible(false);
-                  }}
-                  style={({ pressed }) => [
-                    styles.optionRow,
-                    active && styles.optionRowActive,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={[styles.optionName, active && styles.optionNameActive]}>
-                    {opt.label}
-                  </Text>
-                  {active && <Check size={18} color={Colors.light.brand} />}
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-      </Modal>
+        {PERIOD_OPTIONS.map((opt) => {
+          const active = opt.key === period;
+          return (
+            <Pressable
+              key={opt.key}
+              accessibilityRole="button"
+              onPress={() => {
+                onPeriodChange(opt.key);
+                setPeriodModalVisible(false);
+              }}
+              style={({ pressed }) => [
+                styles.optionRow,
+                active && styles.optionRowActive,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.optionName, active && styles.optionNameActive]}>
+                {opt.label}
+              </Text>
+              {active && <Check size={18} color={Colors.light.brand} />}
+            </Pressable>
+          );
+        })}
+      </BottomSheetModal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: LayoutTokens.screenHorizontal,
     paddingTop: Spacing.md,
-    gap: Spacing.sm + 4,
+    gap: Spacing.smd,
   },
   topRow: {
     flexDirection: 'row',
@@ -288,16 +270,15 @@ const styles = StyleSheet.create({
   },
   heading: {
     ...Typography.pageTitle,
-    fontSize: 22,
     color: Colors.light.text,
   },
   periodSelect: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    minHeight: 38,
+    paddingHorizontal: Spacing.smd,
+    paddingVertical: Spacing.sm,
+    minHeight: 40,
     borderRadius: Radius.md,
     backgroundColor: Colors.light.surface,
     borderWidth: 1,
@@ -310,17 +291,17 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   grid: {
-    gap: 10,
+    gap: Spacing.smd,
   },
   gridRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: Spacing.smd,
   },
   card: {
     flex: 1,
-    borderRadius: Radius.lg,
-    padding: 14,
-    borderWidth: 1,
+    borderRadius: CardTokens.borderRadius,
+    padding: CardTokens.padding,
+    borderWidth: CardTokens.borderWidth,
     borderColor: Colors.light.border,
     backgroundColor: Colors.light.surface,
     gap: 6,
@@ -336,7 +317,7 @@ const styles = StyleSheet.create({
   },
   cardMutedTint: {
     borderLeftWidth: 3,
-    borderLeftColor: Colors.light.brandSecondary,
+    borderLeftColor: Colors.light.borderStrong,
   },
   cardAccentTint: {
     borderLeftWidth: 3,
@@ -360,15 +341,12 @@ const styles = StyleSheet.create({
     color: Colors.light.text,
   },
   cardValue: {
-    ...Typography.sectionTitle,
-    fontSize: 19,
-    fontWeight: '700',
+    ...Typography.financialLarge,
     color: Colors.light.text,
     marginTop: 2,
   },
   cardSub: {
     ...Typography.caption,
-    fontSize: 11,
     color: Colors.light.textSecondary,
   },
   overviewCard: {
@@ -414,55 +392,21 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.8,
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: Colors.light.backdrop,
-    justifyContent: 'flex-end',
-  },
-  modalDismiss: {
-    flex: 1,
-  },
-  modalSheet: {
-    backgroundColor: Colors.light.surface,
-    borderTopLeftRadius: Radius.xl,
-    borderTopRightRadius: Radius.xl,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.border,
-    marginBottom: Spacing.sm,
-  },
-  modalTitle: {
-    ...Typography.sectionTitle,
-    color: Colors.light.text,
-  },
-  closeBtn: {
-    width: TouchTargets.min,
-    height: TouchTargets.min,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 14,
-    paddingHorizontal: 12,
+    minHeight: TouchTargets.min,
+    paddingVertical: Spacing.smd,
+    paddingHorizontal: Spacing.smd,
     borderRadius: Radius.md,
-    marginBottom: 4,
+    marginBottom: Spacing.xs,
   },
   optionRowActive: {
     backgroundColor: Colors.light.brandBg,
   },
   optionName: {
     ...Typography.cardTitle,
-    fontSize: 15,
     color: Colors.light.text,
   },
   optionNameActive: {

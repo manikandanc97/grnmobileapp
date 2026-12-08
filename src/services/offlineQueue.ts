@@ -118,6 +118,30 @@ type QueueChangeListener = (userId: string, count: number) => void;
 
 class OfflineQueueService {
   private listeners: Set<QueueChangeListener> = new Set();
+  private recentEnqueuedEntityIds: Map<string, number> = new Map();
+
+  private recordEnqueuedEntity(entityId: string) {
+    if (!entityId) return;
+    const now = Date.now();
+    if (this.recentEnqueuedEntityIds.size >= 100) {
+      const oldestKey = this.recentEnqueuedEntityIds.keys().next().value;
+      if (oldestKey) this.recentEnqueuedEntityIds.delete(oldestKey);
+    }
+    this.recentEnqueuedEntityIds.set(entityId, now);
+  }
+
+  /**
+   * Returns true if the given entityId was just enqueued to the offline queue
+   * (either because the device was offline or because a mid-flight network error
+   * triggered offline fallback), then consumes the marker.
+   */
+  public consumeEnqueuedOffline(entityId: string): boolean {
+    if (!entityId) return false;
+    const ts = this.recentEnqueuedEntityIds.get(entityId);
+    if (ts === undefined) return false;
+    this.recentEnqueuedEntityIds.delete(entityId);
+    return Date.now() - ts < 15000;
+  }
   private corruptionInfo: Map<string, CorruptedQueueRecord> = new Map();
   private userLocks: Map<string, Promise<void>> = new Map();
 
@@ -315,6 +339,7 @@ class OfflineQueueService {
             (op.status === 'pending' || op.status === 'syncing')),
       );
       if (existing) {
+        this.recordEnqueuedEntity(params.entity_id);
         return existing;
       }
 
@@ -335,6 +360,7 @@ class OfflineQueueService {
 
       queue.push(newOp);
       await this.saveQueue(params.owner_id, queue);
+      this.recordEnqueuedEntity(params.entity_id);
       return newOp;
     });
   }

@@ -1,7 +1,8 @@
 import { UiStyles } from '@/constants/uiStyles';
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router, usePathname, useNavigation } from 'expo-router';
+import { safePush, safeGoBack, removeRouteFromHistory, type StackNavigationLike } from '@/lib/navigationHistory';
 import { MapPin, Calendar, User, FileText, FolderOpen } from 'lucide-react-native';
 
 import { useExpenseDetails } from '@/hooks/useExpenses';
@@ -30,6 +31,8 @@ function formatDate(dateStr?: string | null): string {
 
 export default function ExpenseDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const pathname = usePathname();
+  const navigation = useNavigation();
 
   const { expense, loading, error, refetch } = useExpenseDetails(id);
 
@@ -39,15 +42,18 @@ export default function ExpenseDetailScreen() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletedExpenseTitle, setDeletedExpenseTitle] = useState('');
   const [isDeleted, setIsDeleted] = useState(false);
+  const deletingRef = useRef(false);
 
   const handleDeleteConfirm = async () => {
-    if (!expense) return;
+    if (!expense || deletingRef.current || isDeleting) return;
+    deletingRef.current = true;
     setIsDeleting(true);
     const expTitle = expense.title;
     setDeletedExpenseTitle(expTitle);
     try {
       setIsDeleted(true);
       await softDeleteExpense(expense.id);
+      removeRouteFromHistory(`/(app)/expenses/${expense.id}`);
       setShowConfirmDelete(false);
       setIsDeleting(false);
       setShowDeleteSuccess(true);
@@ -56,18 +62,17 @@ export default function ExpenseDetailScreen() {
       setIsDeleted(false);
       const message = err instanceof Error ? err.message : 'Failed to delete expense.';
       setDeleteError(message);
+    } finally {
+      deletingRef.current = false;
     }
   };
 
   const handleDeleteSuccessClose = () => {
     setShowDeleteSuccess(false);
-    if (router.canGoBack()) {
-      router.back();
-    } else if (expense?.site_id) {
-      router.replace({ pathname: '/(app)/expenses', params: { siteId: expense.site_id } });
-    } else {
-      router.replace('/(app)/sites');
-    }
+    const fallback = expense?.site_id
+      ? `/(app)/expenses?siteId=${expense.site_id}`
+      : '/(app)/expenses';
+    safeGoBack(router, pathname, fallback, navigation as unknown as StackNavigationLike);
   };
 
   if (isDeleted && showDeleteSuccess) {
@@ -87,7 +92,7 @@ export default function ExpenseDetailScreen() {
   if (loading && !expense) {
     return (
       <ScreenWrapper>
-        <ScreenHeader title="Expense Details" showBack={true} />
+        <ScreenHeader title="Expense Details" showBack={true} fallback="/(app)/expenses" />
         <ExpenseDetailsSkeleton />
       </ScreenWrapper>
     );
@@ -96,7 +101,7 @@ export default function ExpenseDetailScreen() {
   if (!expense || error) {
     return (
       <ScreenWrapper>
-        <ScreenHeader title="Expense Details" showBack={true} />
+        <ScreenHeader title="Expense Details" showBack={true} fallback="/(app)/expenses" />
         <View style={styles.centerContainer}>
           <ErrorState
             title="Expense not found"
@@ -116,11 +121,12 @@ export default function ExpenseDetailScreen() {
       <ScreenHeader
         title="Expense Details"
         showBack={true}
+        fallback="/(app)/expenses"
         actionButton={
           <EntityActionMenu
             title={expense.title}
             subtitle={[expense.category, siteName].filter(Boolean).join(' • ')}
-            onEdit={() => router.push({ pathname: '/(app)/expenses/edit', params: { id: expense.id } })}
+            onEdit={() => safePush(router, { pathname: '/(app)/expenses/edit', params: { id: expense.id } })}
             onDelete={() => setShowConfirmDelete(true)}
             editLabel="Edit Expense"
             deleteLabel="Delete Expense"
@@ -243,10 +249,6 @@ export default function ExpenseDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: {
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
   centerContainer: {
     flex: 1,
     alignItems: 'center',

@@ -88,7 +88,7 @@ export const datePickerStyles: Record<string, ViewStyle | TextStyle> = {
     overflow: 'hidden',
   },
   selected_label: {
-    color: '#FFFFFF',
+    color: Colors.light.onPrimary,
     fontWeight: '700',
     textAlign: 'center',
     includeFontPadding: false,
@@ -142,7 +142,7 @@ export const datePickerStyles: Record<string, ViewStyle | TextStyle> = {
     borderRadius: Radius.md,
   },
   selected_month_label: {
-    color: '#FFFFFF',
+    color: Colors.light.onPrimary,
     fontWeight: '700',
   },
   year: {
@@ -160,7 +160,7 @@ export const datePickerStyles: Record<string, ViewStyle | TextStyle> = {
     borderRadius: Radius.md,
   },
   selected_year_label: {
-    color: '#FFFFFF',
+    color: Colors.light.onPrimary,
     fontWeight: '700',
   },
 };

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import dayjs from 'dayjs';
 import {
   WORKER_ROLES,
@@ -6,6 +6,9 @@ import {
   calculateRecordLaborCount,
   saveSiteWageRates,
 } from '@/services/siteLabor';
+import { networkStatus } from '@/services/networkStatus';
+import { offlineQueue } from '@/services/offlineQueue';
+import { useAuth } from '@/providers/AuthProvider';
 import {
   LaborShiftDraft,
   readLaborShiftDraft,
@@ -16,7 +19,7 @@ import {
 } from '@/lib/laborShifts';
 import { ShiftOptionValue } from '@/components/labor/LabourShiftSelector';
 import { SiteLaborDailyRow } from '@/types/database';
-import { toast } from '@/lib/toast';
+import { toast, createMutationAttemptId } from '@/lib/toast';
 import { appDialog } from '@/lib/appDialog';
 
 interface UseSiteLabourStateParams {
@@ -42,6 +45,24 @@ export function useSiteLabourState({
   refetchLabor,
   refetchBudget,
 }: UseSiteLabourStateParams) {
+  const { userId } = useAuth();
+  const activeUserIdRef = useRef(userId);
+  useEffect(() => {
+    activeUserIdRef.current = userId;
+  }, [userId]);
+
+  const mountedRef = useRef(true);
+  const deletingRoleRef = useRef(false);
+  const savingAttendanceRef = useRef(false);
+  const savingRatesRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const [isEditingAttendance, setIsEditingAttendance] = useState(false);
   const [isSavingAttendance, setIsSavingAttendance] = useState(false);
 
@@ -189,27 +210,48 @@ export function useSiteLabourState({
   };
 
   const handleConfirmDeleteRole = async () => {
-    if (!roleToDelete || !labor || isDeletingRole) return;
+    if (!roleToDelete || !labor || deletingRoleRef.current || isDeletingRole) return;
+    const startUserId = activeUserIdRef.current;
+    const attemptId = createMutationAttemptId('labor-role-delete');
+    deletingRoleRef.current = true;
     setIsDeletingRole(true);
+    const removedRole = roleToDelete;
     try {
       const draft = readLaborShiftDraft(labor);
-      const nextCounts = { ...draft.counts, [roleToDelete.key]: '0' };
+      const nextCounts = { ...draft.counts, [removedRole.key]: '0' };
       const nextExtras = { ...draft.extras };
-      delete nextExtras[roleToDelete.key];
+      delete nextExtras[removedRole.key];
       const payload = buildLaborPayload(nextCounts, workerRates, nextExtras);
       await editLabor(labor.id, payload);
-      toast.success('Worker Removed', `Removed ${roleToDelete.label} from today's attendance`);
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
+      const isOfflineSave =
+        offlineQueue.consumeEnqueuedOffline(labor.id) ||
+        offlineQueue.consumeEnqueuedOffline(`${siteId}_${selectedDate}`) ||
+        !networkStatus.getNetworkState().isConnected;
+      toast.success(
+        isOfflineSave ? 'Saved locally' : 'Worker Removed',
+        isOfflineSave
+          ? 'Attendance update will sync when online.'
+          : `Removed ${removedRole.label} from today's attendance`,
+        undefined,
+        attemptId
+      );
       setRoleToDelete(null);
       await Promise.all([refetchLabor(), refetchBudget()]);
     } catch (err: any) {
-      toast.error('Failed to remove worker', err?.message || 'Failed to remove worker');
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
+      toast.error('Failed to remove worker', err?.message || 'Failed to remove worker', undefined, attemptId);
     } finally {
-      setIsDeletingRole(false);
+      deletingRoleRef.current = false;
+      if (mountedRef.current) setIsDeletingRole(false);
     }
   };
 
   const handleSaveAttendance = async () => {
-    if (!siteId || isSavingAttendance) return;
+    if (!siteId || savingAttendanceRef.current || isSavingAttendance) return;
+    const startUserId = activeUserIdRef.current;
+    const attemptId = createMutationAttemptId('labor-save');
+    savingAttendanceRef.current = true;
     setIsSavingAttendance(true);
     try {
       const payload = buildLaborPayload(workerCounts, workerRates, workerShiftCounts);
@@ -220,6 +262,7 @@ export function useSiteLabourState({
         await addLabor(payload);
       }
 
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
       setCachedRecentRates((prev: any) => ({
         ...prev,
         ...payload,
@@ -228,12 +271,21 @@ export function useSiteLabourState({
       setIsEditingAttendance(false);
       setShowLabourModal(false);
       const totalSavedWorkers = calculateRecordLaborCount(payload);
+      const isOfflineSave =
+        (labor && offlineQueue.consumeEnqueuedOffline(labor.id)) ||
+        offlineQueue.consumeEnqueuedOffline(`${siteId}_${selectedDate}`) ||
+        !networkStatus.getNetworkState().isConnected;
       toast.success(
-        'Labor Attendance Saved',
-        `${totalSavedWorkers} worker${totalSavedWorkers === 1 ? '' : 's'} recorded for ${dayjs(selectedDate).format('DD MMM')}`
+        isOfflineSave ? 'Saved locally' : 'Labor Attendance Saved',
+        isOfflineSave
+          ? 'Attendance will sync when online.'
+          : `${totalSavedWorkers} worker${totalSavedWorkers === 1 ? '' : 's'} recorded for ${dayjs(selectedDate).format('DD MMM')}`,
+        undefined,
+        attemptId
       );
       await Promise.all([refetchLabor(), refetchBudget()]);
     } catch (err: any) {
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
       const message = String(err?.message || 'Failed to save daily labor');
       setAttendanceError(
         message.includes('Update the attendance database')
@@ -241,7 +293,8 @@ export function useSiteLabourState({
           : message
       );
     } finally {
-      setIsSavingAttendance(false);
+      savingAttendanceRef.current = false;
+      if (mountedRef.current) setIsSavingAttendance(false);
     }
   };
 
@@ -295,7 +348,10 @@ export function useSiteLabourState({
   };
 
   const handleSaveRates = async () => {
-    if (!siteId || !siteName || isSavingRates) return;
+    if (!siteId || !siteName || savingRatesRef.current || isSavingRates) return;
+    const startUserId = activeUserIdRef.current;
+    const attemptId = createMutationAttemptId('site-rates-save');
+    savingRatesRef.current = true;
     setIsSavingRates(true);
     try {
       const payload: Record<string, number> = {};
@@ -317,18 +373,30 @@ export function useSiteLabourState({
         await addLabor(insertPayload);
       }
 
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
       setCachedRecentRates((prev: any) => ({
         ...prev,
         ...payload,
       }));
 
       setShowRatesModal(false);
-      toast.success('Site Rates Updated', `Labour wage rates updated for ${siteName}`);
+      const isOfflineSave =
+        (labor && offlineQueue.consumeEnqueuedOffline(labor.id)) ||
+        offlineQueue.consumeEnqueuedOffline(`${siteId}_${selectedDate}`) ||
+        !networkStatus.getNetworkState().isConnected;
+      toast.success(
+        isOfflineSave ? 'Saved locally' : 'Site Rates Updated',
+        isOfflineSave ? 'Wage rates will sync when online.' : `Labour wage rates updated for ${siteName}`,
+        undefined,
+        attemptId
+      );
       await Promise.all([refetchLabor(), refetchBudget()]);
     } catch (err: any) {
+      if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
       appDialog.error('Error', err?.message || 'Failed to update rates');
     } finally {
-      setIsSavingRates(false);
+      savingRatesRef.current = false;
+      if (mountedRef.current) setIsSavingRates(false);
     }
   };
 

@@ -10,11 +10,12 @@ import {
   TextInput,
   Keyboard,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, usePathname, useNavigation } from 'expo-router';
+import { safeGoBack, type StackNavigationLike } from '@/lib/navigationHistory';
 import { IndianRupee, User, Check, Building2 } from 'lucide-react-native';
 import { useSites } from '@/hooks/useSites';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
-import { generateUUID } from '@/services/offlineQueue';
+import { generateUUID, offlineQueue } from '@/services/offlineQueue';
 import {
   createExpense,
   updateExpense,
@@ -38,7 +39,6 @@ import { Button } from '@/components/ui/Button';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { toast } from '@/lib/toast';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 import {
@@ -53,6 +53,7 @@ import { parseSafeDate } from '@/lib/dateUtils';
 export interface ExpenseFormProps {
   mode: 'create' | 'edit';
   expenseId?: string;
+  lockSite?: boolean;
   initialData?: Partial<ExpenseInsert>;
   onSuccess?: (expense: ExpenseWithSite) => void;
 }
@@ -60,6 +61,7 @@ export interface ExpenseFormProps {
 export function ExpenseForm({
   mode,
   expenseId,
+  lockSite = false,
   initialData,
   onSuccess,
 }: ExpenseFormProps) {
@@ -112,6 +114,7 @@ export function ExpenseForm({
   const [errorDialogMessage, setErrorDialogMessage] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<'load' | 'save' | null>(null);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [savedLocally, setSavedLocally] = useState(false);
   const [savedExpenseTitle, setSavedExpenseTitle] = useState('');
 
   const { rawSites, loading: sitesLoading } = useSites();
@@ -268,11 +271,8 @@ export function ExpenseForm({
       Keyboard.dismiss();
       savingRef.current = false;
       setSaving(false);
+      setSavedLocally(offlineQueue.consumeEnqueuedOffline(result.id) || isOffline);
       setSavedExpenseTitle(expenseTitle);
-      toast.success(
-        isEdit ? 'Expense Updated' : 'Expense Added',
-        `₹${Number(amount).toLocaleString('en-IN')} • ${expenseTitle}`
-      );
       setShowSuccess(true);
       if (onSuccess) {
         onSuccess(result);
@@ -303,6 +303,7 @@ export function ExpenseForm({
     reference,
     notes,
     expenseDate,
+    isOffline,
     onSuccess,
   ]);
 
@@ -351,15 +352,20 @@ export function ExpenseForm({
     isSubmitting: saving,
   });
 
+  const pathname = usePathname();
+  const navigation = useNavigation();
+
   const handleSuccessClose = useCallback(() => {
     allowNextNavigation();
     setShowSuccess(false);
-    router.back();
-  }, [allowNextNavigation]);
+    safeGoBack(router, pathname, '/(app)/expenses', navigation as unknown as StackNavigationLike);
+  }, [allowNextNavigation, pathname, navigation]);
 
   const handleCancel = useCallback(() => {
-    confirmDiscard(() => router.back());
-  }, [confirmDiscard]);
+    confirmDiscard(() =>
+      safeGoBack(router, pathname, '/(app)/expenses', navigation as unknown as StackNavigationLike),
+    );
+  }, [confirmDiscard, pathname, navigation]);
 
   if (isLoadingInitial) {
     return (
@@ -367,6 +373,7 @@ export function ExpenseForm({
         title="Edit Expense"
         subtitle="Update the expense details."
         showBack
+        fallback="/(app)/expenses"
       >
         <ExpenseFormSkeleton />
       </FormScreen>
@@ -379,12 +386,15 @@ export function ExpenseForm({
         title="Expense Not Found"
         subtitle="This expense record is no longer available."
         showBack
+        fallback="/(app)/expenses"
       >
         <EmptyState
           title="Expense not found"
           description="It may have been deleted or belongs to a removed site."
           actionLabel="Go Back"
-          onAction={() => router.back()}
+          onAction={() =>
+            safeGoBack(router, pathname, '/(app)/expenses', navigation as unknown as StackNavigationLike)
+          }
         />
       </FormScreen>
     );
@@ -400,6 +410,7 @@ export function ExpenseForm({
       }
       showBack
       onBack={handleCancel}
+      fallback="/(app)/expenses"
       bottomBar={
         <BottomActionBar>
           <Button
@@ -463,7 +474,7 @@ export function ExpenseForm({
       {/* SITE SELECTION */}
       <View style={styles.section}>
         <FormField id="site" label="Assigned Site" required error={errors.site}>
-          {!isEdit ? <TextField
+          {(!isEdit || lockSite) ? <TextField
             value={siteOptions.find(option => option.value === effectiveSiteId)?.label || (sitesLoading ? 'Loading site...' : 'Selected site')}
             editable={false}
             leftIcon={<Building2 size={18} color={Colors.light.textMuted} />}
@@ -573,9 +584,9 @@ export function ExpenseForm({
       {/* Success Dialog */}
       <SuccessDialog
         visible={showSuccess}
-        title={isOffline ? 'Saved Locally' : isEdit ? 'Changes Saved' : 'Expense Added'}
+        title={savedLocally ? 'Saved Locally' : isEdit ? 'Changes Saved' : 'Expense Added'}
         message={
-          isOffline
+          savedLocally
             ? `"${savedExpenseTitle || 'Expense'}" has been saved to this device and will sync automatically once an internet connection is available.`
             : isEdit
             ? `"${savedExpenseTitle || 'Expense'}" has been updated.`
@@ -600,16 +611,6 @@ export function ExpenseForm({
 }
 
 const styles = StyleSheet.create({
-  centerContainer: {
-    padding: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 14,
-    color: Colors.light.textSecondary,
-  },
   section: {
     ...UiStyles.card,
     marginBottom: Spacing.md,

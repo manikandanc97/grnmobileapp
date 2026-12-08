@@ -1,22 +1,18 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
-import {
-  Calendar as CalendarIcon,
-  ChevronLeft,
-  ChevronRight,
-  Users,
-} from 'lucide-react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { Users } from 'lucide-react-native';
 import { WORKER_ROLES } from '@/services/siteLabor';
 import { getRecordRoleShifts, getLaborShiftSummary } from '@/lib/laborShifts';
-import { getTodayLocalDateStr, formatDateHuman } from '@/lib/dateUtils';
+import { formatDateHuman } from '@/lib/dateUtils';
 import { SiteLaborDailyRow } from '@/types/database';
+import { DateSelectorBar } from '@/components/ui/DateSelectorBar';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Money } from '@/components/ui/Money';
+import { LabourIllustration } from '@/components/labor/LabourIllustration';
 import { SiteLabourTabSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
-import { UiStyles } from '@/constants/uiStyles';
-import { Colors, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
+import { CardTokens, Colors, Radius, Shadows, Spacing, Typography } from '@/constants/theme';
 
 interface SiteLabourTabProps {
-  siteId: string;
   selectedDate: string;
   labor: SiteLaborDailyRow | null | undefined;
   laborLoading: boolean;
@@ -25,11 +21,9 @@ interface SiteLabourTabProps {
   todayLaborCost: number;
   onChangeDate: (days: number) => void;
   onOpenDatePicker: () => void;
-  onOpenLabourModal: () => void;
 }
 
 export function SiteLabourTab({
-  siteId,
   selectedDate,
   labor,
   laborLoading,
@@ -38,79 +32,65 @@ export function SiteLabourTab({
   todayLaborCost,
   onChangeDate,
   onOpenDatePicker,
-  onOpenLabourModal,
 }: SiteLabourTabProps) {
-  const todayStr = getTodayLocalDateStr();
-
   return (
     <View style={styles.tabContent}>
-      <View style={styles.dateSelectorCard}>
-        <Pressable onPress={() => onChangeDate(-1)} style={styles.dateNavBtn}>
-          <ChevronLeft size={IconSizes.md} color={Colors.light.text} />
-        </Pressable>
-        <Pressable onPress={onOpenDatePicker} style={styles.dateDisplayWrap}>
-          <CalendarIcon size={16} color={Colors.light.brand} style={{ marginRight: 6 }} />
-          <Text style={styles.dateDisplayText}>
-            {selectedDate === todayStr ? 'Today • ' : ''}
-            {formatDateHuman(selectedDate)}
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => onChangeDate(1)}
-          style={[styles.dateNavBtn, selectedDate >= todayStr && styles.dateNavBtnDisabled]}
-          disabled={selectedDate >= todayStr}
-        >
-          <ChevronRight
-            size={IconSizes.md}
-            color={selectedDate >= todayStr ? Colors.light.textMuted : Colors.light.text}
-          />
-        </Pressable>
-      </View>
+      <DateSelectorBar
+        selectedDate={selectedDate}
+        onChangeDate={onChangeDate}
+        onOpenDatePicker={onOpenDatePicker}
+      />
 
       {laborLoading && !labor ? (
         <SiteLabourTabSkeleton />
+      ) : todayWorkersCount === 0 ? (
+        <View style={styles.emptySurface}>
+          <EmptyState
+            icon={<Users size={40} color={Colors.light.textMuted} strokeWidth={2} />}
+            title="No attendance recorded"
+            description={`No labour attendance recorded for ${formatDateHuman(selectedDate)}.`}
+          />
+        </View>
       ) : (
         <View style={styles.labourTableCard}>
           <View style={styles.labourTableHeader}>
-            <Text style={[styles.labourTh, { flex: 1.4 }]}>Category</Text>
-            <Text style={[styles.labourTh, { flex: 0.7, textAlign: 'center' }]}>Count</Text>
+            <Text style={[styles.labourTh, { flex: 1.5 }]}>Category</Text>
+            <Text style={[styles.labourTh, { flex: 0.6, textAlign: 'center' }]}>Count</Text>
             <Text style={[styles.labourTh, { flex: 1, textAlign: 'right' }]}>Amount</Text>
           </View>
 
-          {todayWorkersCount === 0 ? (
-            <View style={styles.labourEmptyRow}>
-              <Users size={26} color={Colors.light.textMuted} />
-              <Text style={styles.labourEmptyText}>
-                No attendance recorded for {formatDateHuman(selectedDate)}
-              </Text>
-            </View>
-          ) : (
-            WORKER_ROLES.map((role) => {
-              const count = Number((labor as any)?.[role.countKey] ?? 0);
-              if (count === 0) return null;
-              const rate =
-                (labor as any)?.[role.rateKey] ??
-                (cachedRecentRates as any)?.[role.rateKey] ??
-                role.defaultRate;
-              const amt = getRecordRoleShifts(labor, role.key) * rate;
-              return (
-                <View key={role.key} style={styles.labourTableRow}>
-                  <View style={{ flex: 1.4 }}>
-                    <Text style={styles.labourTdTitle}>{role.label}</Text>
-                    <Text style={styles.labourTdSub}>
+          {WORKER_ROLES.map((role) => {
+            const count = Number((labor as any)?.[role.countKey] ?? 0);
+            if (count === 0) return null;
+            const rate =
+              (labor as any)?.[role.rateKey] ??
+              (cachedRecentRates as any)?.[role.rateKey] ??
+              role.defaultRate;
+            const amt = getRecordRoleShifts(labor, role.key) * rate;
+            return (
+              <View key={role.key} style={styles.labourTableRow}>
+                <View style={styles.roleCell}>
+                  <View style={styles.roleIconWrap}>
+                    <LabourIllustration categoryKey={role.key} size={24} />
+                  </View>
+                  <View style={styles.roleTextWrap}>
+                    <Text style={styles.labourTdTitle} numberOfLines={1}>
+                      {role.label}
+                    </Text>
+                    <Text style={styles.labourTdSub} numberOfLines={1}>
                       {getLaborShiftSummary(labor, role.key)}
                     </Text>
                   </View>
-                  <Text style={[styles.labourTdCount, { flex: 0.7 }]}>{count}</Text>
-                  <Money amount={amt} style={[styles.labourTdAmount, { flex: 1 }]} />
                 </View>
-              );
-            })
-          )}
+                <Text style={[styles.labourTdCount, { flex: 0.6 }]}>{count}</Text>
+                <Money amount={amt} style={[styles.labourTdAmount, { flex: 1 }]} />
+              </View>
+            );
+          })}
 
           <View style={styles.labourTableFooter}>
-            <Text style={[styles.labourTotalLabel, { flex: 1.4 }]}>Total</Text>
-            <Text style={[styles.labourTotalCount, { flex: 0.7 }]}>{todayWorkersCount}</Text>
+            <Text style={[styles.labourTotalLabel, { flex: 1.5 }]}>Total</Text>
+            <Text style={[styles.labourTotalCount, { flex: 0.6 }]}>{todayWorkersCount}</Text>
             <Money amount={todayLaborCost} style={[styles.labourTotalAmount, { flex: 1 }]} />
           </View>
         </View>
@@ -123,35 +103,17 @@ const styles = StyleSheet.create({
   tabContent: {
     gap: Spacing.md,
   },
-  dateSelectorCard: {
-    ...UiStyles.card,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: Spacing.sm,
+  emptySurface: {
+    backgroundColor: Colors.light.surface,
+    borderRadius: CardTokens.borderRadius,
+    borderWidth: CardTokens.borderWidth,
+    borderColor: Colors.light.border,
     ...Shadows.sm,
-  },
-  dateNavBtn: {
-    padding: 8,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.surfaceMuted,
-  },
-  dateNavBtnDisabled: {
-    opacity: 0.35,
-  },
-  dateDisplayWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  dateDisplayText: {
-    ...Typography.caption,
-    fontWeight: '700',
-    color: Colors.light.text,
   },
   labourTableCard: {
     backgroundColor: Colors.light.surface,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
+    borderRadius: CardTokens.borderRadius,
+    borderWidth: CardTokens.borderWidth,
     borderColor: Colors.light.border,
     overflow: 'hidden',
     ...Shadows.sm,
@@ -160,7 +122,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: Colors.light.brandBg,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
+    paddingVertical: Spacing.sm + 2,
     borderBottomWidth: 1,
     borderBottomColor: Colors.light.border,
   },
@@ -173,9 +135,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: Spacing.md,
-    paddingVertical: 11,
+    paddingVertical: Spacing.sm + 3,
     borderBottomWidth: 1,
     borderBottomColor: Colors.light.borderSubtle,
+  },
+  roleCell: {
+    flex: 1.5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    minWidth: 0,
+  },
+  roleIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.light.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  roleTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   labourTdTitle: {
     ...Typography.secondary,
@@ -200,23 +181,11 @@ const styles = StyleSheet.create({
     color: Colors.light.text,
     textAlign: 'right',
   },
-  labourEmptyRow: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: Spacing.xl,
-    paddingHorizontal: Spacing.md,
-    gap: 8,
-  },
-  labourEmptyText: {
-    ...Typography.secondary,
-    color: Colors.light.textSecondary,
-    textAlign: 'center',
-  },
   labourTableFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: Spacing.md,
-    paddingVertical: 12,
+    paddingVertical: Spacing.smd,
     backgroundColor: Colors.light.surfaceMuted,
     borderTopWidth: 1,
     borderTopColor: Colors.light.border,

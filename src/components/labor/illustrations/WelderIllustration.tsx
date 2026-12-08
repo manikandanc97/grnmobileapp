@@ -23,7 +23,7 @@ export function WelderIllustration({ size = 64 }: IllustrationProps) {
       {/* Torso (Protective Welding Apron) */}
       <Path
         d="M16 112 C16 82, 28 74, 44 74 C60 74, 70 82, 72 112 Z"
-        fill={Colors.light.brandSecondary}
+        fill={Colors.light.primaryPressed}
         stroke={OUTLINE}
         strokeWidth={3}
         strokeLinejoin="round"

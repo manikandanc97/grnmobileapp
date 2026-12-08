@@ -1,11 +1,12 @@
 import React from 'react';
 import { View, StyleSheet, Pressable } from 'react-native';
-import { Bell, Menu } from 'lucide-react-native';
+import { Bell } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
+import { safePush } from '@/lib/navigationHistory';
 import { useNotifications } from '@/hooks/useNotifications';
-import { useDrawer } from '@/providers/DrawerProvider';
 import { BrandMark } from '@/components/brand/BrandMark';
-import { Colors, Spacing, Radius } from '@/constants/theme';
+import { ProfileAvatarButton } from '@/components/ui/ProfileAvatarButton';
+import { Colors, HeaderTokens, Spacing, Radius, TouchTargets } from '@/constants/theme';
 
 interface Props {
   onNotificationPress?: () => void;
@@ -14,7 +15,6 @@ interface Props {
 export function HomeHeader({ onNotificationPress }: Props) {
   const router = useRouter();
   const { unreadCount } = useNotifications();
-  const { openDrawer } = useDrawer();
 
   return (
     <View style={styles.header}>
@@ -26,21 +26,15 @@ export function HomeHeader({ onNotificationPress }: Props) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Notifications, ${unreadCount} unread`}
-          onPress={onNotificationPress ?? (() => router.push('/(app)/more/notifications'))}
+          hitSlop={4}
+          onPress={onNotificationPress ?? (() => safePush(router, '/(app)/more/notifications'))}
           style={({ pressed }) => [styles.control, pressed && styles.pressed]}
         >
-          <Bell size={19} color={Colors.light.brand} strokeWidth={1.9} />
+          <Bell size={HeaderTokens.iconSize} color={Colors.light.brand} strokeWidth={HeaderTokens.strokeWidth} />
           {unreadCount > 0 && <View style={styles.dot} />}
         </Pressable>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open navigation menu"
-          onPress={openDrawer}
-          style={({ pressed }) => [styles.control, pressed && styles.pressed]}
-        >
-          <Menu size={20} color={Colors.light.brand} strokeWidth={2} />
-        </Pressable>
+        <ProfileAvatarButton size={40} />
       </View>
     </View>
   );
@@ -51,9 +45,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm + 4,
-    gap: 10,
+    paddingHorizontal: HeaderTokens.paddingHorizontal,
+    paddingVertical: HeaderTokens.paddingVertical,
+    gap: Spacing.sm,
     backgroundColor: Colors.light.background,
     borderBottomWidth: 1,
     borderBottomColor: Colors.light.border,
@@ -66,11 +60,11 @@ const styles = StyleSheet.create({
   },
   actions: {
     flexDirection: 'row',
-    gap: 8,
+    gap: Spacing.sm,
   },
   control: {
-    width: 42,
-    height: 42,
+    width: TouchTargets.min,
+    height: TouchTargets.min,
     borderRadius: Radius.md,
     backgroundColor: Colors.light.surface,
     borderWidth: 1,
