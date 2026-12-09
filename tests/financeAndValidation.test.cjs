@@ -90,6 +90,7 @@ test('Batch 1: paise precision across Budget, Cash Book, Site Details, and Repor
     '@/lib/dataSync': { dataSync: { notify: () => {} } },
     '@/lib/dateUtils': dateUtils,
     '@/lib/finance': finance,
+    '@/lib/searchFilter': loadTs('src/lib/searchFilter.ts'),
     '@/lib/requestCache': { dedupeInFlight: (_k, fn) => fn(), getWithShortTtl: (_k, fn) => fn(), invalidateRequestCache: () => {} },
     '@/services/networkStatus': { isOnline: async () => true, NetworkStatusService: { isOnline: async () => true } },
     '@/services/offlineStorage': { getOfflineCache: async () => null, setOfflineCache: async () => {} },
@@ -275,116 +276,6 @@ test('Batch 1: withAndroidBackupDisabled sets allowBackup=false and writes exclu
     configPlugins.withDangerousMod = origWithDangerous;
     delete require.cache[require.resolve(path.join(ROOT, 'plugins/withAndroidBackupDisabled.js'))];
   }
-});
-
-// 4. App Lock security & lifecycle
-test('Batch 1: AppLockProvider shouldLockOnForeground prevents biometric loop and enforces timeouts', () => {
-  const stateMachine = loadTs('src/services/appLockStateMachine.ts', {
-    'react-native': {},
-  });
-  const { shouldLockOnForeground } = loadTs('src/providers/AppLockProvider.tsx', {
-    react: require('react'),
-    'react-native': { AppState: { currentState: 'active' }, StyleSheet: { create: (s) => s, absoluteFill: {} }, View: 'View', Text: 'Text' },
-    './AuthProvider': { useAuth: () => ({ session: null, loading: false, signOut: async () => {} }) },
-    '@/services/appLock': { appLockService: {}, AppLockSettingsError: class extends Error {}, getTimeoutMs: (t) => (t === '1 min' ? 60000 : 0) },
-    '@/services/appLockStateMachine': stateMachine,
-    '@/constants/theme': { Colors: { light: {} }, Spacing: {}, Typography: {} },
-    '@/components/brand/BrandMark': { BrandMark: 'BrandMark' },
-    '@/components/brand/StartupScreen': { StartupScreen: 'StartupScreen' },
-    '@/components/ui/Button': { Button: 'Button' },
-  });
-
-  // Does not re-lock during active biometric prompt (Immediately loop guard)
-  assert.equal(shouldLockOnForeground({
-    prevAppState: 'inactive',
-    nextAppState: 'active',
-    backgroundedAt: 1000,
-    now: 2000,
-    timeout: 'Immediately',
-    isAuthenticating: true,
-    isCurrentlyLocked: false,
-    lastUnlockedAt: 0,
-  }), false);
-
-  // Does not re-lock within 1s cooldown of unlocking
-  assert.equal(shouldLockOnForeground({
-    prevAppState: 'inactive',
-    nextAppState: 'active',
-    backgroundedAt: 1000,
-    now: 1500,
-    timeout: 'Immediately',
-    isAuthenticating: false,
-    isCurrentlyLocked: false,
-    lastUnlockedAt: 1200,
-  }), false);
-
-  // Locks after Immediate timeout when genuinely backgrounded
-  assert.equal(shouldLockOnForeground({
-    prevAppState: 'background',
-    nextAppState: 'active',
-    backgroundedAt: 1000,
-    now: 5000,
-    timeout: 'Immediately',
-    isAuthenticating: false,
-    isCurrentlyLocked: false,
-    lastUnlockedAt: 0,
-  }), true);
-
-  // Respects 1 min timeout
-  assert.equal(shouldLockOnForeground({
-    prevAppState: 'background',
-    nextAppState: 'active',
-    backgroundedAt: 1000,
-    now: 30000,
-    timeout: '1 min',
-    isAuthenticating: false,
-    isCurrentlyLocked: false,
-    lastUnlockedAt: 0,
-  }), false);
-  assert.equal(shouldLockOnForeground({
-    prevAppState: 'background',
-    nextAppState: 'active',
-    backgroundedAt: 1000,
-    now: 62000,
-    timeout: '1 min',
-    isAuthenticating: false,
-    isCurrentlyLocked: false,
-    lastUnlockedAt: 0,
-  }), true);
-});
-
-test('Batch 1: appLockService handles unavailable biometrics, user cancel, and non-biometric fallback safely', async () => {
-  let enrolledLevel = 0;
-  let authRes = { success: false, error: 'user_cancel' };
-
-  const stateMachine = loadTs('src/services/appLockStateMachine.ts', { 'react-native': {} });
-  const { appLockService } = loadTs('src/services/appLock.ts', {
-    '@react-native-async-storage/async-storage': { getItem: async () => null, setItem: async () => {} },
-    '@/services/appLockStateMachine': stateMachine,
-    'expo-local-authentication': {
-      SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
-      getEnrolledLevelAsync: async () => enrolledLevel,
-      hasHardwareAsync: async () => false,
-      isEnrolledAsync: async () => false,
-      authenticateAsync: async () => authRes,
-    },
-  });
-
-  // SecurityLevel.NONE refuses unlock
-  const noneRes = await appLockService.authenticate({ allowBiometric: true });
-  assert.equal(noneRes.success, false);
-  assert.equal(noneRes.unavailable, true);
-
-  // Device PIN enrolled + allowBiometric=false still prompts OS auth (never auto-unlocks)
-  enrolledLevel = 1;
-  authRes = { success: false, error: 'user_cancel' };
-  const cancelRes = await appLockService.authenticate({ allowBiometric: false });
-  assert.equal(cancelRes.success, false);
-  assert.equal(cancelRes.cancelled, true);
-
-  authRes = { success: true };
-  const passRes = await appLockService.authenticate({ allowBiometric: false });
-  assert.equal(passRes.success, true);
 });
 })();
 

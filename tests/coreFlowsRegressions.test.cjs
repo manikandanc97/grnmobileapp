@@ -766,4 +766,112 @@ test('Fix 7: searchFilter safely escapes commas, parens, quotes, backslashes, wi
   assert.match(searchSrc, /setSearchError\(/);
   assert.match(searchSrc, /<ErrorState/);
 });
+
+test('Audit Fix: useDashboard uses latest-request-wins sequence guard instead of dropping concurrent period/sync fetches', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src/hooks/useDashboard.ts'), 'utf8');
+  assert.doesNotMatch(src, /if\s*\(\s*isFetchingRef\.current\s*\)\s*return/);
+  assert.match(src, /requestSeqRef/);
+  assert.match(src, /activeUserIdRef/);
+  assert.match(src, /requestId === requestSeqRef\.current/);
+});
+
+test('Audit Fix: cashBook getCashTransactionsPage uses shared searchFilter for Tamil, English, and special characters', async () => {
+  const orCalls = [];
+  const eqCalls = [];
+  const searchFilterMod = loadTsModule('src/lib/searchFilter.ts');
+
+  const queryBuilder = {
+    select: () => queryBuilder,
+    eq: (col, val) => { eqCalls.push([col, val]); return queryBuilder; },
+    gte: () => queryBuilder,
+    lte: () => queryBuilder,
+    order: () => queryBuilder,
+    limit: () => queryBuilder,
+    or: (expr) => { orCalls.push(expr); return queryBuilder; },
+    then: (resolve) => resolve({ data: [], error: null }),
+  };
+
+  const cashBook = loadTsModule('src/services/cashBook.ts', {
+    '@/lib/supabase': {
+      supabase: {
+        auth: { getSession: async () => ({ data: { session: { user: { id: 'user-1' } } } }) },
+        from: () => queryBuilder,
+      },
+    },
+    './sites': { formatDatabaseError: (e, f) => e?.message || f },
+    '@/lib/dataSync': { dataSync: { notify: () => {}, isStale: () => false } },
+    '@/lib/requestCache': {
+      bumpMutationEpoch: () => {},
+      fetchAllSupabasePages: async () => [],
+      getMutationEpoch: () => 0,
+      getWithShortTtl: async (_u, _k, _t, fn) => fn(),
+      invalidateRequestCache: () => {},
+    },
+    './notifications': { createNotification: async () => {} },
+    './offlineStorage': { offlineStorage: { get: async () => null, set: async () => {}, removeByPrefix: async () => {} } },
+    './offlineQueue': { offlineQueue: { getPendingDeleteIds: async () => new Set(), getQueue: async () => [] }, generateUUID: () => 'uuid-1' },
+    './networkStatus': { networkStatus: { getNetworkState: () => ({ isConnected: true }), confirmSupabaseReachable: () => {} } },
+    '@/lib/finance': loadTsModule('src/lib/finance.ts'),
+    '@/lib/searchFilter': searchFilterMod,
+  });
+
+  const term = 'சிமெண்ட் (50kg), 100% grade_43 \\';
+  await cashBook.getCashTransactionsPage({ siteId: 'site-99', searchQuery: term });
+  assert.ok(eqCalls.some(([c, v]) => c === 'site_id' && v === 'site-99'), 'Preserves site_id scope');
+  assert.equal(orCalls.length, 1);
+  assert.equal(orCalls[0], searchFilterMod.buildPostgrestIlikeOrFilter(['particulars'], term));
+
+  // Whitespace-only search does not emit an .or() filter
+  orCalls.length = 0;
+  await cashBook.getCashTransactionsPage({ siteId: 'site-99', searchQuery: '   ' });
+  assert.equal(orCalls.length, 0);
+});
+
+test('Audit Fix: exportRowsAsCsv defers cleanup on share success and cleans up immediately on failure or unavailable sharing', async () => {
+  const fsState = new Map();
+  let shareResult = { available: true, shouldThrow: false };
+
+  class MockFile {
+    constructor(dir, name) {
+      this.uri = `${dir}/${name}`;
+    }
+    get exists() {
+      return fsState.has(this.uri);
+    }
+    create() {
+      fsState.set(this.uri, '');
+    }
+    write(content) {
+      fsState.set(this.uri, content);
+    }
+    delete() {
+      fsState.delete(this.uri);
+    }
+  }
+
+  const exportUtils = loadTsModule('src/lib/exportUtils.ts', {
+    'react-native': { Platform: { OS: 'android' } },
+    'expo-file-system': { File: MockFile, Paths: { cache: 'file:///cache' } },
+    'expo-sharing': {
+      isAvailableAsync: async () => shareResult.available,
+      shareAsync: async () => {
+        if (shareResult.shouldThrow) throw new Error('share cancelled');
+      },
+    },
+  });
+
+  // 1. Successful share preserves file briefly for Android FileProvider readers
+  await exportUtils.exportRowsAsCsv(['A'], [['1']], 'Report 1');
+  assert.equal(fsState.has('file:///cache/Report_1.csv'), true);
+
+  // 2. Failed/cancelled share removes temporary CSV immediately
+  shareResult = { available: true, shouldThrow: true };
+  await assert.rejects(() => exportUtils.exportRowsAsCsv(['A'], [['2']], 'Report 2'), /share cancelled/);
+  assert.equal(fsState.has('file:///cache/Report_2.csv'), false);
+
+  // 3. Unavailable sharing removes temporary CSV immediately
+  shareResult = { available: false, shouldThrow: false };
+  await assert.rejects(() => exportUtils.exportRowsAsCsv(['A'], [['3']], 'Report 3'), /not available/);
+  assert.equal(fsState.has('file:///cache/Report_3.csv'), false);
+});
 })();

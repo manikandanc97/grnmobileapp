@@ -34,10 +34,20 @@ module.exports = ({ config }) => {
   const existingBlocked = Array.isArray(config.android?.blockedPermissions)
     ? config.android.blockedPermissions
     : [];
+  const unusedBiometricPermissions = [
+    'android.permission.USE_BIOMETRIC',
+    'android.permission.USE_FINGERPRINT',
+  ];
   const blockedPermissions =
     isPreview || isProduction || isProductionApk
-      ? Array.from(new Set([...existingBlocked, 'android.permission.SYSTEM_ALERT_WINDOW']))
-      : existingBlocked;
+      ? Array.from(
+          new Set([
+            ...existingBlocked,
+            ...unusedBiometricPermissions,
+            'android.permission.SYSTEM_ALERT_WINDOW',
+          ]),
+        )
+      : Array.from(new Set([...existingBlocked, ...unusedBiometricPermissions]));
 
   return {
     ...config,

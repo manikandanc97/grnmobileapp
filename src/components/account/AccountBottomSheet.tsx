@@ -1,38 +1,31 @@
-import React, { useState, useCallback, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Switch } from 'react-native';
+import React, { useState, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { Image } from 'expo-image';
 import Constants from 'expo-constants';
 import { useRouter, usePathname } from 'expo-router';
-import { User, Lock, Fingerprint, Clock, Info, LogOut, Check } from 'lucide-react-native';
+import { User, Info, LogOut } from 'lucide-react-native';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRow';
 import { useAuth } from '@/providers/AuthProvider';
-import { useAppLock } from '@/providers/AppLockProvider';
-import { AutoLockTimeout, VALID_AUTO_LOCK_TIMEOUTS, appLockService } from '@/services/appLock';
 import { getUserDisplayProfile } from '@/lib/accountIdentity';
 import { normalizeAppPath, safePush } from '@/lib/navigationHistory';
-import { Colors, IconSizes, Radius, Spacing, TouchTargets, Typography } from '@/constants/theme';
+import { Colors, IconSizes, Radius, Spacing, Typography } from '@/constants/theme';
 
 export interface AccountBottomSheetProps {
   visible: boolean;
   onClose: () => void;
   onRequestSignOut: () => void;
-  onSecurityDialog: (dialog: { title: string; message: string }) => void;
 }
 
 export function AccountBottomSheet({
   visible,
   onClose,
   onRequestSignOut,
-  onSecurityDialog,
 }: AccountBottomSheetProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { session } = useAuth();
-  const { settings: lockSettings, updateSettings, isUpdatingSettings } = useAppLock();
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
-  const [showTimeoutOptions, setShowTimeoutOptions] = useState(false);
-  const lockOpInFlightRef = useRef(false);
 
   const { displayName, email, initials, avatarUrl } = getUserDisplayProfile(session?.user);
   const showAvatarImage = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
@@ -55,83 +48,6 @@ export function AccountBottomSheet({
     onClose();
     onRequestSignOut();
   }, [onClose, onRequestSignOut]);
-
-  const toggleAppLock = useCallback(
-    async (enabled: boolean) => {
-      if (lockOpInFlightRef.current || isUpdatingSettings) return;
-      lockOpInFlightRef.current = true;
-      try {
-        const result = await updateSettings({ enabled });
-        if (!result.success) {
-          onSecurityDialog({
-            title: result.cancelled ? 'Authentication Cancelled' : 'Authentication Required',
-            message:
-              result.error ||
-              (enabled
-                ? 'You must authenticate to enable App Lock.'
-                : 'You must authenticate to disable App Lock.'),
-          });
-        } else if (!enabled) {
-          setShowTimeoutOptions(false);
-        }
-      } finally {
-        lockOpInFlightRef.current = false;
-      }
-    },
-    [isUpdatingSettings, onSecurityDialog, updateSettings],
-  );
-
-  const toggleBiometric = useCallback(
-    async (biometric: boolean) => {
-      if (lockOpInFlightRef.current || isUpdatingSettings) return;
-      lockOpInFlightRef.current = true;
-      try {
-        if (biometric) {
-          const available = await appLockService.isBiometricAvailable();
-          if (!available) {
-            onSecurityDialog({
-              title: 'Biometrics Unavailable',
-              message:
-                'Device biometrics are not configured. Device passcode will continue to protect App Lock.',
-            });
-            return;
-          }
-        }
-        const result = await updateSettings({ biometric });
-        if (!result.success) {
-          onSecurityDialog({
-            title: result.cancelled ? 'Authentication Cancelled' : 'Authentication Required',
-            message: result.error || 'Authentication is required to update biometric settings.',
-          });
-        }
-      } finally {
-        lockOpInFlightRef.current = false;
-      }
-    },
-    [isUpdatingSettings, onSecurityDialog, updateSettings],
-  );
-
-  const selectAutoLockTimeout = useCallback(
-    async (timeout: AutoLockTimeout) => {
-      setShowTimeoutOptions(false);
-      if (lockOpInFlightRef.current || isUpdatingSettings || timeout === lockSettings.timeout) {
-        return;
-      }
-      lockOpInFlightRef.current = true;
-      try {
-        const result = await updateSettings({ timeout });
-        if (!result.success) {
-          onSecurityDialog({
-            title: result.cancelled ? 'Authentication Cancelled' : 'Authentication Required',
-            message: result.error || 'Authentication is required to change the auto-lock timeout.',
-          });
-        }
-      } finally {
-        lockOpInFlightRef.current = false;
-      }
-    },
-    [isUpdatingSettings, lockSettings.timeout, onSecurityDialog, updateSettings],
-  );
 
   return (
     <BottomSheetModal
@@ -183,96 +99,6 @@ export function AccountBottomSheet({
             onPress={() => navigateTo('/(app)/more/profile')}
             hideDivider
           />
-        </SettingsGroup>
-
-        {/* Security Section */}
-        <SettingsGroup title="Security">
-          <SettingsRow
-            icon={<Lock size={IconSizes.sm} color={Colors.light.brand} strokeWidth={2} />}
-            iconBgColor={Colors.light.brandBg}
-            title="App Lock"
-            subtitle="Biometric protection"
-            value={
-              <Switch
-                accessibilityLabel="App Lock"
-                value={lockSettings.enabled}
-                onValueChange={(val) => {
-                  void toggleAppLock(val);
-                }}
-                disabled={isUpdatingSettings}
-                trackColor={{ false: Colors.light.border, true: Colors.light.brand }}
-                thumbColor={Colors.light.surface}
-              />
-            }
-            showChevron={false}
-            hideDivider={!lockSettings.enabled}
-          />
-          {lockSettings.enabled && (
-            <>
-              <SettingsRow
-                icon={<Fingerprint size={IconSizes.sm} color={Colors.light.primary} strokeWidth={2} />}
-                iconBgColor={Colors.light.primaryBg}
-                title="Biometric Authentication"
-                value={
-                  <Switch
-                    accessibilityLabel="Biometric Authentication"
-                    value={lockSettings.biometric}
-                    onValueChange={(val) => {
-                      void toggleBiometric(val);
-                    }}
-                    disabled={isUpdatingSettings}
-                    trackColor={{ false: Colors.light.border, true: Colors.light.brand }}
-                    thumbColor={Colors.light.surface}
-                  />
-                }
-                showChevron={false}
-              />
-              <SettingsRow
-                icon={<Clock size={IconSizes.sm} color={Colors.light.warning} strokeWidth={2} />}
-                iconBgColor={Colors.light.warningBg}
-                title="Auto Lock"
-                value={lockSettings.timeout}
-                onPress={() => {
-                  if (!isUpdatingSettings) {
-                    setShowTimeoutOptions((prev) => !prev);
-                  }
-                }}
-                hideDivider={!showTimeoutOptions}
-              />
-              {showTimeoutOptions && (
-                <View style={styles.timeoutList}>
-                  {VALID_AUTO_LOCK_TIMEOUTS.map((option) => {
-                    const isSelected = lockSettings.timeout === option;
-                    return (
-                      <Pressable
-                        key={option}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Auto Lock ${option}`}
-                        onPress={() => {
-                          void selectAutoLockTimeout(option);
-                        }}
-                        style={({ pressed }) => [
-                          styles.timeoutOption,
-                          isSelected && styles.timeoutOptionSelected,
-                          pressed && styles.timeoutOptionPressed,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.timeoutOptionText,
-                            isSelected && styles.timeoutOptionTextSelected,
-                          ]}
-                        >
-                          {option}
-                        </Text>
-                        {isSelected && <Check size={16} color={Colors.light.brand} strokeWidth={2.2} />}
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              )}
-            </>
-          )}
         </SettingsGroup>
 
         {/* Application Section */}
@@ -353,34 +179,6 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Colors.light.textSecondary,
     marginTop: 2,
-  },
-  timeoutList: {
-    backgroundColor: Colors.light.background,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    gap: Spacing.xs,
-  },
-  timeoutOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: TouchTargets.min,
-    paddingHorizontal: Spacing.smd,
-    borderRadius: Radius.md,
-  },
-  timeoutOptionSelected: {
-    backgroundColor: Colors.light.selectedBg,
-  },
-  timeoutOptionPressed: {
-    opacity: 0.78,
-  },
-  timeoutOptionText: {
-    ...Typography.body,
-    color: Colors.light.text,
-  },
-  timeoutOptionTextSelected: {
-    fontWeight: '600',
-    color: Colors.light.brand,
   },
   versionText: {
     ...Typography.caption,

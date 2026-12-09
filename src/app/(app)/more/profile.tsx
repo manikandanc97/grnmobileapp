@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Modal, Pressable, KeyboardAvoidingView, Platform } from 'react-native';
 import { Image } from 'expo-image';
-import { LogOut, User, Mail } from 'lucide-react-native';
+import * as Clipboard from 'expo-clipboard';
+import { LogOut, User, Mail, KeyRound, Copy, Check } from 'lucide-react-native';
 
 import { useAuth } from '@/providers/AuthProvider';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
@@ -12,7 +13,11 @@ import { SignOutConfirmDialog } from '@/components/auth/SignOutConfirmDialog';
 import { TextField } from '@/components/ui/TextField';
 import { Button } from '@/components/ui/Button';
 import { supabase } from '@/lib/supabase';
-import { getUserDisplayProfile } from '@/lib/accountIdentity';
+import {
+  getUserDisplayProfile,
+  resolveVerifiedUserId,
+  selectActiveVerifiedUserId,
+} from '@/lib/accountIdentity';
 import { toast } from '@/lib/toast';
 import { appDialog } from '@/lib/appDialog';
 import { Colors, LayoutTokens, Spacing, Typography, Radius, IconSizes, Shadows } from '@/constants/theme';
@@ -25,19 +30,87 @@ export default function ProfileScreen() {
   const [nameInput, setNameInput] = useState('');
   const [isSavingName, setIsSavingName] = useState(false);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const [verifiedUserId, setVerifiedUserId] = useState<string | null>(null);
+  const [identityStatus, setIdentityStatus] = useState<'loading' | 'verified' | 'unauthenticated' | 'error'>('loading');
+  const [copiedId, setCopiedId] = useState(false);
   const signingOutRef = useRef(false);
   const savingNameRef = useRef(false);
   const mountedRef = useRef(true);
+  const identityRequestSeqRef = useRef(0);
+  const activeSessionUserIdRef = useRef<string | null>(session?.user?.id ?? null);
+  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (copyTimeoutRef.current) {
+        clearTimeout(copyTimeoutRef.current);
+        copyTimeoutRef.current = null;
+      }
     };
   }, []);
+
+  const sessionUserId = session?.user?.id ?? null;
+  const [prevSessionUserId, setPrevSessionUserId] = useState<string | null>(sessionUserId);
+
+  if (prevSessionUserId !== sessionUserId) {
+    setPrevSessionUserId(sessionUserId);
+    setVerifiedUserId(null);
+    setCopiedId(false);
+    setIdentityStatus(sessionUserId ? 'loading' : 'unauthenticated');
+  }
+
+  useEffect(() => {
+    activeSessionUserIdRef.current = sessionUserId;
+    const seq = ++identityRequestSeqRef.current;
+
+    if (!session || !sessionUserId) {
+      return;
+    }
+
+    void (async () => {
+      const result = await resolveVerifiedUserId(supabase, session);
+      if (
+        !mountedRef.current ||
+        identityRequestSeqRef.current !== seq ||
+        activeSessionUserIdRef.current !== sessionUserId
+      ) {
+        return;
+      }
+      if (result.status === 'verified' && result.userId) {
+        setVerifiedUserId(result.userId);
+        setIdentityStatus('verified');
+      } else {
+        setVerifiedUserId(null);
+        setIdentityStatus(result.status);
+      }
+    })();
+  }, [session, sessionUserId]);
+
   const user = session?.user;
   const { displayName, email, initials, avatarUrl } = getUserDisplayProfile(user);
   const provider = user?.app_metadata?.provider || 'Email';
   const showAvatarImage = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
+  const activeVerifiedUserId = selectActiveVerifiedUserId(verifiedUserId, session);
+
+  const handleCopyAccountId = async () => {
+    if (!activeVerifiedUserId) return;
+    try {
+      await Clipboard.setStringAsync(activeVerifiedUserId);
+      if (!mountedRef.current) return;
+      setCopiedId(true);
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+      copyTimeoutRef.current = setTimeout(() => {
+        if (mountedRef.current) setCopiedId(false);
+      }, 2000);
+      toast.success('Account ID copied', undefined, undefined, `profile-id-copied:${Date.now()}`);
+    } catch {
+      if (mountedRef.current) {
+        toast.error('Copy Failed', 'Unable to copy Account ID.', undefined, `profile-id-copy-err:${Date.now()}`);
+      }
+    }
+  };
 
   const handleConfirmSignOut = async () => {
     if (signingOutRef.current || isSigningOut) return;
@@ -166,6 +239,41 @@ export default function ProfileScreen() {
                 icon={<Mail size={IconSizes.sm} color={Colors.light.textSecondary} />}
                 title="Email"
                 value={email}
+                showChevron={false}
+                hideDivider
+              />
+            </SettingsGroup>
+
+            <SettingsGroup title="Account Information">
+              <SettingsRow
+                icon={<KeyRound size={IconSizes.sm} color={Colors.light.textSecondary} />}
+                title="Account ID"
+                subtitle={
+                  activeVerifiedUserId
+                    ? activeVerifiedUserId
+                    : identityStatus === 'loading'
+                      ? 'Verifying account...'
+                      : identityStatus === 'unauthenticated'
+                        ? 'Not signed in'
+                        : 'Unable to verify'
+                }
+                value={
+                  activeVerifiedUserId ? (
+                    <Pressable
+                      onPress={handleCopyAccountId}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Copy Account ID"
+                      style={({ pressed }) => [styles.copyIdButton, pressed && styles.copyIdButtonPressed]}
+                    >
+                      {copiedId ? (
+                        <Check size={IconSizes.sm} color={Colors.light.success} strokeWidth={2} />
+                      ) : (
+                        <Copy size={IconSizes.sm} color={Colors.light.brand} strokeWidth={2} />
+                      )}
+                    </Pressable>
+                  ) : undefined
+                }
                 showChevron={false}
                 hideDivider
               />
@@ -336,5 +444,16 @@ const styles = StyleSheet.create({
   },
   editorButton: {
     flex: 1,
+  },
+  copyIdButton: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.light.brandBg,
+  },
+  copyIdButtonPressed: {
+    opacity: 0.7,
   },
 });

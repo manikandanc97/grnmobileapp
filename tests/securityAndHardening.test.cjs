@@ -617,6 +617,7 @@ test('Batch 5: getCashBookSummary server RPC reconciles identically with paise-e
     '@/lib/dataSync': dataSyncMod,
     '@/lib/requestCache': requestCache,
     '@/lib/finance': finance,
+    '@/lib/searchFilter': loadTs('src/lib/searchFilter.ts'),
     '@/services/networkStatus': { networkStatus: { getNetworkState: () => ({ isConnected: true }) } },
     '@/services/offlineStorage': { offlineStorage: offlineStorageMod.offlineStorage },
     '@/services/offlineQueue': { offlineQueue: offlineQueueMod.offlineQueue, generateUUID: offlineQueueMod.generateUUID },
@@ -1374,12 +1375,6 @@ test('Phase 6: Smart Search scopes materials and expenses to non-deleted sites',
   const deletedAtFilterMatches = searchSource.match(/\.is\('sites\.deleted_at',\s*null\)/g) || [];
   assert.equal(innerJoinMatches.length, 3, 'All 3 search tabs must inner-join sites with deleted_at');
   assert.equal(deletedAtFilterMatches.length, 3, 'All 3 search tabs must filter sites.deleted_at IS NULL');
-});
-
-test('Phase 6: AppLockProvider does not double-prompt biometric authentication on unlock', () => {
-  const source = fs.readFileSync(path.join(ROOT, 'src/providers/AppLockProvider.tsx'), 'utf8');
-  assert.ok(source.includes('onUnlock={markUnlocked}'), 'LockScreen must receive markUnlocked, not requestUnlock');
-  assert.ok(source.includes('if (!biometricEnabled)'), 'LockScreen must respect biometricEnabled=false');
 });
 
 test('Phase 6: AuthProvider clears state on account switch and handles getSession errors', () => {

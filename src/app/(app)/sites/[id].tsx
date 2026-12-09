@@ -167,6 +167,7 @@ export default function SiteDetailsScreen() {
   const siteActions = useSiteActions({
     site,
     from,
+    pathname,
     refetchSite,
     navigation: navigation as unknown as StackNavigationLike,
   });
@@ -433,10 +434,10 @@ export default function SiteDetailsScreen() {
             title="Weekly Report"
             variant="outline"
             onPress={() =>
-              router.push({
+              safePush(router, {
                 pathname: '/(app)/labor/weekly',
                 params: { siteId: site.id },
-              } as never)
+              })
             }
             icon={<ArrowRight size={15} color={Colors.light.brand} />}
             style={{ flex: 1 }}

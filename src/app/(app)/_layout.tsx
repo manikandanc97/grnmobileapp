@@ -2,7 +2,15 @@ import { Radius, Colors } from '@/constants/theme';
 
 import React, { useMemo, useEffect, useRef } from 'react';
 import { Tabs, useRouter, usePathname, useSegments, useGlobalSearchParams } from 'expo-router';
-import { recordRouteVisit, clearNavigationHistory, resetToHomeRoot } from '@/lib/navigationHistory';
+import {
+  recordRouteVisit,
+  clearNavigationHistory,
+  resetToHomeRoot,
+  handleSitesTabPress,
+  handleReportsTabPress,
+  handleMoreTabPress,
+  type TabNavigationLike,
+} from '@/lib/navigationHistory';
 import { resetExitAttempt } from '@/lib/doubleBackExit';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import {
@@ -13,7 +21,6 @@ import {
   LucideIcon,
 } from 'lucide-react-native';
 import { useAuth } from '@/providers/AuthProvider';
-import { useAppLock } from '@/providers/AppLockProvider';
 import { AccountSheetProvider } from '@/providers/AccountSheetProvider';
 import { StartupScreen } from '@/components/brand/StartupScreen';
 
@@ -33,7 +40,6 @@ function TabIcon({ focused, IconComponent }: { focused: boolean; IconComponent: 
 
 export default function AppLayout() {
   const { session, loading } = useAuth();
-  const { securityState } = useAppLock();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -83,19 +89,13 @@ export default function AppLayout() {
   }, [session, currentUserId, loading, router]);
 
   useEffect(() => {
-    if (securityState !== 'UNLOCKED') {
-      resetExitAttempt({ dismissToast: true });
-    }
-  }, [securityState]);
-
-  useEffect(() => {
     resetExitAttempt({ dismissToast: true });
     if (session && pathname) {
       recordRouteVisit(pathname, searchParams as Record<string, unknown>);
     }
   }, [session, pathname, searchParams]);
 
-  if (loading || !session || securityState !== 'UNLOCKED') return <StartupScreen />;
+  if (loading || !session) return <StartupScreen />;
 
   return (
     <AccountSheetProvider key={session.user.id}>
@@ -130,6 +130,12 @@ export default function AppLayout() {
         />
         <Tabs.Screen
           name="sites"
+          listeners={({ navigation }) => ({
+            tabPress: (e) => {
+              resetExitAttempt({ dismissToast: true });
+              handleSitesTabPress(e, navigation as unknown as TabNavigationLike, pathname);
+            },
+          })}
           options={{
             title: 'Sites',
             tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={Building2} />,
@@ -139,7 +145,8 @@ export default function AppLayout() {
           name="reports"
           listeners={({ navigation }) => ({
             tabPress: () => {
-              navigation.setParams({ siteId: undefined });
+              resetExitAttempt({ dismissToast: true });
+              handleReportsTabPress(navigation as unknown as TabNavigationLike);
             },
           })}
           options={{
@@ -149,9 +156,14 @@ export default function AppLayout() {
         />
         <Tabs.Screen
           name="more"
+          listeners={({ navigation }) => ({
+            tabPress: (e) => {
+              resetExitAttempt({ dismissToast: true });
+              handleMoreTabPress(e, navigation as unknown as TabNavigationLike, pathname);
+            },
+          })}
           options={{
             title: 'More',
-            popToTopOnBlur: true,
             tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={LayoutGrid} />,
           }}
         />

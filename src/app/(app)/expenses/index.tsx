@@ -445,24 +445,49 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
                 </View>
               ) : null
             }
-            ListEmptyComponent={() => (
-              <View style={styles.emptyContainer}>
-                <EmptyState
-                  icon={<IndianRupee size={48} color={Colors.light.textMuted} />}
-                  title={expenses.length === 0 ? "No expenses found" : "No results matching criteria"}
-                  description={expenses.length === 0
-                    ? (siteId ? "Record an expense for this site." : "No expenses recorded across your sites yet.")
-                    : "Try adjusting your search or filters to find what you're looking for."}
-                  actionLabel={expenses.length === 0 ? undefined : "Reset Filters"}
-                  onAction={expenses.length === 0 ? undefined : () => {
-                    setSearchQuery('');
-                    setSelectedPeriod('All Time');
-                    setSelectedCategory('All');
-                    setSelectedPaymentStatus('All');
-                  }}
-                />
-              </View>
-            )}
+            ListEmptyComponent={() => {
+              const hasSearch = Boolean(searchQuery.trim() || debouncedSearchQuery.trim());
+              const hasFilters =
+                selectedPeriod !== 'All Time' ||
+                selectedCategory !== 'All' ||
+                selectedPaymentStatus !== 'All';
+              const isFiltered = hasSearch || hasFilters;
+
+              return (
+                <View style={styles.emptyContainer}>
+                  <EmptyState
+                    icon={<IndianRupee size={48} color={Colors.light.textMuted} />}
+                    title={
+                      hasSearch
+                        ? 'No matching expenses found'
+                        : hasFilters
+                          ? 'No expenses match the selected filters'
+                          : 'No expenses found'
+                    }
+                    description={
+                      hasSearch
+                        ? 'Try a different search or reset your filters.'
+                        : hasFilters
+                          ? 'Clear filters to view all expenses.'
+                          : siteId
+                            ? 'Record an expense for this site.'
+                            : 'No expenses recorded across your sites yet.'
+                    }
+                    actionLabel={isFiltered ? 'Reset Filters' : undefined}
+                    onAction={
+                      isFiltered
+                        ? () => {
+                            setSearchQuery('');
+                            setSelectedPeriod('All Time');
+                            setSelectedCategory('All');
+                            setSelectedPaymentStatus('All');
+                          }
+                        : undefined
+                    }
+                  />
+                </View>
+              );
+            }}
           />
         </>
       )}

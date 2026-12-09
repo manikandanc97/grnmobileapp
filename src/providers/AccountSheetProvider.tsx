@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { AccountBottomSheet } from '@/components/account/AccountBottomSheet';
 import { SignOutConfirmDialog } from '@/components/auth/SignOutConfirmDialog';
-import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { useAuth } from '@/providers/AuthProvider';
 import { useOfflineSync } from '@/hooks/useOfflineSync';
 import { getUserDisplayProfile } from '@/lib/accountIdentity';
@@ -32,7 +31,6 @@ export function AccountSheetProvider({ children }: { children: React.ReactNode }
   const [isOpen, setIsOpen] = useState(false);
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
-  const [securityDialog, setSecurityDialog] = useState<{ title: string; message: string } | null>(null);
   const signingOutRef = useRef(false);
   const mountedRef = useRef(true);
 
@@ -40,7 +38,6 @@ export function AccountSheetProvider({ children }: { children: React.ReactNode }
     setPrevUserId(currentUserId);
     setIsOpen(false);
     setShowSignOutConfirm(false);
-    setSecurityDialog(null);
   }
 
   useEffect(() => {
@@ -52,7 +49,7 @@ export function AccountSheetProvider({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     resetExitAttempt({ dismissToast: true });
-  }, [isOpen, showSignOutConfirm, securityDialog]);
+  }, [isOpen, showSignOutConfirm]);
 
   const openAccountSheet = useCallback(() => {
     setIsOpen(true);
@@ -104,7 +101,6 @@ export function AccountSheetProvider({ children }: { children: React.ReactNode }
           visible={isOpen}
           onClose={closeAccountSheet}
           onRequestSignOut={requestSignOut}
-          onSecurityDialog={setSecurityDialog}
         />
       )}
       <SignOutConfirmDialog
@@ -117,13 +113,6 @@ export function AccountSheetProvider({ children }: { children: React.ReactNode }
         onCancel={() => {
           if (!isSigningOut) setShowSignOutConfirm(false);
         }}
-      />
-      <ErrorDialog
-        visible={Boolean(securityDialog)}
-        title={securityDialog?.title || 'Authentication Required'}
-        message={securityDialog?.message || ''}
-        closeText="OK"
-        onClose={() => setSecurityDialog(null)}
       />
     </AccountSheetContext.Provider>
   );

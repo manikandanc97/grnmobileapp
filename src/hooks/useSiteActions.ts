@@ -13,16 +13,17 @@ import { SiteItem } from '@/types/dashboard';
 import { toast, createMutationAttemptId } from '@/lib/toast';
 import { appDialog } from '@/lib/appDialog';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
-import { removeRouteFromHistory, type StackNavigationLike } from '@/lib/navigationHistory';
+import { navigateBack, removeRouteFromHistory, type StackNavigationLike } from '@/lib/navigationHistory';
 
 interface UseSiteActionsParams {
   site: SiteItem | null | undefined;
   from?: string;
+  pathname?: string;
   refetchSite: () => Promise<any>;
   navigation?: StackNavigationLike;
 }
 
-export function useSiteActions({ site, from, refetchSite, navigation }: UseSiteActionsParams) {
+export function useSiteActions({ site, from, pathname, refetchSite, navigation }: UseSiteActionsParams) {
   const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
   const [photoPreviewVisible, setPhotoPreviewVisible] = useState(false);
   const [showRemovePhotoConfirm, setShowRemovePhotoConfirm] = useState(false);
@@ -82,23 +83,9 @@ export function useSiteActions({ site, from, refetchSite, navigation }: UseSiteA
 
   const handleDeleteSuccessClose = () => {
     setShowDeleteSuccess(false);
-    if (from === 'home') {
-      if (navigation?.dispatch) {
-        const state = navigation.getState?.();
-        if (state?.type === 'stack' && typeof state.index === 'number' && state.index > 0) {
-          try {
-            navigation.dispatch({ type: 'POP_TO_TOP' });
-          } catch {
-            // Ignore if navigator does not support POP_TO_TOP
-          }
-        }
-      }
-      router.replace('/(app)');
-    } else if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/(app)/sites');
-    }
+    const currentPath = pathname || (site ? `/(app)/sites/${site.id}` : '/(app)/sites');
+    const fallback = from === 'home' ? '/(app)' : '/(app)/sites';
+    navigateBack(router, currentPath, fallback, navigation);
   };
 
   const handleToggleSiteStatus = async (newStatus: 'Completed' | 'In Progress') => {

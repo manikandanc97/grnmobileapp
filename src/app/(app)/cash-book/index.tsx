@@ -369,11 +369,34 @@ export default function CashBookScreen() {
           }
           ListEmptyComponent={
             <EmptyState
-              title="No Transactions"
+              title={
+                searchQuery.trim()
+                  ? 'No matching transactions found'
+                  : hasDateFilter || filterType !== 'ALL'
+                    ? 'No transactions match the selected filters'
+                    : 'No Transactions'
+              }
               description={
-                searchQuery || hasDateFilter || filterType !== 'ALL'
-                  ? 'No transactions match your current filters.'
-                  : 'No cash transactions recorded yet.'
+                searchQuery.trim()
+                  ? 'Try a different search or clear your filters.'
+                  : hasDateFilter || filterType !== 'ALL'
+                    ? 'Clear filters to view all cash transactions.'
+                    : 'No cash transactions recorded yet.'
+              }
+              actionLabel={
+                searchQuery.trim() || hasDateFilter || filterType !== 'ALL'
+                  ? 'Clear Filters'
+                  : undefined
+              }
+              onAction={
+                searchQuery.trim() || hasDateFilter || filterType !== 'ALL'
+                  ? () => {
+                      setSearchQuery('');
+                      setFilterType('ALL');
+                      setFromDate('');
+                      setToDate('');
+                    }
+                  : undefined
               }
               icon={<BookOpen size={40} color={Colors.light.textSecondary} />}
             />

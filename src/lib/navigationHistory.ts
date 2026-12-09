@@ -17,7 +17,7 @@ interface HistoryEntry {
 }
 
 export interface StackNavigationLike {
-  dispatch?: (action: { type: string }) => void;
+  dispatch?: (action: { type: string; payload?: Record<string, unknown> }) => void;
   getState?: () => { index?: number; type?: string } | undefined;
 }
 
@@ -84,15 +84,71 @@ function sanitizeParams(raw?: Record<string, unknown>): RouteParams | undefined 
   return Object.keys(cleaned).length > 0 ? cleaned : undefined;
 }
 
+function getAllowedParamsForRoute(normalizedPath: string): readonly string[] | null {
+  if (normalizedPath === '/(app)') return [];
+  if (normalizedPath === '/(app)/sites') return ['filter'];
+  if (normalizedPath === '/(app)/sites/add') return [];
+  if (normalizedPath === '/(app)/sites/edit') return ['id'];
+  if (/^\/\(app\)\/sites\/[^/]+$/.test(normalizedPath)) return ['from'];
+
+  if (normalizedPath === '/(app)/reports') return ['siteId'];
+  if (normalizedPath === '/(app)/search') return [];
+  if (normalizedPath === '/(app)/more' || normalizedPath.startsWith('/(app)/more/')) return [];
+
+  if (normalizedPath === '/(app)/materials') return ['siteId'];
+  if (normalizedPath === '/(app)/materials/add') return ['siteId', 'date'];
+  if (normalizedPath === '/(app)/materials/edit') return ['id', 'lockSite'];
+  if (/^\/\(app\)\/materials\/[^/]+$/.test(normalizedPath)) return [];
+
+  if (normalizedPath === '/(app)/expenses') return ['siteId', 'period', 'status'];
+  if (normalizedPath === '/(app)/expenses/add') return ['siteId', 'date'];
+  if (normalizedPath === '/(app)/expenses/edit') return ['id', 'lockSite'];
+  if (/^\/\(app\)\/expenses\/[^/]+$/.test(normalizedPath)) return [];
+
+  if (normalizedPath === '/(app)/cash-book') return ['siteId', 'siteName'];
+  if (normalizedPath === '/(app)/cash-book/add') return ['id', 'siteId', 'siteName'];
+  if (normalizedPath === '/(app)/cash-book/edit') return ['id', 'siteId'];
+
+  if (normalizedPath === '/(app)/labor' || normalizedPath === '/(app)/labor/weekly') {
+    return ['siteId', 'date'];
+  }
+
+  return null;
+}
+
+function sanitizeParamsForRoute(
+  normalizedPath: string,
+  raw?: Record<string, unknown>,
+): RouteParams | undefined {
+  const cleaned = sanitizeParams(raw);
+  if (!cleaned) return undefined;
+
+  const allowedKeys = getAllowedParamsForRoute(normalizedPath);
+  if (allowedKeys === null) return cleaned;
+  if (allowedKeys.length === 0) return undefined;
+
+  const scoped: RouteParams = {};
+  for (const key of allowedKeys) {
+    if (cleaned[key] !== undefined) {
+      scoped[key] = cleaned[key];
+    }
+  }
+  return Object.keys(scoped).length > 0 ? scoped : undefined;
+}
+
 function serializeTargetKey(target: RouteTarget): string {
   if (typeof target === 'string') {
     return normalizeAppPath(target) || target.trim();
   }
-  const normalized = normalizeAppPath(target.pathname) || target.pathname.trim();
+  let normalized = normalizeAppPath(target.pathname) || target.pathname.trim();
   const params = sanitizeParams(target.params);
-  if (!params) return normalized;
-  const sortedKeys = Object.keys(params).sort();
-  const qs = sortedKeys.map((k) => `${k}=${params[k]}`).join('&');
+  if (params?.id && normalized.includes('[id]')) {
+    normalized = normalized.replace('[id]', params.id);
+  }
+  const scopedParams = sanitizeParamsForRoute(normalized, params);
+  if (!scopedParams) return normalized;
+  const sortedKeys = Object.keys(scopedParams).sort();
+  const qs = sortedKeys.map((k) => `${k}=${scopedParams[k]}`).join('&');
   return `${normalized}?${qs}`;
 }
 
@@ -106,20 +162,18 @@ export function recordRouteVisit(pathname: string, rawParams?: Record<string, un
   const normalized = normalizeAppPath(pathname);
   if (!normalized) return;
 
-  const params = sanitizeParams(rawParams);
+  const params = sanitizeParamsForRoute(normalized, rawParams);
 
   // Home is the authoritative authenticated root; never retain stale history behind it.
   if (normalized === '/(app)') {
     historyStack.length = 0;
-    historyStack.push({ path: '/(app)', params });
+    historyStack.push({ path: '/(app)' });
     return;
   }
 
   const top = historyStack[historyStack.length - 1];
   if (top && top.path === normalized) {
-    if (params) {
-      top.params = params;
-    }
+    top.params = params;
     return;
   }
 
@@ -127,7 +181,7 @@ export function recordRouteVisit(pathname: string, rawParams?: Record<string, un
   // pop the top entry instead of appending a duplicate cycle.
   if (historyStack.length >= 2 && historyStack[historyStack.length - 2].path === normalized) {
     historyStack.pop();
-    if (params && historyStack[historyStack.length - 1]) {
+    if (params !== undefined && historyStack[historyStack.length - 1]) {
       historyStack[historyStack.length - 1].params = params;
     }
     return;
@@ -186,6 +240,163 @@ export function resetNavigationGuard(): void {
   lastPushTimestamp = 0;
 }
 
+export function resetTabGroupHistory(group: string): void {
+  if (!group) return;
+  const rootPath = group === 'index' ? '/(app)' : `/(app)/${group}`;
+  for (let i = historyStack.length - 1; i >= 0; i--) {
+    const entry = historyStack[i];
+    if (getTabGroup(entry.path) === group && entry.path !== rootPath) {
+      historyStack.splice(i, 1);
+    }
+  }
+  resetNavigationGuard();
+}
+
+export interface TabPressEventLike {
+  preventDefault: () => void;
+}
+
+export interface TabNavigationLike {
+  getState?: () =>
+    | {
+        index?: number;
+        routes?: {
+          name: string;
+          state?: {
+            key?: string;
+            index?: number;
+            routes?: { name: string; params?: Record<string, unknown> }[];
+          };
+        }[];
+      }
+    | undefined;
+  dispatch?: (action: { type: string; target?: string; payload?: Record<string, unknown> }) => void;
+  navigate?: (name: string, params?: Record<string, unknown>) => void;
+}
+
+export interface StackTabRootOptions {
+  clearParams?: Record<string, unknown>;
+}
+
+/**
+ * Centralized bottom-tab root-selection policy for stack-backed tabs (e.g. Sites, More).
+ * Ensures tapping the tab always lands on `<tabName>/index` with any nested stack
+ * (even at index 0 when opened directly from another tab) and stale params cleared.
+ */
+export function handleStackTabPress(
+  tabName: 'sites' | 'more',
+  e: TabPressEventLike,
+  navigation: TabNavigationLike,
+  currentPathname = '',
+  options?: StackTabRootOptions,
+): boolean {
+  const state = navigation.getState?.();
+  const activeTabName =
+    typeof state?.index === 'number' ? state.routes?.[state.index]?.name : undefined;
+  const targetRoute = state?.routes?.find((r) => r.name === tabName);
+  const nestedState = targetRoute?.state;
+  const nestedRoutes = nestedState?.routes;
+  const nestedIndex = typeof nestedState?.index === 'number' ? nestedState.index : 0;
+  const activeNestedRoute = nestedRoutes?.[nestedIndex];
+
+  const isNestedByIndex = Boolean(
+    nestedState && typeof nestedState.index === 'number' && nestedState.index > 0,
+  );
+  const isNestedByRouteName = Boolean(activeNestedRoute && activeNestedRoute.name !== 'index');
+  const normalizedPath = normalizeAppPath(currentPathname);
+  const isNestedByPathname = Boolean(
+    normalizedPath && normalizedPath.startsWith(`/(app)/${tabName}/`),
+  );
+
+  const clearParams = options?.clearParams;
+  const indexRoute = nestedRoutes?.find((r) => r.name === 'index') ?? nestedRoutes?.[0];
+  const hasStaleParams = Boolean(
+    clearParams &&
+      indexRoute?.params &&
+      Object.keys(clearParams).some(
+        (key) => key in indexRoute.params! && indexRoute.params![key] !== undefined,
+      ),
+  );
+
+  if (!isNestedByIndex && !isNestedByRouteName && !isNestedByPathname && !hasStaleParams) {
+    return false;
+  }
+
+  e.preventDefault();
+  resetTabGroupHistory(tabName);
+
+  const rootRoute: { name: string; params?: Record<string, unknown> } = clearParams
+    ? { name: 'index', params: clearParams }
+    : { name: 'index' };
+
+  if (nestedState?.key && navigation.dispatch) {
+    navigation.dispatch({
+      type: 'RESET',
+      target: nestedState.key,
+      payload: {
+        index: 0,
+        routes: [rootRoute],
+      },
+    });
+    if (activeTabName !== tabName) {
+      navigation.dispatch({
+        type: 'JUMP_TO',
+        payload: { name: tabName },
+      });
+    }
+    return true;
+  }
+
+  navigation.navigate?.(
+    tabName,
+    clearParams ? { screen: 'index', params: clearParams } : { screen: 'index' },
+  );
+  return true;
+}
+
+/**
+ * Ensures tapping the Sites bottom tab always lands on the Sites list (`sites/index`)
+ * with any nested site detail/form stack and stale `filter` params cleared.
+ */
+export function handleSitesTabPress(
+  e: TabPressEventLike,
+  navigation: TabNavigationLike,
+  currentPathname = '',
+): boolean {
+  return handleStackTabPress('sites', e, navigation, currentPathname, {
+    clearParams: { filter: undefined },
+  });
+}
+
+/**
+ * Ensures tapping the More bottom tab always lands on the More main menu (`more/index`)
+ * with any nested profile/about/notifications stack cleared.
+ */
+export function handleMoreTabPress(
+  e: TabPressEventLike,
+  navigation: TabNavigationLike,
+  currentPathname = '',
+): boolean {
+  return handleStackTabPress('more', e, navigation, currentPathname);
+}
+
+/**
+ * Ensures tapping the Home bottom tab resets history to the Dashboard root.
+ */
+export function handleHomeTabPress(): void {
+  resetToHomeRoot();
+}
+
+/**
+ * Ensures tapping the Reports bottom tab opens the Reports root without stale siteId params.
+ */
+export function handleReportsTabPress(
+  navigation: { setParams?: (params: Record<string, unknown>) => void } & TabNavigationLike,
+): void {
+  resetTabGroupHistory('reports');
+  navigation.setParams?.({ siteId: undefined });
+}
+
 export function safePush(router: AppRouter, target: RouteTarget): boolean {
   const key = serializeTargetKey(target);
   const now = Date.now();
@@ -233,19 +444,32 @@ export function navigateBack(
   }
 
   // If leaving a nested stack screen (e.g. sites/[id]) for another tab (e.g. Home),
-  // reset the current stack to its root so revisiting that tab later shows its index screen.
+  // pop only the leaving screen if an earlier screen in this tab group remains in history
+  // (e.g. Site A -> Reports -> Site B -> Back), otherwise reset the stack to its root.
+  const currentGroup = normalizedCurrent ? getTabGroup(normalizedCurrent) : '';
+  const currentGroupRoot = currentGroup && currentGroup !== 'index' ? `/(app)/${currentGroup}` : '/(app)';
+  const hasRemainingNestedInCurrentGroup =
+    Boolean(currentGroup && currentGroup !== 'index') &&
+    historyStack.some(
+      (entry) => getTabGroup(entry.path) === currentGroup && entry.path !== currentGroupRoot,
+    );
+
   if (!sameGroup && currentNavigation?.dispatch) {
     const state = currentNavigation.getState?.();
     if (state?.type === 'stack' && typeof state.index === 'number' && state.index > 0) {
       try {
-        currentNavigation.dispatch({ type: 'POP_TO_TOP' });
+        if (hasRemainingNestedInCurrentGroup) {
+          currentNavigation.dispatch({ type: 'POP', payload: { count: 1 } });
+        } else {
+          currentNavigation.dispatch({ type: 'POP_TO_TOP' });
+        }
       } catch {
-        // Ignore if navigator does not support POP_TO_TOP
+        // Ignore if navigator does not support POP / POP_TO_TOP
       }
     }
   }
 
-  if (typeof router.canDismiss === 'function' && router.canDismiss()) {
+  if (!hasRemainingNestedInCurrentGroup && typeof router.canDismiss === 'function' && router.canDismiss()) {
     router.dismissAll();
   }
 

@@ -192,6 +192,41 @@ export async function exportHtmlAsPdf(html: string, title: string): Promise<void
   await Print.printAsync({ html });
 }
 
+const CSV_CLEANUP_DELAY_MS = 60_000;
+const pendingCsvCleanups = new Map<string, ReturnType<typeof setTimeout>>();
+
+function safeDeleteTempFile(file: { exists?: boolean; delete: () => void } | null | undefined): void {
+  if (!file) return;
+  try {
+    if (file.exists) {
+      file.delete();
+    }
+  } catch {
+    // Non-fatal temp cleanup
+  }
+}
+
+function cancelScheduledCsvCleanup(uri: string): void {
+  const existing = pendingCsvCleanups.get(uri);
+  if (existing) {
+    clearTimeout(existing);
+    pendingCsvCleanups.delete(uri);
+  }
+}
+
+function scheduleCsvCleanup(file: { uri: string; exists?: boolean; delete: () => void }): void {
+  cancelScheduledCsvCleanup(file.uri);
+  const timer = setTimeout(() => {
+    pendingCsvCleanups.delete(file.uri);
+    safeDeleteTempFile(file);
+  }, CSV_CLEANUP_DELAY_MS);
+  const timerHandle = timer as unknown as { unref?: () => void };
+  if (typeof timerHandle.unref === 'function') {
+    timerHandle.unref();
+  }
+  pendingCsvCleanups.set(file.uri, timer);
+}
+
 export async function exportRowsAsCsv(
   headers: string[],
   rows: (string | number | null | undefined)[][],
@@ -230,10 +265,12 @@ export async function exportRowsAsCsv(
   }
 
   const file = new File(Paths.cache, safeName);
+  cancelScheduledCsvCleanup(file.uri);
   try {
     file.create({ overwrite: true });
     file.write(csvContent);
   } catch (err) {
+    safeDeleteTempFile(file);
     if (isNativeModuleMissingError(err)) {
       throw new Error(
         'CSV export requires rebuilding the Android/iOS app with expo-file-system native module linked.'
@@ -246,8 +283,15 @@ export async function exportRowsAsCsv(
     throw new Error('Failed to create CSV export file.');
   }
 
-  const canShare = await Sharing.isAvailableAsync();
+  let canShare = false;
+  try {
+    canShare = await Sharing.isAvailableAsync();
+  } catch (err) {
+    safeDeleteTempFile(file);
+    throw err;
+  }
   if (!canShare) {
+    safeDeleteTempFile(file);
     throw new Error('File sharing is not available on this device.');
   }
 
@@ -257,7 +301,10 @@ export async function exportRowsAsCsv(
       dialogTitle: safeName,
       UTI: 'public.comma-separated-values-text',
     });
+    // Defer cleanup so Android receiving apps can finish reading the FileProvider URI
+    scheduleCsvCleanup(file);
   } catch (err) {
+    safeDeleteTempFile(file);
     if (isNativeModuleMissingError(err)) {
       throw new Error(
         'CSV export requires rebuilding the Android/iOS app with expo-sharing native module linked.'

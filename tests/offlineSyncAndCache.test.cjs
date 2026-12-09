@@ -175,7 +175,7 @@ test('Stage 7.6.2 [Recovery]: OfflineSyncProvider & OfflineIndicator support Fai
   const accountSheetSrc = readSrc('src/components/account/AccountBottomSheet.tsx');
   const accountProviderSrc = readSrc('src/providers/AccountSheetProvider.tsx');
   assert.ok(!accountSheetSrc.includes('Alert.alert'), 'AccountBottomSheet must not use native Alert.alert');
-  assert.ok(accountProviderSrc.includes('<ErrorDialog'), 'AccountSheetProvider must use GRN ErrorDialog instead of native Alert.alert');
+  assert.ok(!accountProviderSrc.includes('Alert.alert'), 'AccountSheetProvider must not use native Alert.alert');
 });
 })();
 
@@ -554,6 +554,7 @@ test('Batch 3: offline create/edit/delete updates expenses_all, cash_summary, da
     '@/lib/dataSync': dataSyncMod,
     '@/lib/requestCache': requestCache,
     '@/lib/finance': finance,
+    '@/lib/searchFilter': loadTs('src/lib/searchFilter.ts'),
     '@/services/networkStatus': { networkStatus: networkMock },
     '@/services/offlineStorage': { offlineStorage },
     '@/services/offlineQueue': { offlineQueue, generateUUID },

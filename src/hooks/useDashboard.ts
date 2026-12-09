@@ -36,24 +36,34 @@ export function useDashboard(
   const [isCached, setIsCached] = useState(Boolean(initialMem?.data));
   const [lastUpdated, setLastUpdated] = useState<string | null>(initialMem?.cachedAt ?? null);
 
-  const isFetchingRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const activeUserIdRef = useRef(userId);
   const isMountedRef = useRef(true);
   const hasMetricsRef = useRef(Boolean(initialMem?.data));
 
+  useEffect(() => {
+    activeUserIdRef.current = userId;
+  }, [userId]);
+
   const fetchDashboardData = useCallback(
     async (isSilent = false, targetPeriod: DashboardPeriod = period, forceRefresh = false) => {
-      if (isFetchingRef.current) return;
-      isFetchingRef.current = true;
+      const requestId = ++requestSeqRef.current;
+      const requestUserId = userId;
 
       try {
         // Hydrate from account-scoped cache before network completes
         let showedCache = hasMetricsRef.current;
-        if (!isSilent && !forceRefresh && userId) {
+        if (!isSilent && !forceRefresh && requestUserId) {
           const cached = await offlineStorage.get<DashboardMetrics>(
-            userId,
+            requestUserId,
             `dashboard_metrics_${targetPeriod}`,
           );
-          if (cached?.data && isMountedRef.current) {
+          if (
+            cached?.data &&
+            isMountedRef.current &&
+            requestId === requestSeqRef.current &&
+            activeUserIdRef.current === requestUserId
+          ) {
             setMetrics(cached.data);
             setIsCached(true);
             setLastUpdated(cached.cachedAt);
@@ -63,17 +73,23 @@ export function useDashboard(
           }
         }
 
-        if (!isSilent && !showedCache) {
+        if (!isSilent && !showedCache && requestId === requestSeqRef.current) {
           setLoading(true);
         }
-        setError(null);
+        if (requestId === requestSeqRef.current) {
+          setError(null);
+        }
 
         const [metricsRes, fetchedActivities] = await Promise.all([
-          getDashboardMetricsWithCache(userId, targetPeriod, forceRefresh),
-          includeActivities ? getRecentActivity(userId) : Promise.resolve([] as ActivityItem[]),
+          getDashboardMetricsWithCache(requestUserId, targetPeriod, forceRefresh),
+          includeActivities ? getRecentActivity(requestUserId) : Promise.resolve([] as ActivityItem[]),
         ]);
 
-        if (isMountedRef.current) {
+        if (
+          isMountedRef.current &&
+          requestId === requestSeqRef.current &&
+          activeUserIdRef.current === requestUserId
+        ) {
           setMetrics(metricsRes.data);
           hasMetricsRef.current = true;
           setIsCached(metricsRes.isCached);
@@ -84,15 +100,22 @@ export function useDashboard(
           dataSync.markClean('dashboard');
         }
       } catch (err: unknown) {
-        if (isMountedRef.current) {
+        if (
+          isMountedRef.current &&
+          requestId === requestSeqRef.current &&
+          activeUserIdRef.current === requestUserId
+        ) {
           const parsed = parseAppError(err, 'Failed to fetch dashboard data');
           setError(parsed.message);
         }
       } finally {
-        if (isMountedRef.current) {
+        if (
+          isMountedRef.current &&
+          requestId === requestSeqRef.current &&
+          activeUserIdRef.current === requestUserId
+        ) {
           setLoading(false);
         }
-        isFetchingRef.current = false;
       }
     },
     [userId, period, includeActivities]

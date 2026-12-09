@@ -69,7 +69,7 @@ test('Top header shows BrandMark, Notification Bell, and ProfileAvatarButton wit
   assert.match(avatarBtnSrc, /TouchTargets\.min/);
 });
 
-test('AccountBottomSheet consolidates My Profile, direct App Lock controls, About GRN, Sign Out, and version without Settings page link', () => {
+test('AccountBottomSheet consolidates My Profile, About GRN, Sign Out, and version without App Lock or Settings page link', () => {
   const sheetSrc = fs.readFileSync(path.join(ROOT, 'src/components/account/AccountBottomSheet.tsx'), 'utf8');
   assert.match(sheetSrc, /BottomSheetModal/);
   assert.match(sheetSrc, /title="My Account"/);
@@ -77,16 +77,7 @@ test('AccountBottomSheet consolidates My Profile, direct App Lock controls, Abou
   assert.match(sheetSrc, /title="My Profile"/);
   assert.match(sheetSrc, /\/\(app\)\/more\/profile/);
 
-  // Direct App Lock integration (no separate Settings navigation)
-  assert.match(sheetSrc, /useAppLock/);
-  assert.match(sheetSrc, /title="App Lock"/);
-  assert.match(sheetSrc, /subtitle="Biometric protection"/);
-  assert.match(sheetSrc, /<Switch/);
-  assert.match(sheetSrc, /lockOpInFlightRef\.current \|\| isUpdatingSettings/);
-  assert.match(sheetSrc, /result\.cancelled \? 'Authentication Cancelled' : 'Authentication Required'/);
-  assert.match(sheetSrc, /Biometrics Unavailable/);
-  assert.match(sheetSrc, /title="Biometric Authentication"/);
-  assert.match(sheetSrc, /title="Auto Lock"/);
+  assert.doesNotMatch(sheetSrc, /useAppLock|title="App Lock"|title="Biometric Authentication"|title="Auto Lock"/);
   assert.doesNotMatch(sheetSrc, /\/\(app\)\/settings/);
   assert.doesNotMatch(sheetSrc, /title="Settings"/);
 
@@ -113,12 +104,11 @@ test('Legacy Settings route is a minimal compatibility redirect without duplicat
   assert.match(moreSettingsSrc, /Redirect/);
 });
 
-test('AccountSheetProvider guards duplicate sign-out requests, renders ErrorDialog, and passes pending offline count to SignOutConfirmDialog', () => {
+test('AccountSheetProvider guards duplicate sign-out requests and passes pending offline count to SignOutConfirmDialog', () => {
   const providerSrc = fs.readFileSync(path.join(ROOT, 'src/providers/AccountSheetProvider.tsx'), 'utf8');
   assert.match(providerSrc, /signingOutRef\.current/);
   assert.match(providerSrc, /pendingOfflineCount=\{pendingOfflineCount\}/);
   assert.match(providerSrc, /'account-signout-err'/);
-  assert.match(providerSrc, /<ErrorDialog/);
 
   const dialogSrc = fs.readFileSync(path.join(ROOT, 'src/components/auth/SignOutConfirmDialog.tsx'), 'utf8');
   assert.match(dialogSrc, /pendingOfflineCount > 0/);

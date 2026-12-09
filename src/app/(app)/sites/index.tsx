@@ -264,25 +264,49 @@ export default function SitesListScreen() {
                 </View>
               ) : null
             }
-            ListEmptyComponent={() => (
-              <EmptyState
-                title={sites.length === 0 ? 'No sites added yet' : 'No sites found'}
-                description={
-                  sites.length === 0
-                    ? 'Tap "Add Site" below to register your first project.'
-                    : 'Try adjusting your search query.'
-                }
-                actionLabel={sites.length === 0 ? undefined : 'Clear filters'}
-                onAction={
-                  sites.length === 0
-                    ? undefined
-                    : () => {
-                        setSearchQuery('');
-                        setUserFilter('All');
-                      }
-                }
-              />
-            )}
+            ListEmptyComponent={() => {
+              const hasSearch = Boolean(searchQuery.trim() || debouncedSearchQuery.trim());
+              const hasFilter = activeFilter !== 'All';
+              const isFiltered = hasSearch || hasFilter;
+
+              let title = 'No sites added yet';
+              let description = 'Add your first project.';
+              let actionLabel: string | undefined;
+              let onAction: (() => void) | undefined;
+
+              if (hasSearch && hasFilter) {
+                title = 'No matching sites found';
+                description = 'Try a different search or clear the selected filters.';
+                actionLabel = 'Clear filters';
+                onAction = () => {
+                  setSearchQuery('');
+                  setUserFilter('All');
+                };
+              } else if (hasSearch) {
+                title = 'No matching sites found';
+                description = 'Try a different search.';
+                actionLabel = 'Clear search';
+                onAction = () => {
+                  setSearchQuery('');
+                };
+              } else if (hasFilter) {
+                title = 'No sites match the selected filters';
+                description = 'Clear filters to view all sites.';
+                actionLabel = 'Clear filters';
+                onAction = () => {
+                  setUserFilter('All');
+                };
+              }
+
+              return (
+                <EmptyState
+                  title={title}
+                  description={description}
+                  actionLabel={isFiltered ? actionLabel : undefined}
+                  onAction={isFiltered ? onAction : undefined}
+                />
+              );
+            }}
           />
         </>
       )}
