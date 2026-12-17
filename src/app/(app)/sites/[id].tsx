@@ -71,6 +71,7 @@ export default function SiteDetailsScreen() {
   const theme = useTheme();
 
   const [activeTab, setActiveTab] = useState<SiteTab>('overview');
+  const [hasVisitedLaborTab, setHasVisitedLaborTab] = useState(false);
   const prevSiteIdRef = useRef<string | undefined>(id);
   const [pagerWidth, setPagerWidth] = useState<number>(windowWidth);
   const pagerRef = useRef<ComponentRef<typeof Animated.ScrollView> | null>(null);
@@ -91,7 +92,7 @@ export default function SiteDetailsScreen() {
   const siteAccounts = useSiteAccounts(id);
   const {
     labor, history: laborHistory, historyLoading: laborHistoryLoading, loading: laborLoading, refetch: refetchLabor, addLabor, editLabor, deleteLabor, getRecentRates, selectedDate, setSelectedDate,
-  } = useSiteLabor(id);
+  } = useSiteLabor(id, undefined, { enabled: hasVisitedLaborTab || activeTab === 'labor' });
 
   const budgetSummary = useMemo(() => {
     if (!site || !siteAccounts.summary) return null;
@@ -165,6 +166,9 @@ export default function SiteDetailsScreen() {
     (tab: SiteTab) => {
       const nextIndex = SITE_TABS.findIndex((item) => item.key === tab);
       if (nextIndex < 0) return;
+      if (tab === 'labor') {
+        setHasVisitedLaborTab(true);
+      }
       setActiveTab(tab);
       if (pagerWidth > 0 && pagerRef.current) {
         pagerRef.current.scrollTo({ x: nextIndex * pagerWidth, animated: true });
@@ -211,6 +215,9 @@ export default function SiteDetailsScreen() {
       const clampedIndex = Math.max(0, Math.min(SITE_TABS.length - 1, rawIndex));
       const nextTab = SITE_TABS[clampedIndex]?.key;
       if (nextTab) {
+        if (nextTab === 'labor') {
+          setHasVisitedLaborTab(true);
+        }
         setActiveTab((prev) => (prev === nextTab ? prev : nextTab));
       }
     },
@@ -221,6 +228,7 @@ export default function SiteDetailsScreen() {
     if (prevSiteIdRef.current !== id) {
       prevSiteIdRef.current = id;
       setActiveTab('overview');
+      setHasVisitedLaborTab(false);
       // eslint-disable-next-line react-hooks/immutability
       scrollProgress.value = 0;
       pagerRef.current?.scrollTo({ x: 0, animated: false });

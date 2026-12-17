@@ -260,7 +260,7 @@ export async function getDashboardMetricsWithCache(
 ): Promise<DashboardMetricsResult> {
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `dashboard_metrics_v2_${period}`;
-  if (forceRefresh) {
+  if (forceRefresh && !networkStatus.getNetworkState().isConnected) {
     await networkStatus.refresh();
   }
   const isConnected = networkStatus.getNetworkState().isConnected;

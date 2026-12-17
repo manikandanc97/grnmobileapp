@@ -164,6 +164,7 @@ export default function ReportsScreen() {
   const selectedSiteId = userSiteId || params.siteId || 'all';
 
   const [activeTab, setActiveTab] = useState<ReportTab>('site');
+  const [hasVisitedLabourTab, setHasVisitedLabourTab] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSupplierKey, setSelectedSupplierKey] = useState<string | null>(null);
   const [supplierExportSheetVisible, setSupplierExportSheetVisible] = useState(false);
@@ -220,6 +221,7 @@ export default function ReportsScreen() {
 
   const handleSelectTab = useCallback(
     (tab: ReportTab) => {
+      if (tab === 'labour') setHasVisitedLabourTab(true);
       setActiveTab(tab);
       const idx = REPORT_TABS.findIndex((t) => t.key === tab);
       if (idx >= 0 && pagerWidth > 0) {
@@ -235,6 +237,7 @@ export default function ReportsScreen() {
       const idx = Math.round(e.nativeEvent.contentOffset.x / pagerWidth);
       const targetTab = REPORT_TABS[idx]?.key;
       if (targetTab && targetTab !== activeTab) {
+        if (targetTab === 'labour') setHasVisitedLabourTab(true);
         setActiveTab(targetTab);
       }
     },
@@ -265,19 +268,16 @@ export default function ReportsScreen() {
   const labourVisibleCount =
     labourPageState.key === filterResetKey ? labourPageState.count : PAGE_SIZE;
 
-  const activeSiteIds = useMemo(() => new Set(sites.map((s) => s.id)), [sites]);
-  const activeSiteIdList = useMemo(() => sites.map((s) => s.id), [sites]);
+  const sitesKey = useMemo(() => sites.map((s) => s.id).join(','), [sites]);
+  const activeSiteIds = useMemo(() => new Set(sitesKey ? sitesKey.split(',') : []), [sitesKey]);
+  const activeSiteIdList = useMemo(() => (sitesKey ? sitesKey.split(',') : []), [sitesKey]);
   const requestIdRef = useRef(0);
+  const salaryRequestIdRef = useRef(0);
   const hasLoadedRef = useRef(false);
 
   const loadReportsData = useCallback(
     async (forceRefresh = false) => {
       if (!userId) return;
-      if (period === 'custom' && !dateRangeValidation.valid) {
-        setError(dateRangeValidation.error || 'Start date cannot be after end date.');
-        setLoading(false);
-        return;
-      }
 
       const myReqId = ++requestIdRef.current;
       if (!hasLoadedRef.current && !forceRefresh) {
@@ -286,11 +286,10 @@ export default function ReportsScreen() {
       setError(null);
 
       try {
-        const [expensesRes, materialsRes, laborRes, salaryData] = await Promise.all([
+        const [expensesRes, materialsRes, laborRes] = await Promise.all([
           getExpensesWithCache(undefined, userId, forceRefresh),
           getMaterialsWithCache(undefined, userId, forceRefresh),
           fetchReportAllLaborRows({ userId, activeSiteIds, forceRefresh }),
-          fetchReportLabourSalaryData({ userId, siteIds: activeSiteIdList, forceRefresh }),
         ]);
 
         if (requestIdRef.current !== myReqId) return;
@@ -309,8 +308,6 @@ export default function ReportsScreen() {
         setExpenses(activeExpenses);
         setMaterials(activeMaterials);
         setLaborRows(activeLabor);
-        setSalarySettingsBySite(salaryData.salarySettingsBySite);
-        setSettlements(salaryData.settlements);
         hasLoadedRef.current = true;
       } catch (err) {
         if (requestIdRef.current === myReqId) {
@@ -322,7 +319,27 @@ export default function ReportsScreen() {
         }
       }
     },
-    [userId, period, dateRangeValidation, activeSiteIds, activeSiteIdList],
+    [userId, activeSiteIds],
+  );
+
+  const loadLabourSalaryData = useCallback(
+    async (forceRefresh = false) => {
+      if (!userId || (!hasVisitedLabourTab && activeTab !== 'labour')) return;
+      const myReqId = ++salaryRequestIdRef.current;
+      try {
+        const salaryData = await fetchReportLabourSalaryData({
+          userId,
+          siteIds: activeSiteIdList,
+          forceRefresh,
+        });
+        if (salaryRequestIdRef.current !== myReqId) return;
+        setSalarySettingsBySite(salaryData.salarySettingsBySite);
+        setSettlements(salaryData.settlements);
+      } catch {
+        // Non-blocking fallback: labour report still renders daily wage totals
+      }
+    },
+    [userId, activeSiteIdList, hasVisitedLabourTab, activeTab],
   );
 
   useEffect(() => {
@@ -331,9 +348,15 @@ export default function ReportsScreen() {
   }, [loadReportsData]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadLabourSalaryData(false);
+  }, [loadLabourSalaryData]);
+
+  useEffect(() => {
     const handleSync = () => {
       invalidateReportsCache(userId);
       void loadReportsData(true);
+      void loadLabourSalaryData(true);
     };
     const unsubMat = dataSync.subscribe('materials', handleSync);
     const unsubExp = dataSync.subscribe('expenses', handleSync);
@@ -345,7 +368,7 @@ export default function ReportsScreen() {
       unsubLab();
       unsubBudget();
     };
-  }, [loadReportsData, userId]);
+  }, [loadReportsData, loadLabourSalaryData, userId]);
 
   const supplierAccounts = useSupplierAccounts({
     userId,
@@ -364,7 +387,7 @@ export default function ReportsScreen() {
     }
     setRefreshing(true);
     invalidateReportsCache(userId);
-    await loadReportsData(true);
+    await Promise.all([loadReportsData(true), loadLabourSalaryData(true)]);
     setRefreshing(false);
   };
 
@@ -612,7 +635,12 @@ export default function ReportsScreen() {
     activeTab === 'suppliers'
       ? supplierAccounts.loading && !supplierAccounts.refreshing
       : loading && !refreshing;
-  const currentTabError = activeTab === 'suppliers' ? supplierAccounts.error : error;
+  const dateRangeError =
+    period === 'custom' && !dateRangeValidation.valid
+      ? dateRangeValidation.error || 'Start date cannot be after end date.'
+      : null;
+  const currentTabError =
+    activeTab === 'suppliers' ? supplierAccounts.error : dateRangeError || error;
 
   const utilizationColor =
     siteReport.summary.utilizationPercent >= 100

@@ -50,6 +50,7 @@ export type LedgerListRow =
       type: 'entry';
       id: string;
       item: UnifiedLedgerItem;
+      isLastInGroup?: boolean;
     };
 
 export interface PaginatedLedgerResult {
@@ -135,11 +136,12 @@ export function buildGroupedLedgerRows(
       label: formatLedgerDateHeader(rawDate, todayStr, yesterdayStr),
       count: group.items.length,
     });
-    for (const item of group.items) {
+    for (let i = 0; i < group.items.length; i += 1) {
       rows.push({
         type: 'entry',
-        id: item.id,
-        item,
+        id: group.items[i].id,
+        item: group.items[i],
+        isLastInGroup: i === group.items.length - 1,
       });
     }
   }

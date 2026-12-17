@@ -17,7 +17,16 @@ import { networkStatus } from '@/services/networkStatus';
 import { parseAppError } from '@/lib/errorHandler';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
 
-export function useSiteLabor(siteId: string | undefined, initialDateStr?: string) {
+export interface UseSiteLaborOptions {
+  enabled?: boolean;
+}
+
+export function useSiteLabor(
+  siteId: string | undefined,
+  initialDateStr?: string,
+  options?: UseSiteLaborOptions,
+) {
+  const enabled = options?.enabled ?? true;
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
@@ -88,24 +97,26 @@ export function useSiteLabor(siteId: string | undefined, initialDateStr?: string
   }, [siteId, userId]);
 
   useEffect(() => {
+    if (!enabled) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchLabor();
     return () => { requestVersion.current += 1; };
-  }, [fetchLabor]);
+  }, [enabled, fetchLabor]);
 
   useEffect(() => {
+    if (!enabled) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchHistory();
-  }, [fetchHistory]);
+  }, [enabled, fetchHistory]);
 
   useEffect(() => {
-    if (!siteId) return;
+    if (!siteId || !enabled) return;
     const unsub = dataSync.subscribe('site_labor', () => {
       fetchLabor();
       fetchHistory();
     });
     return unsub;
-  }, [siteId, fetchLabor, fetchHistory]);
+  }, [siteId, enabled, fetchLabor, fetchHistory]);
 
   const addLabor = useCallback(async (data: Omit<SiteLaborDailyInsert, 'site_id' | 'work_date'>) => {
     if (!siteId) throw new Error('Site ID is required');

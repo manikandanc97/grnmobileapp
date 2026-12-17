@@ -104,7 +104,14 @@ export const offlineStorage = {
         return;
       }
 
-      const encrypted = await encryptLocalPayload(JSON.stringify(record), userId);
+      const encryptedPayloadJson =
+        serializedData !== undefined
+          ? `{"data":${serializedData},"cachedAt":${JSON.stringify(record.cachedAt)},"ownerId":${JSON.stringify(userId)}${
+              isTruncated ? `,"isTruncated":true,"totalCount":${totalCount}` : ''
+            }${record.expiresAt ? `,"expiresAt":${JSON.stringify(record.expiresAt)}` : ''}}`
+          : JSON.stringify(record);
+
+      const encrypted = await encryptLocalPayload(encryptedPayloadJson, userId);
       await AsyncStorage.setItem(storageKey, encrypted);
       setLastWrittenFingerprint(storageKey, dataFp);
 

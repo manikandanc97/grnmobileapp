@@ -174,16 +174,12 @@ export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
     [period, customStart, customEnd],
   );
 
-  const activeSiteIds = useMemo(() => new Set(sites.map((s) => s.id)), [sites]);
+  const sitesKey = useMemo(() => sites.map((s) => s.id).join(','), [sites]);
+  const activeSiteIds = useMemo(() => new Set(sitesKey ? sitesKey.split(',') : []), [sitesKey]);
 
   const loadLedgerData = useCallback(
     async (forceRefresh = false) => {
       if (!userId) return;
-      if (period === 'custom' && !dateRangeValidation.valid) {
-        setSearchError(dateRangeValidation.error || 'Start date cannot be after end date.');
-        setLoading(false);
-        return;
-      }
 
       const myReqId = ++requestIdRef.current;
       if (!hasLoadedRef.current && !forceRefresh) {
@@ -227,7 +223,7 @@ export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
         }
       }
     },
-    [userId, period, dateRangeValidation, activeSiteIds],
+    [userId, activeSiteIds],
   );
 
   useEffect(() => {
@@ -345,6 +341,52 @@ export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
     }
   };
 
+  const effectiveSearchError =
+    period === 'custom' && !dateRangeValidation.valid
+      ? dateRangeValidation.error || 'Start date cannot be after end date.'
+      : searchError;
+
+  const searchKeyExtractor = useCallback((item: SmartSearchEntry) => item.id, []);
+
+  const renderSearchItem = useCallback(
+    ({ item }: { item: SmartSearchEntry }) => (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`View details for ${item.description}`}
+        onPress={() => setSelectedEntry(item)}
+        className="flex-row items-center gap-smd bg-surface rounded-card p-card border border-border shadow-sm active:opacity-80"
+      >
+        <View className="w-9.5 h-9.5 rounded-md bg-brand-bg items-center justify-center">
+          <EntryIcon entryKind={item.entryKind} color={theme.brand} />
+        </View>
+        <View className="flex-1 gap-0.5 min-w-0">
+          <Text className="text-card-title text-foreground" numberOfLines={1}>
+            {item.description}
+          </Text>
+          <View className="flex-row items-center gap-xs mt-0.5">
+            <MapPin size={11} color={theme.brand} />
+            <Text className="text-label text-brand font-semibold shrink min-w-0" numberOfLines={1}>
+              {item.siteName}
+            </Text>
+            <Text className="text-caption text-foreground-secondary shrink-0" numberOfLines={1}>
+              • {formatShortDate(item.date)}
+            </Text>
+          </View>
+          {item.sellerName ? (
+            <View className="flex-row items-center gap-xs mt-0.5">
+              <Store size={11} color={theme.textSecondary} />
+              <Text className="text-caption text-foreground-secondary shrink" numberOfLines={1}>
+                {item.sellerName}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        <Money amount={item.amount} className="text-card-title font-bold text-brand" />
+      </Pressable>
+    ),
+    [theme.brand, theme.textSecondary],
+  );
+
   return (
     <ScreenWrapper>
       <ScreenHeader
@@ -432,19 +474,19 @@ export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
 
       {loading && !refreshing ? (
         <SearchResultsSkeleton count={5} />
-      ) : searchError ? (
+      ) : effectiveSearchError ? (
         <ErrorState
           title="Search failed"
-          message={searchError}
+          message={effectiveSearchError}
           onRetry={() => void loadLedgerData(true)}
         />
       ) : (
         <FlatList
           data={visibleEntries}
-          keyExtractor={(item) => item.id}
+          keyExtractor={searchKeyExtractor}
           initialNumToRender={12}
           maxToRenderPerBatch={10}
-          windowSize={7}
+          windowSize={5}
           contentContainerClassName="p-screen-x gap-card-gap pb-xl"
           refreshControl={
             <RefreshControl
@@ -456,41 +498,7 @@ export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
           }
           onEndReached={loadMoreResults}
           onEndReachedThreshold={0.4}
-          renderItem={({ item }) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`View details for ${item.description}`}
-              onPress={() => setSelectedEntry(item)}
-              className="flex-row items-center gap-smd bg-surface rounded-card p-card border border-border shadow-sm active:opacity-80"
-            >
-              <View className="w-9.5 h-9.5 rounded-md bg-brand-bg items-center justify-center">
-                <EntryIcon entryKind={item.entryKind} color={theme.brand} />
-              </View>
-              <View className="flex-1 gap-0.5 min-w-0">
-                <Text className="text-card-title text-foreground" numberOfLines={1}>
-                  {item.description}
-                </Text>
-                <View className="flex-row items-center gap-xs mt-0.5">
-                  <MapPin size={11} color={theme.brand} />
-                  <Text className="text-label text-brand font-semibold shrink min-w-0" numberOfLines={1}>
-                    {item.siteName}
-                  </Text>
-                  <Text className="text-caption text-foreground-secondary shrink-0" numberOfLines={1}>
-                    • {formatShortDate(item.date)}
-                  </Text>
-                </View>
-                {item.sellerName ? (
-                  <View className="flex-row items-center gap-xs mt-0.5">
-                    <Store size={11} color={theme.textSecondary} />
-                    <Text className="text-caption text-foreground-secondary shrink" numberOfLines={1}>
-                      {item.sellerName}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-              <Money amount={item.amount} className="text-card-title font-bold text-brand" />
-            </Pressable>
-          )}
+          renderItem={renderSearchItem}
           ListEmptyComponent={
             <EmptyState
               title="No matching records"

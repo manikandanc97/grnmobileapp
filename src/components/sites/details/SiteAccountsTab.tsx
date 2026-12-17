@@ -5,6 +5,7 @@ import {
   RefreshControl,
   Pressable,
   Keyboard,
+  Platform,
 } from 'react-native';
 import {
   BookOpen,
@@ -386,7 +387,7 @@ export function SiteAccountsTab({
   ]);
 
   const renderItem = useCallback(
-    ({ item, index }: { item: LedgerListRow; index: number }) => {
+    ({ item }: { item: LedgerListRow }) => {
       if (item.type === 'header') {
         return (
           <View className="flex-row items-center justify-between px-smd py-sm mt-smd bg-surface-muted rounded-t-md border border-b-0 border-border">
@@ -398,8 +399,7 @@ export function SiteAccountsTab({
         );
       }
 
-      const nextRow = rows[index + 1];
-      const isLastInGroup = !nextRow || nextRow.type === 'header';
+      const isLastInGroup = Boolean(item.isLastInGroup);
 
       return (
         <View
@@ -418,7 +418,7 @@ export function SiteAccountsTab({
         </View>
       );
     },
-    [rows, isSiteReadOnly, onEditEntry, onRequestDeleteEntry],
+    [isSiteReadOnly, onEditEntry, onRequestDeleteEntry],
   );
 
   const renderEmpty = useCallback(() => {
@@ -559,10 +559,10 @@ export function SiteAccountsTab({
         ListFooterComponent={renderFooter}
         onEndReached={hasMore ? onLoadMore : undefined}
         onEndReachedThreshold={0.35}
-        initialNumToRender={15}
-        maxToRenderPerBatch={15}
-        windowSize={7}
-        removeClippedSubviews
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}

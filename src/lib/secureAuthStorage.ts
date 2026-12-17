@@ -68,22 +68,23 @@ export function createSecureAuthStorage(deps?: {
   const secureOptions: SecureStore.SecureStoreOptions = {
     keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
   };
+  const cleanedLegacyKeys = new Set<string>();
 
   async function readSecureValue(key: string): Promise<string | null> {
     const safeKey = sanitizeKey(key);
     const meta = parseMeta(await secureStore.getItemAsync(metaKeyFor(safeKey), secureOptions));
     if (!meta) return null;
 
-    const parts: string[] = [];
-    for (let i = 0; i < meta.chunks; i += 1) {
-      const part = await secureStore.getItemAsync(chunkKeyFor(safeKey, i), secureOptions);
-      if (part === null) {
-        return null;
-      }
-      parts.push(part);
+    const parts = await Promise.all(
+      Array.from({ length: meta.chunks }, (_, i) =>
+        secureStore.getItemAsync(chunkKeyFor(safeKey, i), secureOptions),
+      ),
+    );
+    if (parts.some((part) => part === null)) {
+      return null;
     }
 
-    const assembled = parts.join('');
+    const assembled = (parts as string[]).join('');
     if (assembled.length !== meta.len) {
       return null;
     }
@@ -132,8 +133,11 @@ export function createSecureAuthStorage(deps?: {
       try {
         const secureValue = await readSecureValue(key);
         if (secureValue !== null) {
-          // Best-effort cleanup if an earlier migration was interrupted right before removal
-          await asyncStorage.removeItem(key).catch(() => {});
+          // Best-effort cleanup once per key if an earlier migration was interrupted right before removal
+          if (!cleanedLegacyKeys.has(key)) {
+            cleanedLegacyKeys.add(key);
+            await asyncStorage.removeItem(key).catch(() => {});
+          }
           return secureValue;
         }
       } catch {
