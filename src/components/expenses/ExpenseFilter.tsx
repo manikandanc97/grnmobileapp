@@ -1,8 +1,7 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
-import { ExpenseCategory } from '@/types/dashboard';
+import { View } from 'react-native';
 import { SelectField } from '@/components/ui/SelectField';
-import { Spacing } from '@/constants/theme';
+import { ExpenseCategory } from '@/types/dashboard';
 
 interface ExpenseFilterProps {
   categories: ('All' | ExpenseCategory)[];
@@ -22,20 +21,23 @@ export function ExpenseFilter({
   onSelectPeriod,
 }: ExpenseFilterProps) {
   return (
-    <View style={styles.container}>
-      <View style={styles.row}>
+    <View className="flex-row gap-sm px-md mb-sm">
+      <View className="flex-1">
         <SelectField
           value={selectedPeriod}
-          options={periods.map(p => ({ label: p, value: p }))}
+          options={periods.map((p) => ({ label: p, value: p }))}
           onChange={(val) => onSelectPeriod(val)}
           placeholder="Filter by Period"
         />
       </View>
 
-      <View style={styles.row}>
+      <View className="flex-1">
         <SelectField
           value={selectedCategory}
-          options={categories.map(c => ({ label: c === 'All' ? 'All categories' : c, value: c }))}
+          options={categories.map((c) => ({
+            label: c === 'All' ? 'All categories' : c,
+            value: c,
+          }))}
           onChange={(val) => onSelectCategory(val as any)}
           placeholder="Filter by Category"
         />
@@ -43,15 +45,3 @@ export function ExpenseFilter({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    marginBottom: Spacing.sm,
-  },
-  row: {
-    flex: 1,
-  },
-});

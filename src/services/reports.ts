@@ -1,8 +1,14 @@
 import { supabase } from '@/lib/supabase';
 import { MaterialItem } from '@/types/dashboard';
-import { MaterialMovementRow } from '@/types/database';
+import {
+  MaterialMovementRow,
+  SiteLaborDailyRow,
+  SiteSalarySettingRow,
+  WeeklyLabourSettlementRow,
+} from '@/types/database';
 import { ExpenseWithSite } from '@/services/expenses';
 import { transformMaterialRow } from '@/services/materials';
+import { getSiteSalarySetting, getWeeklyLabourSettlements } from '@/services/weeklySalary';
 import { getWithShortTtl, fetchAllSupabasePages, invalidateRequestCache } from '@/lib/requestCache';
 import { networkStatus } from '@/services/networkStatus';
 import { offlineStorage } from '@/services/offlineStorage';
@@ -198,7 +204,7 @@ export async function fetchReportExpenses(params: {
       return fetchAllSupabasePages<ExpenseWithSite>(() => {
         let q = supabase
           .from('expenses')
-          .select('id, site_id, amount, category, payment_status, expense_date, sites!inner(name, deleted_at)')
+          .select('id, owner_id, site_id, title, amount, category, payment_status, expense_date, entry_kind, entry_mode, quantity, unit, rate, vendor, linked_material_id, linked_expense_id, linked_cash_transaction_id, deleted_at, sites!inner(name, deleted_at)')
           .is('deleted_at', null)
           .is('sites.deleted_at', null)
           .order('expense_date', { ascending: false })
@@ -209,6 +215,110 @@ export async function fetchReportExpenses(params: {
         }
         return q;
       });
+    },
+    forceRefresh,
+  );
+}
+
+const REPORT_LABOR_COLUMNS =
+  'id, owner_id, site_id, work_date, mason_count, mason_rate, men_helper_count, men_helper_rate, women_helper_count, women_helper_rate, painter_count, painter_rate, carpenter_count, carpenter_rate, plumber_count, plumber_rate, electrician_count, electrician_rate, bar_bender_count, bar_bender_rate, welder_count, welder_rate, flooring_count, flooring_rate, shift_counts, lump_sum_entries, created_at, updated_at';
+
+/**
+ * Fetches all daily labour rows across the owner's active sites with short-TTL and offline cache fallback.
+ */
+export async function fetchReportAllLaborRows(params: {
+  userId?: string;
+  activeSiteIds?: ReadonlySet<string>;
+  forceRefresh?: boolean;
+}): Promise<{ data: SiteLaborDailyRow[]; isCached: boolean }> {
+  const { userId = '', activeSiteIds, forceRefresh = false } = params;
+  const cacheKey = 'report_all_labor_rows';
+  const isConnected = networkStatus.getNetworkState().isConnected;
+
+  const filterActive = (rows: SiteLaborDailyRow[]) =>
+    activeSiteIds && activeSiteIds.size > 0
+      ? rows.filter((r) => activeSiteIds.has(r.site_id))
+      : rows;
+
+  if (!isConnected) {
+    if (userId) {
+      const cached = await offlineStorage.get<SiteLaborDailyRow[]>(userId, cacheKey);
+      if (cached?.data) return { data: filterActive(cached.data), isCached: true };
+    }
+    return { data: [], isCached: true };
+  }
+
+  return getWithShortTtl(
+    userId,
+    cacheKey,
+    REPORT_TTL_MS,
+    async () => {
+      try {
+        const rows = await fetchAllSupabasePages<SiteLaborDailyRow>(() =>
+          supabase
+            .from('site_labor_daily')
+            .select(REPORT_LABOR_COLUMNS)
+            .order('work_date', { ascending: false })
+            .order('id', { ascending: false }),
+        );
+        if (userId) {
+          await offlineStorage.set(userId, cacheKey, rows);
+        }
+        return { data: filterActive(rows), isCached: false };
+      } catch (err) {
+        if (userId) {
+          const cached = await offlineStorage.get<SiteLaborDailyRow[]>(userId, cacheKey);
+          if (cached?.data) return { data: filterActive(cached.data), isCached: true };
+        }
+        throw err;
+      }
+    },
+    forceRefresh,
+  );
+}
+
+/**
+ * Fetches weekly salary settings and settlements for the provided site IDs using existing cached services.
+ */
+export async function fetchReportLabourSalaryData(params: {
+  userId?: string;
+  siteIds: readonly string[];
+  forceRefresh?: boolean;
+}): Promise<{
+  salarySettingsBySite: Record<string, SiteSalarySettingRow | null>;
+  settlements: WeeklyLabourSettlementRow[];
+}> {
+  const { userId = '', siteIds, forceRefresh = false } = params;
+  if (siteIds.length === 0) {
+    return { salarySettingsBySite: {}, settlements: [] };
+  }
+  const sortedKey = siteIds.slice().sort().join(',');
+  const cacheKey = `report_labour_salary_${sortedKey}`;
+
+  return getWithShortTtl(
+    userId,
+    cacheKey,
+    REPORT_TTL_MS,
+    async () => {
+      const results = await Promise.all(
+        siteIds.map(async (siteId) => {
+          const [setting, settlements] = await Promise.all([
+            getSiteSalarySetting(siteId, userId).catch(() => null),
+            getWeeklyLabourSettlements(siteId, userId).catch(
+              () => [] as WeeklyLabourSettlementRow[],
+            ),
+          ]);
+          return { siteId, setting, settlements };
+        }),
+      );
+
+      const salarySettingsBySite: Record<string, SiteSalarySettingRow | null> = {};
+      const settlements: WeeklyLabourSettlementRow[] = [];
+      for (const r of results) {
+        salarySettingsBySite[r.siteId] = r.setting;
+        settlements.push(...r.settlements);
+      }
+      return { salarySettingsBySite, settlements };
     },
     forceRefresh,
   );

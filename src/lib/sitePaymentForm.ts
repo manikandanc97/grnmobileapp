@@ -9,7 +9,7 @@ import {
 } from '@/lib/quickExpenseForm';
 import { roundCurrency } from '@/lib/finance';
 
-export type SitePaymentKind = 'payment_in' | 'payment_out';
+export type SitePaymentKind = 'payment_in' | 'payment_out' | 'labour_advance';
 
 export interface SitePaymentFormState {
   siteId: string;
@@ -18,6 +18,7 @@ export interface SitePaymentFormState {
   description: string;
   amount: string;
   partyName: string;
+  workGroup?: string;
   notes: string;
 }
 
@@ -32,14 +33,46 @@ export interface SitePaymentValidationResult {
  * Defaults to 'payment_in' when unspecified or unrecognized.
  */
 export function resolveSitePaymentKind(raw?: string | null): SitePaymentKind {
-  return raw === 'payment_out' ? 'payment_out' : 'payment_in';
+  if (raw === 'payment_out') return 'payment_out';
+  if (raw === 'labour_advance') return 'labour_advance';
+  return 'payment_in';
 }
 
 /**
- * Checks whether an entry_kind string is a site payment movement ('payment_in' | 'payment_out').
+ * Checks whether an entry_kind string is a site payment movement ('payment_in' | 'payment_out' | 'labour_advance').
  */
 export function isSitePaymentEntryKind(kind?: string | null): kind is SitePaymentKind {
-  return kind === 'payment_in' || kind === 'payment_out';
+  return kind === 'payment_in' || kind === 'payment_out' || kind === 'labour_advance';
+}
+
+/**
+ * Extracts a [work_group:<key>] tag from notes and returns the cleaned notes text.
+ */
+export function extractWorkGroupFromNotes(notes?: string | null): {
+  workGroup: string;
+  cleanNotes: string;
+} {
+  const raw = String(notes ?? '');
+  const match = raw.match(/\[work_group:([^\]]+)\]/i);
+  const workGroup = match?.[1]?.trim().toLowerCase() || 'general';
+  const cleanNotes = raw.replace(/\[work_group:[^\]]+\]\s*/gi, '').trim();
+  return { workGroup, cleanNotes };
+}
+
+/**
+ * Embeds a [work_group:<key>] tag in notes when recording a labour_advance for a specific trade.
+ */
+export function formatNotesWithWorkGroup(
+  notes: string,
+  entryKind: SitePaymentKind,
+  workGroup?: string,
+): string | null {
+  const clean = notes.replace(/\[work_group:[^\]]+\]\s*/gi, '').trim();
+  const wg = (workGroup ?? '').trim().toLowerCase();
+  if (entryKind === 'labour_advance' && wg && wg !== 'general') {
+    return clean ? `[work_group:${wg}] ${clean}` : `[work_group:${wg}]`;
+  }
+  return clean || null;
 }
 
 /**
@@ -111,7 +144,7 @@ export function buildSitePaymentInput(
     amount: roundCurrency(parsed),
     supplierName: state.partyName.trim() || null,
     category: null,
-    notes: state.notes.trim() || null,
+    notes: formatNotesWithWorkGroup(state.notes, state.entryKind, state.workGroup),
   };
 }
 

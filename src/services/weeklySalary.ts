@@ -1,0 +1,491 @@
+import { supabase } from '@/lib/supabase';
+import {
+  Json,
+  SalaryWeekPreset,
+  SiteSalarySettingRow,
+  WeeklyLabourSettlementRow,
+} from '@/types/database';
+import {
+  AdvanceDeductionItem,
+  WorkGroupSummaryItem,
+  DailyWageBreakdownItem,
+  findMatchingSettlement,
+  getPresetWeekConfig,
+  validateSalaryWeekConfig,
+} from '@/lib/weeklySalaryCalculations';
+import { roundCurrency } from '@/lib/finance';
+import { dataSync } from '@/lib/dataSync';
+import {
+  bumpMutationEpoch,
+  dedupeInFlight,
+  getWithShortTtl,
+  invalidateRequestCache,
+} from '@/lib/requestCache';
+import { offlineStorage } from './offlineStorage';
+import { offlineQueue, generateUUID } from './offlineQueue';
+import { networkStatus } from './networkStatus';
+import { upsertExpenseInOfflineCaches, type ExpenseWithSite } from './expenses';
+
+const SALARY_SETTING_COLUMNS =
+  'site_id, owner_id, week_preset, start_weekday, end_weekday, created_at, updated_at';
+
+const SETTLEMENT_COLUMNS =
+  'id, owner_id, site_id, week_start, week_end, week_preset, start_weekday, end_weekday, work_group, gross_wages, advances_deducted, net_paid, excess_advance, settlement_date, payment_method, notes, expense_id, advance_deductions, work_breakdown, daily_snapshot, idempotency_key, created_at, updated_at, deleted_at';
+
+async function resolveUserId(userId?: string): Promise<string> {
+  try {
+    const authApi = (
+      supabase as unknown as {
+        auth?: {
+          getSession?: () => Promise<{ data?: { session?: { user?: { id?: string } } } }>;
+        };
+      }
+    )?.auth;
+    if (!authApi?.getSession) return userId || '';
+    const { data } = await authApi.getSession();
+    const sessionUserId = data?.session?.user?.id || '';
+    if (userId && sessionUserId && userId !== sessionUserId) {
+      return '';
+    }
+    return sessionUserId || userId || '';
+  } catch {
+    return '';
+  }
+}
+
+function isNetworkError(err: unknown): boolean {
+  const msg = String((err as { message?: string })?.message || '');
+  return (
+    msg.includes('Network request failed') ||
+    msg.includes('Failed to fetch') ||
+    msg.includes('timeout')
+  );
+}
+
+function isMissingRelationError(err: unknown): boolean {
+  const code = String((err as { code?: string })?.code || '');
+  const msg = String((err as { message?: string })?.message || '');
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    msg.includes('does not exist') ||
+    msg.includes('Could not find the table')
+  );
+}
+
+export async function getSiteSalarySetting(
+  siteId: string,
+  userId?: string
+): Promise<SiteSalarySettingRow | null> {
+  if (!siteId) return null;
+  const currentUserId = await resolveUserId(userId);
+  const cacheKey = `salary_setting_${siteId}`;
+  let cachedSetting: SiteSalarySettingRow | null = null;
+
+  if (currentUserId) {
+    const cached = await offlineStorage.get<SiteSalarySettingRow | null>(currentUserId, cacheKey);
+    if (cached?.data) cachedSetting = cached.data;
+  }
+
+  const isConnected = networkStatus.getNetworkState().isConnected;
+  if (!isConnected) {
+    return cachedSetting;
+  }
+
+  return dedupeInFlight(currentUserId, cacheKey, async () => {
+    try {
+      const { data, error } = await supabase
+        .from('site_salary_settings')
+        .select(SALARY_SETTING_COLUMNS)
+        .eq('site_id', siteId)
+        .maybeSingle();
+
+      if (error) {
+        if (isMissingRelationError(error)) {
+          return cachedSetting;
+        }
+        throw error;
+      }
+
+      if (currentUserId && data) {
+        await offlineStorage.set(currentUserId, cacheKey, data);
+      }
+      return (data as SiteSalarySettingRow | null) ?? cachedSetting;
+    } catch (err) {
+      if (isNetworkError(err) || isMissingRelationError(err)) {
+        return cachedSetting;
+      }
+      if (cachedSetting) return cachedSetting;
+      throw err;
+    }
+  });
+}
+
+export interface SaveSiteSalarySettingInput {
+  siteId: string;
+  weekPreset: SalaryWeekPreset;
+  startWeekday?: number;
+  endWeekday?: number;
+}
+
+export async function saveSiteSalarySetting(
+  input: SaveSiteSalarySettingInput,
+  userId?: string
+): Promise<SiteSalarySettingRow> {
+  const siteId = (input.siteId || '').trim();
+  if (!siteId) {
+    throw new Error('Site is required.');
+  }
+
+  const config = getPresetWeekConfig(input.weekPreset, input.startWeekday, input.endWeekday);
+  const validationError = validateSalaryWeekConfig(config);
+  if (validationError) {
+    throw new Error(validationError);
+  }
+
+  const currentUserId = await resolveUserId(userId);
+  const now = new Date().toISOString();
+  const cacheKey = `salary_setting_${siteId}`;
+  const optimisticRow: SiteSalarySettingRow = {
+    site_id: siteId,
+    owner_id: currentUserId,
+    week_preset: config.weekPreset,
+    start_weekday: config.startWeekday,
+    end_weekday: config.endWeekday,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const payload = {
+    site_id: siteId,
+    owner_id: currentUserId,
+    week_preset: config.weekPreset,
+    start_weekday: config.startWeekday,
+    end_weekday: config.endWeekday,
+  };
+
+  const isConnected = networkStatus.getNetworkState().isConnected;
+  if (!isConnected && currentUserId) {
+    await offlineQueue.enqueue({
+      owner_id: currentUserId,
+      entity_type: 'site_salary_settings',
+      entity_id: siteId,
+      operation_type: 'update',
+      payload,
+      parent_id: siteId,
+    });
+    await offlineStorage.set(currentUserId, cacheKey, optimisticRow);
+    invalidateRequestCache(`salary_setting_${siteId}`, currentUserId);
+    return optimisticRow;
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('site_salary_settings')
+      .upsert(payload, { onConflict: 'site_id' })
+      .select(SALARY_SETTING_COLUMNS)
+      .single();
+
+    if (error) throw error;
+
+    const saved = data as SiteSalarySettingRow;
+    if (currentUserId) {
+      await offlineStorage.set(currentUserId, cacheKey, saved);
+      invalidateRequestCache(`salary_setting_${siteId}`, currentUserId);
+    }
+    return saved;
+  } catch (err) {
+    if (isNetworkError(err) && currentUserId) {
+      await offlineQueue.enqueue({
+        owner_id: currentUserId,
+        entity_type: 'site_salary_settings',
+        entity_id: siteId,
+        operation_type: 'update',
+        payload,
+        parent_id: siteId,
+      });
+      await offlineStorage.set(currentUserId, cacheKey, optimisticRow);
+      invalidateRequestCache(`salary_setting_${siteId}`, currentUserId);
+      return optimisticRow;
+    }
+    throw err;
+  }
+}
+
+export async function getWeeklyLabourSettlements(
+  siteId: string,
+  userId?: string
+): Promise<WeeklyLabourSettlementRow[]> {
+  if (!siteId) return [];
+  const currentUserId = await resolveUserId(userId);
+  const cacheKey = `weekly_settlements_${siteId}`;
+  let cachedList: WeeklyLabourSettlementRow[] = [];
+
+  if (currentUserId) {
+    const cached = await offlineStorage.get<WeeklyLabourSettlementRow[]>(currentUserId, cacheKey);
+    if (Array.isArray(cached?.data)) {
+      cachedList = cached.data;
+    }
+  }
+
+  const isConnected = networkStatus.getNetworkState().isConnected;
+  if (!isConnected) {
+    return cachedList.filter((s) => !s.deleted_at);
+  }
+
+  return getWithShortTtl(
+    currentUserId,
+    `weekly_settlements_ttl_${siteId}`,
+    10_000,
+    async () => {
+      try {
+        const { data, error } = await supabase
+          .from('weekly_labour_settlements')
+          .select(SETTLEMENT_COLUMNS)
+          .eq('site_id', siteId)
+          .is('deleted_at', null)
+          .order('week_start', { ascending: false })
+          .order('created_at', { ascending: false });
+
+        if (error) {
+          if (isMissingRelationError(error)) {
+            return cachedList.filter((s) => !s.deleted_at);
+          }
+          throw error;
+        }
+
+        const rows = (data as WeeklyLabourSettlementRow[]) || [];
+        if (currentUserId) {
+          // Merge any locally pending offline settlements not yet on server
+          const serverIds = new Set(rows.map((r) => r.id));
+          const localOnly = cachedList.filter((r) => !r.deleted_at && !serverIds.has(r.id));
+          const merged = [...localOnly, ...rows];
+          await offlineStorage.set(currentUserId, cacheKey, merged);
+          return merged;
+        }
+        return rows;
+      } catch (err) {
+        if (isNetworkError(err) || isMissingRelationError(err)) {
+          return cachedList.filter((s) => !s.deleted_at);
+        }
+        if (cachedList.length > 0) return cachedList.filter((s) => !s.deleted_at);
+        throw err;
+      }
+    },
+    dataSync.isStale('site_labor')
+  );
+}
+
+export interface RecordWeeklySettlementInput {
+  settlementId?: string;
+  expenseId?: string;
+  idempotencyKey?: string;
+  siteId: string;
+  siteName?: string;
+  weekStart: string;
+  weekEnd: string;
+  weekPreset: SalaryWeekPreset;
+  startWeekday: number;
+  endWeekday: number;
+  workGroup?: string;
+  grossWages: number;
+  advancesDeducted: number;
+  netPaid: number;
+  excessAdvance: number;
+  settlementDate: string;
+  paymentMethod?: string;
+  notes?: string | null;
+  advanceDeductions: AdvanceDeductionItem[];
+  workBreakdown: WorkGroupSummaryItem[];
+  dailySnapshot: DailyWageBreakdownItem[];
+}
+
+export async function recordWeeklyLabourSettlement(
+  input: RecordWeeklySettlementInput,
+  userId?: string
+): Promise<WeeklyLabourSettlementRow> {
+  const siteId = (input.siteId || '').trim();
+  if (!siteId) throw new Error('Site is required.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.weekStart) || !/^\d{4}-\d{2}-\d{2}$/.test(input.weekEnd)) {
+    throw new Error('Valid week start and end dates are required.');
+  }
+  if (input.weekEnd < input.weekStart) {
+    throw new Error('Week end date cannot be before week start date.');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.settlementDate)) {
+    throw new Error('Valid settlement date is required.');
+  }
+
+  const grossWages = roundCurrency(Math.max(0, input.grossWages));
+  const advancesDeducted = roundCurrency(Math.max(0, input.advancesDeducted));
+  const netPaid = roundCurrency(Math.max(0, input.netPaid));
+  const excessAdvance = roundCurrency(Math.max(0, input.excessAdvance));
+  const workGroup = (input.workGroup || 'all').trim() || 'all';
+  const paymentMethod = (input.paymentMethod || 'Cash').trim() || 'Cash';
+  const notes = input.notes?.trim() || null;
+
+  const currentUserId = await resolveUserId(userId);
+  const existingList = await getWeeklyLabourSettlements(siteId, currentUserId).catch(() => []);
+  const idempotencyKey = (input.idempotencyKey || '').trim() || `wls_${input.settlementId || generateUUID()}`;
+
+  const idempotentHit = existingList.find(
+    (s) => !s.deleted_at && s.idempotency_key === idempotencyKey
+  );
+  if (idempotentHit) {
+    return idempotentHit;
+  }
+
+  const duplicate = findMatchingSettlement(
+    existingList,
+    siteId,
+    input.weekStart,
+    input.weekEnd,
+    workGroup
+  );
+  if (duplicate) {
+    throw new Error('Weekly salary for this site and period has already been settled.');
+  }
+
+  const settlementId = (input.settlementId || '').trim() || generateUUID();
+  const expenseId = netPaid > 0 ? (input.expenseId || '').trim() || generateUUID() : null;
+  const now = new Date().toISOString();
+
+  const rpcParams = {
+    p_settlement_id: settlementId,
+    p_expense_id: expenseId,
+    p_site_id: siteId,
+    p_week_start: input.weekStart,
+    p_week_end: input.weekEnd,
+    p_week_preset: input.weekPreset,
+    p_start_weekday: input.startWeekday,
+    p_end_weekday: input.endWeekday,
+    p_work_group: workGroup,
+    p_gross_wages: grossWages,
+    p_advances_deducted: advancesDeducted,
+    p_net_paid: netPaid,
+    p_excess_advance: excessAdvance,
+    p_settlement_date: input.settlementDate,
+    p_payment_method: paymentMethod,
+    p_notes: notes,
+    p_advance_deductions: input.advanceDeductions as unknown as Json,
+    p_work_breakdown: input.workBreakdown as unknown as Json,
+    p_daily_snapshot: input.dailySnapshot as unknown as Json,
+    p_idempotency_key: idempotencyKey,
+  };
+
+  const optimisticSettlement: WeeklyLabourSettlementRow = {
+    id: settlementId,
+    owner_id: currentUserId,
+    site_id: siteId,
+    week_start: input.weekStart,
+    week_end: input.weekEnd,
+    week_preset: input.weekPreset,
+    start_weekday: input.startWeekday,
+    end_weekday: input.endWeekday,
+    work_group: workGroup,
+    gross_wages: grossWages,
+    advances_deducted: advancesDeducted,
+    net_paid: netPaid,
+    excess_advance: excessAdvance,
+    settlement_date: input.settlementDate,
+    payment_method: paymentMethod,
+    notes,
+    expense_id: expenseId,
+    advance_deductions: input.advanceDeductions as unknown as Json,
+    work_breakdown: input.workBreakdown as unknown as Json,
+    daily_snapshot: input.dailySnapshot as unknown as Json,
+    idempotency_key: idempotencyKey,
+    created_at: now,
+    updated_at: now,
+    deleted_at: null,
+  };
+
+  const buildOptimisticExpense = (expId: string): ExpenseWithSite => ({
+    id: expId,
+    owner_id: currentUserId,
+    site_id: siteId,
+    title:
+      workGroup === 'all'
+        ? `Weekly Labour Settlement (${input.weekStart} to ${input.weekEnd})`
+        : `Weekly Labour Settlement - ${workGroup} (${input.weekStart} to ${input.weekEnd})`,
+    amount: netPaid,
+    category: 'Labor',
+    expense_date: input.settlementDate,
+    vendor: workGroup === 'all' ? 'Weekly Labour' : workGroup,
+    payment_method: paymentMethod,
+    payment_status: 'Paid',
+    reference: null,
+    notes,
+    entry_kind: 'labour_settlement',
+    entry_mode: 'lump_sum',
+    quantity: null,
+    unit: null,
+    rate: null,
+    linked_material_id: null,
+    linked_expense_id: null,
+    linked_cash_transaction_id: null,
+    created_at: now,
+    updated_at: now,
+    deleted_at: null,
+    sites: { name: input.siteName || 'Site' },
+  });
+
+  const persistLocalCaches = async (saved: WeeklyLabourSettlementRow) => {
+    if (!currentUserId) return;
+    const cacheKey = `weekly_settlements_${siteId}`;
+    const prev = await offlineStorage.get<WeeklyLabourSettlementRow[]>(currentUserId, cacheKey);
+    const prevList = Array.isArray(prev?.data) ? prev.data : [];
+    const nextList = [saved, ...prevList.filter((s) => s.id !== saved.id)];
+    await offlineStorage.set(currentUserId, cacheKey, nextList);
+    invalidateRequestCache(`weekly_settlements_ttl_${siteId}`, currentUserId);
+
+    if (saved.net_paid > 0 && saved.expense_id) {
+      bumpMutationEpoch(currentUserId, 'expenses');
+      const expRow = buildOptimisticExpense(saved.expense_id);
+      await upsertExpenseInOfflineCaches(currentUserId, expRow);
+      invalidateRequestCache('expenses_', currentUserId);
+      invalidateRequestCache('dashboard_', currentUserId);
+      dataSync.notify({ entity: 'expenses', action: 'create', payload: expRow });
+    }
+    dataSync.notify({ entity: 'site_labor', action: 'update', payload: saved });
+  };
+
+  const isConnected = networkStatus.getNetworkState().isConnected;
+  if (!isConnected && currentUserId) {
+    await offlineQueue.enqueue({
+      owner_id: currentUserId,
+      entity_type: 'weekly_labour_settlements',
+      entity_id: settlementId,
+      operation_type: 'create',
+      payload: rpcParams,
+      idempotency_key: idempotencyKey,
+      parent_id: siteId,
+    });
+    await persistLocalCaches(optimisticSettlement);
+    return optimisticSettlement;
+  }
+
+  try {
+    const { data, error } = await supabase.rpc('record_weekly_labour_settlement', rpcParams);
+    if (error) throw error;
+
+    const saved = data as WeeklyLabourSettlementRow;
+    await persistLocalCaches(saved);
+    return saved;
+  } catch (err) {
+    if (isNetworkError(err) && currentUserId) {
+      await offlineQueue.enqueue({
+        owner_id: currentUserId,
+        entity_type: 'weekly_labour_settlements',
+        entity_id: settlementId,
+        operation_type: 'create',
+        payload: rpcParams,
+        idempotency_key: idempotencyKey,
+        parent_id: siteId,
+      });
+      await persistLocalCaches(optimisticSettlement);
+      return optimisticSettlement;
+    }
+    throw err;
+  }
+}

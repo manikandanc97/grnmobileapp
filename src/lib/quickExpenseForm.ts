@@ -5,10 +5,15 @@ import {
   validateSiteAccountEntryInput,
 } from '@/lib/siteAccounts';
 import { formatCurrency, roundCurrency } from '@/lib/finance';
+import { formatNotesWithWorkGroup } from '@/lib/sitePaymentForm';
 import type { ExpenseEntryMode } from '@/types/database';
+
+export type QuickExpenseEntryKind = 'expense' | 'labour_advance';
 
 export interface QuickExpenseFormState {
   siteId: string;
+  entryKind?: QuickExpenseEntryKind;
+  workGroup?: string;
   date: string; // YYYY-MM-DD
   description: string;
   entryMode: ExpenseEntryMode;
@@ -57,9 +62,9 @@ export function parseNonNegativeDecimal(raw: string): number | null {
  */
 export function resolveQuickExpenseAmount(state: Pick<
   QuickExpenseFormState,
-  'entryMode' | 'directAmount' | 'quantity' | 'rate'
+  'entryKind' | 'entryMode' | 'directAmount' | 'quantity' | 'rate'
 >): number | null {
-  if (state.entryMode === 'quantity_rate') {
+  if (state.entryKind !== 'labour_advance' && state.entryMode === 'quantity_rate') {
     const qty = parsePositiveDecimal(state.quantity);
     const rate = parsePositiveDecimal(state.rate);
     if (qty === null || rate === null) return null;
@@ -76,9 +81,9 @@ export function resolveQuickExpenseAmount(state: Pick<
  */
 export function getQuickExpenseFormulaPreview(state: Pick<
   QuickExpenseFormState,
-  'entryMode' | 'quantity' | 'unit' | 'rate'
+  'entryKind' | 'entryMode' | 'quantity' | 'unit' | 'rate'
 >): string | null {
-  if (state.entryMode !== 'quantity_rate') return null;
+  if (state.entryKind === 'labour_advance' || state.entryMode !== 'quantity_rate') return null;
   const qty = parsePositiveDecimal(state.quantity);
   const rate = parsePositiveDecimal(state.rate);
   if (qty === null || rate === null) return null;
@@ -108,7 +113,7 @@ export function validateQuickExpenseForm(
 
   let computedAmount: number | null = null;
 
-  if (state.entryMode === 'quantity_rate') {
+  if (state.entryKind !== 'labour_advance' && state.entryMode === 'quantity_rate') {
     const qty = parsePositiveDecimal(state.quantity);
     if (qty === null) {
       errors.quantity = 'Enter a valid quantity greater than 0.';
@@ -161,27 +166,31 @@ export function buildQuickExpenseInput(
   state: QuickExpenseFormState,
   resolvedAmount?: number,
 ): SiteAccountEntryInput {
+  const isAdvance = state.entryKind === 'labour_advance';
   const amount = resolvedAmount ?? resolveQuickExpenseAmount(state) ?? 0;
-  const isQtyRate = state.entryMode === 'quantity_rate';
+  const isQtyRate = !isAdvance && state.entryMode === 'quantity_rate';
   const qty = isQtyRate ? parsePositiveDecimal(state.quantity) : null;
   const rate = isQtyRate ? parsePositiveDecimal(state.rate) : null;
   const cleanUnit = isQtyRate
     ? state.unit.replace(/[\x00-\x1F\x7F]/g, '').replace(/\s+/g, ' ').trim() || null
     : null;
+  const notes = isAdvance
+    ? formatNotesWithWorkGroup(state.notes, 'labour_advance', state.workGroup)
+    : state.notes.trim() || null;
 
   return {
     siteId: state.siteId.trim(),
     date: state.date.trim(),
     description: state.description.trim(),
-    entryKind: 'expense',
-    entryMode: state.entryMode,
+    entryKind: isAdvance ? 'labour_advance' : 'expense',
+    entryMode: isQtyRate ? 'quantity_rate' : 'lump_sum',
     quantity: qty,
     unit: cleanUnit,
     rate,
     amount: roundCurrency(amount),
     supplierName: state.supplierName.trim() || null,
     category: null,
-    notes: state.notes.trim() || null,
+    notes,
   };
 }
 

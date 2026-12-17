@@ -1,31 +1,16 @@
-import React, { useState, useRef, useCallback } from 'react';
-import {
-  View,
-  Text,
-  Modal,
-  Pressable,
-  TextInput,
-  StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-} from 'react-native';
-import { X } from 'lucide-react-native';
-import { MaterialStockSummary, recordMaterialMovement } from '@/services/materials';
-import { networkStatus } from '@/services/networkStatus';
-import { offlineQueue, generateUUID } from '@/services/offlineQueue';
+import React, { useCallback, useRef, useState } from 'react';
+import { Pressable, View } from 'react-native';
+import { Text } from '@/components/primitives/text';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
+import { FormField } from '@/components/ui/FormField';
+import { TextField } from '@/components/ui/TextField';
 import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
-import {
-  Colors,
-  InputTokens,
-  ModalTokens,
-  Radius,
-  Shadows,
-  Spacing,
-  TouchTargets,
-  Typography,
-} from '@/constants/theme';
+import { cn } from '@/lib/utils';
+import { MaterialStockSummary, recordMaterialMovement } from '@/services/materials';
+import { networkStatus } from '@/services/networkStatus';
+import { generateUUID, offlineQueue } from '@/services/offlineQueue';
 
 export interface StockMovementModalProps {
   target: MaterialStockSummary | null;
@@ -86,14 +71,14 @@ export function StockMovementModal({ target, onClose, onSaved }: StockMovementMo
     if (movementType === 'USAGE' && qty > target.availableQuantity) {
       toast.error(
         'Insufficient Stock',
-        `Only ${target.availableQuantity} ${target.unit} available.`,
+        `Only ${target.availableQuantity} ${target.unit} available.`
       );
       return;
     }
     if (movementType === 'ADJUSTMENT' && qty < 0 && target.availableQuantity + qty < 0) {
       toast.error(
         'Insufficient Stock',
-        `Only ${target.availableQuantity} ${target.unit} available.`,
+        `Only ${target.availableQuantity} ${target.unit} available.`
       );
       return;
     }
@@ -125,7 +110,7 @@ export function StockMovementModal({ target, onClose, onSaved }: StockMovementMo
           ? 'Stock movement will sync when online.'
           : `${movementType}: ${qty} ${target.unit} of ${target.name}`,
         undefined,
-        attemptId,
+        attemptId
       );
       await onSaved();
     } catch (err) {
@@ -135,7 +120,7 @@ export function StockMovementModal({ target, onClose, onSaved }: StockMovementMo
         'Update Failed',
         parseAppError(err, 'Could not record stock movement.').message,
         undefined,
-        attemptId,
+        attemptId
       );
     }
   }, [
@@ -153,103 +138,110 @@ export function StockMovementModal({ target, onClose, onSaved }: StockMovementMo
   if (!target) return null;
 
   return (
-    <Modal
+    <BottomSheetModal
       visible
-      transparent
-      statusBarTranslucent
-      animationType="fade"
-      onRequestClose={handleClose}
+      title={`Update Stock — ${target.name}`}
+      subtitle={`Available: ${target.availableQuantity} ${target.unit}`}
+      onClose={handleClose}
+      closeAccessibilityLabel="Close stock movement modal"
+      dismissOnBackdropPress={!savingMovement}
+      testID="stock-movement-modal"
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.modalBackdrop}
-        testID="stock-movement-modal"
-      >
-        <View style={styles.modalCard}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle} numberOfLines={2}>
-              Update Stock — {target.name}
-            </Text>
-            <Pressable
-              testID="movement-modal-close"
-              accessibilityRole="button"
-              accessibilityLabel="Close stock movement modal"
-              onPress={handleClose}
-              disabled={savingMovement}
-              style={styles.modalCloseBtn}
-            >
-              <X size={20} color={Colors.light.textSecondary} strokeWidth={2} />
-            </Pressable>
-          </View>
-          <Text style={styles.modalSub}>
-            Available: {target.availableQuantity} {target.unit}
-          </Text>
-
-          <View style={styles.typeRow}>
-            {(['USAGE', 'RETURN', 'ADJUSTMENT'] as const).map((t) => (
+      <View className="gap-sm pt-xs pb-sm">
+        <View className="flex-row gap-sm">
+          {(['USAGE', 'RETURN', 'ADJUSTMENT'] as const).map((t) => {
+            const active = movementType === t;
+            return (
               <Pressable
                 key={t}
                 testID={`movement-type-${t}`}
                 accessibilityRole="button"
-                accessibilityState={{ selected: movementType === t }}
+                accessibilityState={{ selected: active }}
                 onPress={() => {
                   setMovementType(t);
                   if (t !== 'ADJUSTMENT' && movementQty.trim().startsWith('-')) {
                     setMovementQty(movementQty.trim().slice(1));
                   }
                 }}
-                style={[styles.typeChip, movementType === t && styles.typeChipActive]}
+                className={cn(
+                  'flex-1 py-smd rounded-md border items-center justify-center active:opacity-pressed',
+                  active
+                    ? 'bg-brand-bg border-brand'
+                    : 'bg-surface border-border-strong'
+                )}
               >
-                <Text style={[styles.typeChipText, movementType === t && styles.typeChipTextActive]}>
+                <Text
+                  variant="muted"
+                  className={cn(
+                    'font-semibold',
+                    active ? 'text-brand font-bold' : 'text-foreground-secondary'
+                  )}
+                >
                   {t}
                 </Text>
               </Pressable>
-            ))}
+            );
+          })}
+        </View>
+
+        {movementType === 'ADJUSTMENT' ? (
+          <View className="flex-row gap-sm">
+            <Pressable
+              testID="adjustment-dir-add"
+              accessibilityRole="button"
+              accessibilityState={{ selected: movementDirection === 'add' }}
+              onPress={() => setMovementDirection('add')}
+              className={cn(
+                'flex-1 py-smd rounded-md border items-center justify-center active:opacity-pressed',
+                movementDirection === 'add'
+                  ? 'bg-brand-bg border-brand'
+                  : 'bg-surface border-border-strong'
+              )}
+            >
+              <Text
+                variant="muted"
+                className={cn(
+                  'font-semibold',
+                  movementDirection === 'add'
+                    ? 'text-brand font-bold'
+                    : 'text-foreground-secondary'
+                )}
+              >
+                + Increase
+              </Text>
+            </Pressable>
+            <Pressable
+              testID="adjustment-dir-sub"
+              accessibilityRole="button"
+              accessibilityState={{ selected: movementDirection === 'sub' }}
+              onPress={() => setMovementDirection('sub')}
+              className={cn(
+                'flex-1 py-smd rounded-md border items-center justify-center active:opacity-pressed',
+                movementDirection === 'sub'
+                  ? 'bg-brand-bg border-brand'
+                  : 'bg-surface border-border-strong'
+              )}
+            >
+              <Text
+                variant="muted"
+                className={cn(
+                  'font-semibold',
+                  movementDirection === 'sub'
+                    ? 'text-brand font-bold'
+                    : 'text-foreground-secondary'
+                )}
+              >
+                - Decrease
+              </Text>
+            </Pressable>
           </View>
+        ) : null}
 
-          {movementType === 'ADJUSTMENT' && (
-            <View style={styles.typeRow}>
-              <Pressable
-                testID="adjustment-dir-add"
-                accessibilityRole="button"
-                accessibilityState={{ selected: movementDirection === 'add' }}
-                onPress={() => setMovementDirection('add')}
-                style={[styles.typeChip, movementDirection === 'add' && styles.typeChipActive]}
-              >
-                <Text
-                  style={[
-                    styles.typeChipText,
-                    movementDirection === 'add' && styles.typeChipTextActive,
-                  ]}
-                >
-                  + Increase
-                </Text>
-              </Pressable>
-              <Pressable
-                testID="adjustment-dir-sub"
-                accessibilityRole="button"
-                accessibilityState={{ selected: movementDirection === 'sub' }}
-                onPress={() => setMovementDirection('sub')}
-                style={[styles.typeChip, movementDirection === 'sub' && styles.typeChipActive]}
-              >
-                <Text
-                  style={[
-                    styles.typeChipText,
-                    movementDirection === 'sub' && styles.typeChipTextActive,
-                  ]}
-                >
-                  - Decrease
-                </Text>
-              </Pressable>
-            </View>
-          )}
-
-          <TextInput
+        <FormField className="mb-0">
+          <TextField
             testID="movement-qty-input"
             accessibilityLabel="Stock movement quantity"
-            style={styles.modalInput}
             keyboardType="decimal-pad"
-            placeholderTextColor={Colors.light.textMuted}
             placeholder={
               movementType === 'ADJUSTMENT'
                 ? `Quantity in ${target.unit}`
@@ -257,116 +249,39 @@ export function StockMovementModal({ target, onClose, onSaved }: StockMovementMo
             }
             value={movementQty}
             onChangeText={setMovementQty}
+            editable={!savingMovement}
           />
-          <TextInput
+        </FormField>
+
+        <FormField className="mb-0">
+          <TextField
             testID="movement-remarks-input"
             accessibilityLabel="Stock movement remarks"
-            style={[styles.modalInput, styles.modalRemarksInput]}
-            placeholderTextColor={Colors.light.textMuted}
             placeholder="Remarks / used for (optional)"
             value={movementRemarks}
             onChangeText={setMovementRemarks}
+            editable={!savingMovement}
           />
+        </FormField>
 
-          <View style={styles.modalActions}>
-            <Button
-              title="Cancel"
-              variant="outline"
-              onPress={handleClose}
-              style={{ flex: 1 }}
-              disabled={savingMovement}
-            />
-            <Button
-              title={savingMovement ? 'Saving...' : 'Save'}
-              onPress={() => void handleSave()}
-              style={{ flex: 1 }}
-              disabled={savingMovement}
-            />
-          </View>
+        <View className="flex-row gap-sm pt-sm">
+          <Button
+            title="Cancel"
+            variant="outline"
+            onPress={handleClose}
+            className="flex-1"
+            disabled={savingMovement}
+          />
+          <Button
+            title="Save"
+            loading={savingMovement}
+            loadingText="Saving..."
+            onPress={() => void handleSave()}
+            className="flex-1"
+            disabled={savingMovement}
+          />
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      </View>
+    </BottomSheetModal>
   );
 }
-
-const styles = StyleSheet.create({
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: Colors.light.backdrop,
-    justifyContent: 'center',
-    padding: Spacing.lg,
-  },
-  modalCard: {
-    backgroundColor: Colors.light.surface,
-    borderRadius: ModalTokens.dialogRadius,
-    padding: ModalTokens.padding,
-    gap: Spacing.smd,
-    ...Shadows.lg,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  modalTitle: {
-    ...Typography.sectionTitle,
-    color: Colors.light.text,
-    flex: 1,
-  },
-  modalCloseBtn: {
-    minWidth: TouchTargets.min,
-    minHeight: TouchTargets.min,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: -Spacing.sm,
-  },
-  modalSub: {
-    ...Typography.secondary,
-    color: Colors.light.textSecondary,
-  },
-  typeRow: {
-    flexDirection: 'row',
-    gap: Spacing.xs,
-  },
-  typeChip: {
-    flex: 1,
-    minHeight: TouchTargets.compactVisual,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  typeChipActive: {
-    backgroundColor: Colors.light.selectedBg,
-    borderColor: Colors.light.brand,
-  },
-  typeChipText: {
-    ...Typography.caption,
-    fontWeight: '700',
-    color: Colors.light.textSecondary,
-  },
-  typeChipTextActive: {
-    color: Colors.light.brand,
-  },
-  modalInput: {
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    borderRadius: InputTokens.borderRadius,
-    paddingHorizontal: InputTokens.paddingHorizontal,
-    minHeight: InputTokens.minHeight,
-    ...Typography.body,
-    color: Colors.light.text,
-    backgroundColor: Colors.light.background,
-  },
-  modalRemarksInput: {
-    minHeight: InputTokens.minHeight,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: Spacing.smd,
-    marginTop: Spacing.xs,
-  },
-});

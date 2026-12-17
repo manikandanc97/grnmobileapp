@@ -12,6 +12,7 @@ import { networkStatus } from '@/services/networkStatus';
 export interface UseSitesResult {
   sites: SiteItem[];
   rawSites: SiteRow[];
+  totalCount: number | null;
   loading: boolean;
   loadingMore: boolean;
   loadMoreError: string | null;
@@ -34,6 +35,39 @@ export interface UseSitesOptions {
   searchQuery?: string;
 }
 
+function matchesSiteFilterAndSearch(
+  row: SiteRow,
+  statusFilter?: SiteStatusFilter,
+  searchQuery?: string,
+): boolean {
+  if (statusFilter === 'Active' && (row.status === 'Completed' || row.status === 'On Hold')) return false;
+  if (statusFilter && statusFilter !== 'All' && statusFilter !== 'Active' && row.status !== statusFilter) return false;
+
+  const query = searchQuery?.trim().toLowerCase();
+  if (!query) return true;
+
+  return (
+    row.name.toLowerCase().includes(query) ||
+    row.location.toLowerCase().includes(query) ||
+    (row.type ?? '').toLowerCase().includes(query) ||
+    (row.status ?? '').toLowerCase().includes(query)
+  );
+}
+
+function computeMatchingCount(
+  rows: SiteRow[],
+  statusFilter?: SiteStatusFilter,
+  searchQuery?: string,
+  unfilteredTotalCount?: number,
+  isTruncated?: boolean,
+): number {
+  const isUnfiltered = (!statusFilter || statusFilter === 'All') && !searchQuery?.trim();
+  if (isTruncated && isUnfiltered && typeof unfilteredTotalCount === 'number') {
+    return unfilteredTotalCount;
+  }
+  return rows.filter((row) => matchesSiteFilterAndSearch(row, statusFilter, searchQuery)).length;
+}
+
 export function useSites(options?: UseSitesOptions): UseSitesResult {
   const paginated = options?.paginated ?? false;
   const pageSize = options?.pageSize ?? 20;
@@ -47,6 +81,17 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
     initialMem?.data ? initialMem.data.map(transformSiteRow) : [],
   );
   const [rawSites, setRawSites] = useState<SiteRow[]>(initialMem?.data ?? []);
+  const [totalCount, setTotalCount] = useState<number | null>(() =>
+    initialMem?.data
+      ? computeMatchingCount(
+          initialMem.data,
+          statusFilter,
+          searchQuery,
+          initialMem.totalCount,
+          Boolean(initialMem.isTruncated),
+        )
+      : null,
+  );
   const [loading, setLoading] = useState<boolean>(!initialMem?.data);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
@@ -63,6 +108,7 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
   const nextCursorRef = useRef<{ createdAt: string; id: string } | null>(null);
   const isMountedRef = useRef(true);
   const hasSitesRef = useRef(Boolean(initialMem?.data));
+  const rawSitesRef = useRef<SiteRow[]>(initialMem?.data ?? []);
 
   const loadData = useCallback(async (isRefresh = false, isSilent = false, forceRefresh = isRefresh) => {
     const myRequestId = ++requestIdRef.current;
@@ -75,8 +121,18 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
       if (userId) {
         const cached = await offlineStorage.get<SiteRow[]>(userId, 'sites_list');
         if (cached?.data && isMountedRef.current) {
+          rawSitesRef.current = cached.data;
           setRawSites(cached.data);
           setSites(cached.data.map(transformSiteRow));
+          setTotalCount(
+            computeMatchingCount(
+              cached.data,
+              statusFilter,
+              searchQuery,
+              cached.totalCount,
+              Boolean(cached.isTruncated),
+            ),
+          );
           setIsCached(true);
           setLastUpdated(cached.cachedAt);
           setLoading(false);
@@ -96,8 +152,10 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
           if (isMountedRef.current && requestIdRef.current === myRequestId) {
             nextCursorRef.current = page.nextCursor;
             setHasMore(page.hasMore);
+            rawSitesRef.current = page.items;
             setRawSites(page.items);
             setSites(page.items.map(transformSiteRow));
+            setTotalCount(page.totalCount ?? page.items.length);
             hasSitesRef.current = true;
             setIsCached(false);
             setIsPartialCache(false);
@@ -114,8 +172,18 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
       if (isMountedRef.current) {
         nextCursorRef.current = null;
         setHasMore(false);
+        rawSitesRef.current = res.data;
         setRawSites(res.data);
         setSites(res.data.map(transformSiteRow));
+        setTotalCount(
+          computeMatchingCount(
+            res.data,
+            statusFilter,
+            searchQuery,
+            res.totalCount,
+            Boolean(res.isPartialCache),
+          ),
+        );
         hasSitesRef.current = true;
         setIsCached(res.isCached);
         setIsPartialCache(Boolean(res.isPartialCache));
@@ -154,40 +222,54 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
     const unsubscribe = dataSync.subscribe('sites', (event) => {
       if (event.action === 'create') {
         const newRow = event.payload;
-        const newItem = transformSiteRow(newRow);
-        setRawSites((prev) => {
-          const exists = prev.some((s) => s.id === newRow.id);
-          if (exists) {
-            return prev.map((s) => (s.id === newRow.id ? newRow : s));
-          }
-          return [newRow, ...prev];
-        });
-        setSites((prev) => {
-          const exists = prev.some((s) => s.id === newItem.id);
-          if (exists) {
-            return prev.map((s) => (s.id === newItem.id ? newItem : s));
-          }
-          return [newItem, ...prev];
-        });
+        const prevRows = rawSitesRef.current;
+        const exists = prevRows.some((s) => s.id === newRow.id);
+        const nextRows = exists
+          ? prevRows.map((s) => (s.id === newRow.id ? newRow : s))
+          : [newRow, ...prevRows];
+        rawSitesRef.current = nextRows;
+        setRawSites(nextRows);
+        setSites(nextRows.map(transformSiteRow));
+        if (!exists && matchesSiteFilterAndSearch(newRow, statusFilter, searchQuery)) {
+          setTotalCount((prev) => (prev !== null ? prev + 1 : null));
+        }
       } else if (event.action === 'update') {
         const updatedRow = event.payload;
-        const updatedItem = transformSiteRow(updatedRow);
-        setRawSites((prev) =>
-          prev.map((s) => (s.id === updatedRow.id ? updatedRow : s))
-        );
-        setSites((prev) =>
-          prev.map((s) => (s.id === updatedItem.id ? updatedItem : s))
-        );
+        const prevRows = rawSitesRef.current;
+        const prevRow = prevRows.find((s) => s.id === updatedRow.id);
+        const wasMatching = prevRow ? matchesSiteFilterAndSearch(prevRow, statusFilter, searchQuery) : false;
+        const nowMatching = matchesSiteFilterAndSearch(updatedRow, statusFilter, searchQuery);
+        const nextRows = prevRow
+          ? prevRows.map((s) => (s.id === updatedRow.id ? updatedRow : s))
+          : nowMatching
+            ? [updatedRow, ...prevRows]
+            : prevRows;
+        rawSitesRef.current = nextRows;
+        setRawSites(nextRows);
+        setSites(nextRows.map(transformSiteRow));
+        if (wasMatching !== nowMatching) {
+          setTotalCount((prev) => (prev !== null ? Math.max(0, prev + (nowMatching ? 1 : -1)) : null));
+        }
       } else if (event.action === 'delete') {
-        setRawSites((prev) => prev.filter((s) => s.id !== event.payload.id));
-        setSites((prev) => prev.filter((s) => s.id !== event.payload.id));
+        const prevRows = rawSitesRef.current;
+        const deletedRow = prevRows.find((s) => s.id === event.payload.id);
+        const nextRows = prevRows.filter((s) => s.id !== event.payload.id);
+        rawSitesRef.current = nextRows;
+        setRawSites(nextRows);
+        setSites(nextRows.map(transformSiteRow));
+        const shouldDecrement = deletedRow
+          ? matchesSiteFilterAndSearch(deletedRow, statusFilter, searchQuery)
+          : (!statusFilter || statusFilter === 'All') && !searchQuery;
+        if (shouldDecrement) {
+          setTotalCount((prev) => (prev !== null ? Math.max(0, prev - 1) : null));
+        }
       } else if (event.action === 'invalidate') {
         loadData(false, true);
       }
     });
 
     return unsubscribe;
-  }, [loadData]);
+  }, [loadData, statusFilter, searchQuery]);
 
   // Intelligent navigation focus revalidation (only if marked stale)
   useFocusEffect(
@@ -228,12 +310,12 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
       if (!isMountedRef.current || requestIdRef.current !== myRequestId) return;
       nextCursorRef.current = page.nextCursor;
       setHasMore(page.hasMore);
-      setRawSites((prev) => {
-        const seen = new Set(prev.map((s) => s.id));
-        const merged = [...prev, ...page.items.filter((s) => !seen.has(s.id))];
-        setSites(merged.map(transformSiteRow));
-        return merged;
-      });
+      const prevRows = rawSitesRef.current;
+      const seen = new Set(prevRows.map((s) => s.id));
+      const merged = [...prevRows, ...page.items.filter((s) => !seen.has(s.id))];
+      rawSitesRef.current = merged;
+      setRawSites(merged);
+      setSites(merged.map(transformSiteRow));
     } catch (err) {
       if (isMountedRef.current && requestIdRef.current === myRequestId) {
         setLoadMoreError(err instanceof Error ? err.message : 'Failed to load more sites');
@@ -249,6 +331,7 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
   return {
     sites,
     rawSites,
+    totalCount,
     loading,
     loadingMore,
     loadMoreError,

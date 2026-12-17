@@ -1,10 +1,7 @@
-import { Radius, Spacing } from '@/constants/theme';
-
 import React, { ComponentRef, useRef, useState } from 'react';
-import { StyleSheet, TextInput, View, TouchableWithoutFeedback } from 'react-native';
-import { useTheme } from '@/hooks/use-theme';
-import { ThemedText } from '@/components/themed-text';
-
+import { TextInput, TouchableWithoutFeedback, View } from 'react-native';
+import { Text } from '@/components/primitives/text';
+import { cn } from '@/lib/utils';
 
 interface OtpInputProps {
   value: string;
@@ -15,12 +12,6 @@ interface OtpInputProps {
 export function OtpInput({ value, onChangeText, length = 6 }: OtpInputProps) {
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [isFocused, setIsFocused] = useState(false);
-
-  const theme = useTheme();
-  const backgroundColor = theme.backgroundElement;
-  const borderColor = theme.border;
-  const primaryColor = theme.primary;
-  const textColor = theme.text;
 
   const handlePress = () => {
     inputRef.current?.focus();
@@ -36,15 +27,14 @@ export function OtpInput({ value, onChangeText, length = 6 }: OtpInputProps) {
       boxes.push(
         <View
           key={i}
-          style={[
-            styles.box,
-            { backgroundColor, borderColor },
-            isActive && { borderColor: primaryColor, borderWidth: 2 },
-          ]}
+          className={cn(
+            'flex-1 min-w-0 h-14 rounded-md justify-center items-center bg-surface-muted',
+            isActive ? 'border-strong border-primary' : 'border border-border'
+          )}
         >
-          <ThemedText style={[styles.boxText, { color: textColor }]}>
+          <Text variant="h2" className="text-foreground font-semibold">
             {char}
-          </ThemedText>
+          </Text>
         </View>
       );
     }
@@ -53,13 +43,11 @@ export function OtpInput({ value, onChangeText, length = 6 }: OtpInputProps) {
 
   return (
     <TouchableWithoutFeedback onPress={handlePress}>
-      <View style={styles.container}>
-        <View style={styles.boxContainer}>
-          {renderBoxes()}
-        </View>
+      <View className="items-center mb-lg">
+        <View className="flex-row justify-between w-full gap-xs">{renderBoxes()}</View>
         <TextInput
           ref={inputRef}
-          style={styles.hiddenInput}
+          className="absolute w-px h-px opacity-0"
           value={value}
           onChangeText={(text) => {
             const clean = text.replace(/[^0-9]/g, '');
@@ -80,35 +68,3 @@ export function OtpInput({ value, onChangeText, length = 6 }: OtpInputProps) {
     </TouchableWithoutFeedback>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    alignItems: 'center',
-    marginBottom: Spacing.four,
-  },
-  boxContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: '100%',
-    gap: Spacing.one,
-  },
-  box: {
-    flex: 1,
-    minWidth: 0,
-    height: 56,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  boxText: {
-    fontSize: 24,
-    fontWeight: '600',
-  },
-  hiddenInput: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    opacity: 0,
-  },
-});

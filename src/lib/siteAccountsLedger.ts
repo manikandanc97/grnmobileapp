@@ -59,15 +59,13 @@ export interface PaginatedLedgerResult {
 }
 
 /**
- * Filters unified ledger items for the primary Accounts ledger view.
- * Keeps daily labour attendance (accrued wages) separate from actual salary/advance payments.
+ * Returns unified ledger entries for the primary Accounts ledger view,
+ * including daily labour attendance (work-wise accrued wages) alongside expenses and payments.
  */
 export function filterAccountsLedgerEntries(
   entries: readonly UnifiedLedgerItem[],
 ): UnifiedLedgerItem[] {
-  return entries.filter(
-    (item) => item.source !== 'site_labor_daily' && item.entryKind !== 'labour_wages',
-  );
+  return entries.slice();
 }
 
 /**
@@ -166,7 +164,7 @@ const ENTRY_TYPE_LABELS: Record<UnifiedLedgerEntryKind, string> = {
   material_legacy: 'Material',
   labour_advance: 'Labour Advance',
   labour_settlement: 'Labour Pay',
-  labour_wages: 'Labour Wages',
+  labour_wages: 'Labour',
   supplier_payment: 'Supplier Pay',
   payment_out: 'Payment Out',
   payment_in: 'Payment In',
@@ -186,7 +184,11 @@ export function getLedgerEntryPresentation(item: UnifiedLedgerItem): LedgerEntry
     iconKind = 'cash_out';
   } else if (item.entryKind === 'material_purchase' || item.entryKind === 'material_legacy') {
     iconKind = 'material';
-  } else if (item.entryKind === 'labour_advance' || item.entryKind === 'labour_settlement') {
+  } else if (
+    item.entryKind === 'labour_advance' ||
+    item.entryKind === 'labour_settlement' ||
+    item.entryKind === 'labour_wages'
+  ) {
     iconKind = 'labour_payment';
   } else if (item.entryKind === 'supplier_payment') {
     iconKind = 'supplier_payment';
@@ -195,7 +197,20 @@ export function getLedgerEntryPresentation(item: UnifiedLedgerItem): LedgerEntry
   }
 
   let quantityRateText: string | null = null;
-  if (
+  if (item.entryKind === 'labour_wages' && item.labourMeta) {
+    const { workersCount, shifts, rate, isLumpSum } = item.labourMeta;
+    const workerPart =
+      workersCount > 0
+        ? `${workersCount} worker${workersCount === 1 ? '' : 's'}`
+        : null;
+    if (isLumpSum) {
+      const shiftPart = shifts > 0 ? `${shifts} ${shifts === 1 ? 'day' : 'days'}` : null;
+      quantityRateText = [workerPart, shiftPart, 'Lump Sum'].filter(Boolean).join(' · ') || 'Lump Sum';
+    } else {
+      const shiftRatePart = `${shifts} shift${shifts === 1 ? '' : 's'} × ${formatCurrency(rate ?? 0)}`;
+      quantityRateText = workerPart ? `${workerPart} · ${shiftRatePart}` : shiftRatePart;
+    }
+  } else if (
     item.entryMode === 'quantity_rate' &&
     item.quantity !== null &&
     item.rate !== null &&
@@ -245,13 +260,15 @@ export function getLedgerEntryPresentation(item: UnifiedLedgerItem): LedgerEntry
   };
 }
 
-export type LedgerTransactionTypeFilter = 'all' | 'expenses' | 'payment_in' | 'payment_out';
+export type LedgerExpenseTypeFilter = 'all' | 'labour' | 'other';
+/** @deprecated Use LedgerExpenseTypeFilter */
+export type LedgerTransactionTypeFilter = LedgerExpenseTypeFilter;
 
 export type LedgerDateRangeFilter = 'all' | 'today' | 'this_week' | 'this_month' | 'custom';
 
 export interface SiteAccountLedgerFilters {
   query: string;
-  transactionType: LedgerTransactionTypeFilter;
+  transactionType: LedgerExpenseTypeFilter;
   dateRange: LedgerDateRangeFilter;
   customStartDate: string | null;
   customEndDate: string | null;
@@ -279,23 +296,14 @@ export interface FilteredLedgerSummary {
   quantityTotalsByUnit: QuantityUnitTotal[];
 }
 
-const EXPENSE_FILTER_KINDS: ReadonlySet<UnifiedLedgerEntryKind> = new Set([
+const LABOUR_FILTER_KINDS: ReadonlySet<UnifiedLedgerEntryKind> = new Set([
+  'labour_wages',
+]);
+
+const OTHER_EXPENSE_FILTER_KINDS: ReadonlySet<UnifiedLedgerEntryKind> = new Set([
   'expense',
   'material_purchase',
   'material_legacy',
-]);
-
-const PAYMENT_IN_FILTER_KINDS: ReadonlySet<UnifiedLedgerEntryKind> = new Set([
-  'payment_in',
-  'cash_in',
-]);
-
-const PAYMENT_OUT_FILTER_KINDS: ReadonlySet<UnifiedLedgerEntryKind> = new Set([
-  'payment_out',
-  'cash_out',
-  'supplier_payment',
-  'labour_advance',
-  'labour_settlement',
 ]);
 
 export function hasActiveSiteAccountFilters(filters: SiteAccountLedgerFilters): boolean {
@@ -321,19 +329,32 @@ export function matchesLedgerSearchQuery(
   const descMatch = (item.description ?? '').toLowerCase().includes(normalizedQuery);
   if (descMatch) return true;
   const supplierMatch = (item.supplierName ?? '').toLowerCase().includes(normalizedQuery);
-  return supplierMatch;
+  if (supplierMatch) return true;
+  const categoryMatch = (item.category ?? '').toLowerCase().includes(normalizedQuery);
+  if (categoryMatch) return true;
+  const workLabelMatch = (item.labourMeta?.workLabel ?? '').toLowerCase().includes(normalizedQuery);
+  if (workLabelMatch) return true;
+  if (item.entryKind === 'labour_wages' && ('labour wages'.includes(normalizedQuery) || 'labor'.includes(normalizedQuery))) {
+    return true;
+  }
+  return false;
 }
 
-export function matchesLedgerTransactionType(
+export function matchesLedgerExpenseType(
   item: UnifiedLedgerItem,
-  transactionType: LedgerTransactionTypeFilter,
+  expenseType: LedgerExpenseTypeFilter,
 ): boolean {
-  if (transactionType === 'all') return true;
-  if (transactionType === 'expenses') return EXPENSE_FILTER_KINDS.has(item.entryKind);
-  if (transactionType === 'payment_in') return PAYMENT_IN_FILTER_KINDS.has(item.entryKind);
-  if (transactionType === 'payment_out') return PAYMENT_OUT_FILTER_KINDS.has(item.entryKind);
+  if (expenseType === 'all') return true;
+  if (expenseType === 'labour') {
+    return LABOUR_FILTER_KINDS.has(item.entryKind);
+  }
+  if (expenseType === 'other') {
+    return OTHER_EXPENSE_FILTER_KINDS.has(item.entryKind) || item.source === 'materials';
+  }
   return true;
 }
+
+export const matchesLedgerTransactionType = matchesLedgerExpenseType;
 
 export function matchesLedgerDateFilter(
   itemDate: string,
@@ -479,19 +500,19 @@ export function computeFilteredLedgerSummary(
   };
 }
 
-export function getLedgerTransactionTypeLabel(type: LedgerTransactionTypeFilter): string {
+export function getLedgerExpenseTypeLabel(type: LedgerExpenseTypeFilter): string {
   switch (type) {
-    case 'expenses':
-      return 'Expenses';
-    case 'payment_in':
-      return 'Payment In';
-    case 'payment_out':
-      return 'Payment Out';
+    case 'labour':
+      return 'Labour';
+    case 'other':
+      return 'Other Expenses';
     case 'all':
     default:
-      return 'All Transactions';
+      return 'All Expenses';
   }
 }
+
+export const getLedgerTransactionTypeLabel = getLedgerExpenseTypeLabel;
 
 export function getLedgerDateRangeLabel(
   dateRange: LedgerDateRangeFilter,

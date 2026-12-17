@@ -27,7 +27,7 @@ export function useDashboard(
 
   const [period, setPeriod] = useState<DashboardPeriod>(initialPeriod);
   const initialMem = userId
-    ? offlineStorage.getMemory<DashboardMetrics>(userId, `dashboard_metrics_${initialPeriod}`)
+    ? offlineStorage.getMemory<DashboardMetrics>(userId, `dashboard_metrics_v2_${initialPeriod}`)
     : null;
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(initialMem?.data ?? null);
   const [activities, setActivities] = useState<ActivityItem[]>([]);
@@ -56,10 +56,12 @@ export function useDashboard(
         if (!isSilent && !forceRefresh && requestUserId) {
           const cached = await offlineStorage.get<DashboardMetrics>(
             requestUserId,
-            `dashboard_metrics_${targetPeriod}`,
+            `dashboard_metrics_v2_${targetPeriod}`,
           );
           if (
             cached?.data &&
+            Array.isArray(cached.data.statusCounts) &&
+            typeof cached.data.totalBudget === 'number' &&
             isMountedRef.current &&
             requestId === requestSeqRef.current &&
             activeUserIdRef.current === requestUserId

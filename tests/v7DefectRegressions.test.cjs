@@ -40,150 +40,34 @@ function createMockRouter({ canGoBack = false, canDismiss = false } = {}) {
   };
 }
 
-test('More bottom-tab root-selection policy resets Profile/About/Notifications opened from Home or More', () => {
+test('Notifications opened from Home returns cleanly via navigateBack', () => {
   const nav = loadTs('src/lib/navigationHistory.ts');
+  nav.clearNavigationHistory();
+  nav.recordRouteVisit('/(app)');
+  nav.recordRouteVisit('/(app)/more/notifications');
 
-  for (const nestedScreen of ['profile', 'about', 'notifications']) {
-    nav.clearNavigationHistory();
-    nav.recordRouteVisit('/(app)');
-    nav.recordRouteVisit(`/(app)/more/${nestedScreen}`);
-
-    // Back from nested More screen opened via Home returns to Home
-    const backRouter = createMockRouter({ canGoBack: true, canDismiss: true });
-    nav.navigateBack(backRouter, `/more/${nestedScreen}`, '/(app)/more');
-    assert.deepEqual(backRouter.calls, [
-      { type: 'dismissAll' },
-      { type: 'navigate', href: '/(app)' },
-    ]);
-
-    // Tapping More from Home when More stack still retains nestedScreen at index 0 resets to more/index
-    let preventedFromHome = false;
-    const dispatchesFromHome = [];
-    const handledFromHome = nav.handleMoreTabPress(
-      { preventDefault: () => { preventedFromHome = true; } },
-      {
-        getState: () => ({
-          index: 0,
-          routes: [
-            { name: 'index' },
-            { name: 'sites' },
-            { name: 'reports' },
-            {
-              name: 'more',
-              state: {
-                key: 'more-stack-key',
-                index: 0,
-                routes: [{ name: nestedScreen }],
-              },
-            },
-          ],
-        }),
-        dispatch: (action) => dispatchesFromHome.push(action),
-      },
-      '/(app)',
-    );
-
-    assert.equal(handledFromHome, true);
-    assert.equal(preventedFromHome, true);
-    assert.deepEqual(dispatchesFromHome, [
-      {
-        type: 'RESET',
-        target: 'more-stack-key',
-        payload: { index: 0, routes: [{ name: 'index' }] },
-      },
-      {
-        type: 'JUMP_TO',
-        payload: { name: 'more' },
-      },
-    ]);
-
-    // Tapping More while active on More -> nestedScreen resets stack to more/index
-    let preventedActive = false;
-    const dispatchesActive = [];
-    const handledActive = nav.handleMoreTabPress(
-      { preventDefault: () => { preventedActive = true; } },
-      {
-        getState: () => ({
-          index: 3,
-          routes: [
-            { name: 'index' },
-            { name: 'sites' },
-            { name: 'reports' },
-            {
-              name: 'more',
-              state: {
-                key: 'more-stack-key',
-                index: 1,
-                routes: [{ name: 'index' }, { name: nestedScreen }],
-              },
-            },
-          ],
-        }),
-        dispatch: (action) => dispatchesActive.push(action),
-      },
-      `/(app)/more/${nestedScreen}`,
-    );
-
-    assert.equal(handledActive, true);
-    assert.equal(preventedActive, true);
-    assert.deepEqual(dispatchesActive, [
-      {
-        type: 'RESET',
-        target: 'more-stack-key',
-        payload: { index: 0, routes: [{ name: 'index' }] },
-      },
-    ]);
-  }
+  const backRouter = createMockRouter({ canGoBack: true, canDismiss: true });
+  nav.navigateBack(backRouter, '/(app)/more/notifications', '/(app)');
+  assert.deepEqual(backRouter.calls, [{ type: 'back' }]);
 });
 
-test('More -> hidden module routes -> More/Back preserves Back history and lands on More root', () => {
+test('Hidden module routes opened from Home preserve Back history', () => {
   const nav = loadTs('src/lib/navigationHistory.ts');
   const hiddenRoutes = [
-    { path: '/(app)/labor/weekly', tab: 'labor' },
-    { path: '/(app)/materials', tab: 'materials' },
-    { path: '/(app)/expenses', tab: 'expenses' },
-    { path: '/(app)/cash-book', tab: 'cash-book' },
-    { path: '/(app)/search', tab: 'search' },
-    { path: '/(app)/settings', tab: 'settings' },
+    '/(app)/labor/weekly',
+    '/(app)/materials',
+    '/(app)/expenses',
+    '/(app)/search',
   ];
 
-  for (const target of hiddenRoutes) {
+  for (const routePath of hiddenRoutes) {
     nav.clearNavigationHistory();
-    nav.recordRouteVisit('/(app)/more');
-    nav.recordRouteVisit(target.path);
+    nav.recordRouteVisit('/(app)');
+    nav.recordRouteVisit(routePath);
 
-    // Back from hidden module returns to More
     const backRouter = createMockRouter({ canGoBack: false, canDismiss: false });
-    nav.navigateBack(backRouter, target.path, '/(app)/more');
-    assert.deepEqual(backRouter.calls, [{ type: 'navigate', href: '/(app)/more' }]);
-
-    // Tapping More tab when already at more/index is a clean pass-through
-    let prevented = false;
-    const handled = nav.handleMoreTabPress(
-      { preventDefault: () => { prevented = true; } },
-      {
-        getState: () => ({
-          index: 4,
-          routes: [
-            { name: 'index' },
-            { name: 'sites' },
-            { name: 'reports' },
-            {
-              name: 'more',
-              state: {
-                key: 'more-stack-key',
-                index: 0,
-                routes: [{ name: 'index' }],
-              },
-            },
-            { name: target.tab },
-          ],
-        }),
-      },
-      target.path,
-    );
-    assert.equal(handled, false);
-    assert.equal(prevented, false);
+    nav.navigateBack(backRouter, routePath, '/(app)');
+    assert.deepEqual(backRouter.calls, [{ type: 'navigate', href: '/(app)' }]);
   }
 });
 
@@ -202,25 +86,52 @@ test('Reports and Home tab press handlers clear stale state without dropping val
   });
   assert.deepEqual(clearedParams, { siteId: undefined });
 
+  // When Tabs state has no stale siteId on reports, setParams must not be dispatched
+  let setParamsCalledWhenClean = false;
+  let navigateCalledWhenClean = false;
+  nav.handleReportsTabPress({
+    getState: () => ({ index: 0, routes: [{ name: 'index' }, { name: 'reports' }] }),
+    setParams: () => {
+      setParamsCalledWhenClean = true;
+    },
+    navigate: () => {
+      navigateCalledWhenClean = true;
+    },
+  });
+  assert.equal(setParamsCalledWhenClean, false);
+  assert.equal(navigateCalledWhenClean, false);
+
+  // When Tabs state has a stale siteId on reports, navigate clears it without SET_PARAMS
+  let setParamsCalledWhenStale = false;
+  let navigatedArgs = null;
+  nav.handleReportsTabPress({
+    getState: () => ({
+      index: 0,
+      routes: [{ name: 'index' }, { name: 'reports', params: { siteId: 'site-1' } }],
+    }),
+    setParams: () => {
+      setParamsCalledWhenStale = true;
+    },
+    navigate: (name, params) => {
+      navigatedArgs = { name, params };
+    },
+  });
+  assert.equal(setParamsCalledWhenStale, false);
+  assert.deepEqual(navigatedArgs, { name: 'reports', params: { siteId: undefined } });
+
   nav.handleHomeTabPress();
   assert.deepEqual(nav.getNavigationHistorySnapshot(), ['/(app)']);
 });
 
-test('Profile screen wires verified Account ID via resolveVerifiedUserId with copy and account-switch clearing', () => {
-  const profileSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/more/profile.tsx'), 'utf8');
-  assert.match(profileSrc, /resolveVerifiedUserId\(supabase,\s*session\)/);
-  assert.match(profileSrc, /selectActiveVerifiedUserId\(verifiedUserId,\s*session\)/);
-  assert.match(profileSrc, /title="Account Information"/);
-  assert.match(profileSrc, /title="Account ID"/);
-  assert.match(profileSrc, /Clipboard\.setStringAsync\(activeVerifiedUserId\)/);
-  assert.match(profileSrc, /accessibilityLabel="Copy Account ID"/);
-  assert.match(profileSrc, /identityRequestSeqRef\.current/);
-  assert.match(profileSrc, /activeSessionUserIdRef\.current !== sessionUserId/);
-  assert.doesNotMatch(profileSrc, /access_token|refresh_token/);
+test('AccountBottomSheet displays verified profile details without exposing tokens', () => {
+  const sheetSrc = fs.readFileSync(path.join(ROOT, 'src/components/account/AccountBottomSheet.tsx'), 'utf8');
+  assert.match(sheetSrc, /getUserDisplayProfile/);
+  assert.match(sheetSrc, /title="Edit Profile"/);
+  assert.doesNotMatch(sheetSrc, /access_token|refresh_token/);
 });
 
-test('Sites, Expenses, and Cash Book empty states distinguish search/filters from empty datasets', () => {
-  const sitesSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/sites/index.tsx'), 'utf8');
+test('Sites, Expenses, and SiteAccounts empty states distinguish search/filters from empty datasets', () => {
+  const sitesSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/(tabs)/sites.tsx'), 'utf8');
   assert.match(sitesSrc, /No sites added yet/);
   assert.match(sitesSrc, /No matching sites found/);
   assert.match(sitesSrc, /No sites match the selected filters/);
@@ -231,10 +142,10 @@ test('Sites, Expenses, and Cash Book empty states distinguish search/filters fro
   assert.match(expensesSrc, /No expenses match the selected filters/);
   assert.doesNotMatch(expensesSrc, /title=\{expenses\.length === 0 \? "No expenses found"/);
 
-  const cashBookSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/cash-book/index.tsx'), 'utf8');
-  assert.match(cashBookSrc, /No matching transactions found/);
-  assert.match(cashBookSrc, /No transactions match the selected filters/);
-  assert.match(cashBookSrc, /Clear Filters/);
+  const accountsTabSrc = fs.readFileSync(path.join(ROOT, 'src/components/sites/details/SiteAccountsTab.tsx'), 'utf8');
+  assert.match(accountsTabSrc, /No account entries yet/);
+  assert.match(accountsTabSrc, /No matching transactions/);
+  assert.match(accountsTabSrc, /Reset Filters/);
 });
 
 test('Android permission cleanup blocks RECORD_AUDIO, USE_BIOMETRIC, and USE_FINGERPRINT', () => {

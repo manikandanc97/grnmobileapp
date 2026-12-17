@@ -1,14 +1,18 @@
 import React from 'react';
-import { View, TextInput, StyleSheet, Pressable, ViewStyle } from 'react-native';
+import { Pressable, StyleProp, View, ViewStyle } from 'react-native';
 import { Search, X } from 'lucide-react-native';
-import { Typography, Spacing, Radius, Colors, InputTokens } from '@/constants/theme';
+import { Input } from '@/components/primitives/input';
+import { IconSizes } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 
 export interface SearchBarProps {
   value: string;
   onChangeText: (text: string) => void;
   placeholder?: string;
   onClear?: () => void;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
+  className?: string;
 }
 
 export function SearchBar({
@@ -17,67 +21,45 @@ export function SearchBar({
   placeholder = 'Search...',
   onClear,
   style,
+  className,
 }: SearchBarProps) {
+  const theme = useTheme();
   const handleClear = onClear ?? (() => onChangeText(''));
   const showClear = value.length > 0;
 
   return (
-    <View style={[styles.container, style]}>
-      <Search size={18} color={Colors.light.textSecondary} style={styles.icon} />
-      <TextInput
-        style={styles.input}
+    <View
+      style={style}
+      className={cn(
+        'flex-row items-center bg-surface-muted border border-border rounded-input px-input-px min-h-input-height',
+        className
+      )}
+    >
+      <View className="mr-sm">
+        <Search size={IconSizes.md} color={theme.textSecondary} />
+      </View>
+      <Input
+        className="flex-1 border-0 bg-transparent shadow-none px-0 h-auto min-h-input-height"
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={Colors.light.textMuted}
+        placeholderTextColor={theme.textMuted}
         accessibilityLabel={placeholder}
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="search"
       />
-      {showClear && (
+      {showClear ? (
         <Pressable
           onPress={handleClear}
-          style={styles.clearBtn}
+          className="w-7 h-7 rounded-full bg-border items-center justify-center ml-xs active:opacity-pressed"
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Clear search"
         >
-          <X size={14} color={Colors.light.textSecondary} strokeWidth={2.2} />
+          <X size={14} color={theme.textSecondary} strokeWidth={2.2} />
         </Pressable>
-      )}
+      ) : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.light.surfaceMuted,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    borderRadius: InputTokens.borderRadius,
-    paddingHorizontal: InputTokens.paddingHorizontal,
-    minHeight: InputTokens.minHeight,
-  },
-  icon: {
-    marginRight: Spacing.sm,
-  },
-  input: {
-    flex: 1,
-    minHeight: InputTokens.minHeight - 2,
-    ...Typography.body,
-    color: Colors.light.text,
-    paddingVertical: 0,
-  },
-  clearBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.light.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginLeft: Spacing.xs,
-  },
-});

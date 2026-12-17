@@ -12,7 +12,7 @@ interface Props {
 }
 
 /**
- * Circular profile avatar button for navigation headers that opens the Account bottom sheet.
+ * Circular profile avatar button for navigation headers that opens the centralized Account bottom sheet.
  */
 export function ProfileAvatarButton({ size = 38, onPress }: Props) {
   const { session } = useAuth();
@@ -22,7 +22,13 @@ export function ProfileAvatarButton({ size = 38, onPress }: Props) {
   const { displayName, initials, avatarUrl } = getUserDisplayProfile(session?.user);
   const showAvatarImage = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
 
-  const handlePress = onPress ?? openAccountSheet;
+  const handlePress = () => {
+    if (onPress) {
+      onPress();
+      return;
+    }
+    openAccountSheet();
+  };
 
   return (
     <Pressable

@@ -43,10 +43,18 @@ function loadQuickExpenseHelpers() {
     '@/lib/laborShifts': laborShifts,
     '@/lib/dateUtils': dateUtils,
   });
+  const sitePaymentFormProxy = {};
   const quickExpenseForm = loadTs('src/lib/quickExpenseForm.ts', {
     '@/lib/siteAccounts': siteAccounts,
     '@/lib/finance': finance,
+    '@/lib/sitePaymentForm': sitePaymentFormProxy,
   });
+  const sitePaymentForm = loadTs('src/lib/sitePaymentForm.ts', {
+    '@/lib/siteAccounts': siteAccounts,
+    '@/lib/quickExpenseForm': quickExpenseForm,
+    '@/lib/finance': finance,
+  });
+  Object.assign(sitePaymentFormProxy, sitePaymentForm);
   return { quickExpenseForm, siteAccounts };
 }
 
@@ -201,9 +209,9 @@ test('Phase 4: decimal quantities/rates, custom units, historical dates, and val
   assert.ok(invalidQtyRate.errors.unit);
 });
 
-test('Phase 6B: QuickExpenseForm removes payment status UI and wires keyboard-aware autocomplete', () => {
+test('Phase 6B: SiteQuickExpenseModal removes payment status UI and wires keyboard-aware autocomplete', () => {
   const formSrc = fs.readFileSync(
-    path.join(ROOT, 'src/components/forms/QuickExpenseForm.tsx'),
+    path.join(ROOT, 'src/components/sites/details/SiteQuickExpenseModal.tsx'),
     'utf8',
   );
   assert.match(formSrc, /createSiteAccountEntry/);

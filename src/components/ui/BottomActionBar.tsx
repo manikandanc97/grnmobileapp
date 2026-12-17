@@ -1,38 +1,36 @@
 import React from 'react';
-import { View, StyleSheet, ViewStyle, StyleProp } from 'react-native';
+import { StyleProp, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Spacing, Colors, LayoutTokens } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
+import { cn } from '@/lib/utils';
 
 export interface BottomActionBarProps {
   children: React.ReactNode;
   aboveTabBar?: boolean;
   style?: StyleProp<ViewStyle>;
+  className?: string;
 }
 
-export function BottomActionBar({ children, aboveTabBar = false, style }: BottomActionBarProps) {
+export function BottomActionBar({
+  children,
+  aboveTabBar = false,
+  style,
+  className,
+}: BottomActionBarProps) {
   const insets = useSafeAreaInsets();
 
   return (
     <View
+      className={cn(
+        'flex-row px-screen-x pt-smd bg-surface border-t border-border gap-smd',
+        className
+      )}
       style={[
-        styles.container,
         { paddingBottom: aboveTabBar ? Spacing.smd : Math.max(insets.bottom, Spacing.md) },
-        style
+        style,
       ]}
     >
       {children}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flexDirection: 'row',
-    paddingHorizontal: LayoutTokens.screenHorizontal,
-    paddingTop: Spacing.smd,
-    backgroundColor: Colors.light.surface,
-    borderTopWidth: 1,
-    borderTopColor: Colors.light.border,
-    gap: Spacing.smd,
-  },
-});

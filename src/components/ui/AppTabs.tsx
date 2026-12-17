@@ -9,6 +9,11 @@ import {
   ViewStyle,
   LayoutChangeEvent,
 } from 'react-native';
+import Animated, {
+  SharedValue,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { Spacing, TabTokens, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -25,6 +30,7 @@ export interface AppTabsProps<T extends string = string> {
   activeKey: T;
   onSelect: (key: T) => void;
   variant?: 'equal' | 'scrollable' | 'adaptive';
+  scrollProgress?: SharedValue<number>;
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
   testID?: string;
@@ -35,6 +41,7 @@ export function AppTabs<T extends string = string>({
   activeKey,
   onSelect,
   variant = 'equal',
+  scrollProgress,
   style,
   contentContainerStyle,
   testID,
@@ -43,8 +50,11 @@ export function AppTabs<T extends string = string>({
   const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const tabLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
   const containerWidthRef = useRef<number>(0);
+  const equalTabXs = useSharedValue<number[]>([]);
+  const equalTabWidths = useSharedValue<number[]>([]);
 
   const isScrollable = variant === 'scrollable' || variant === 'adaptive';
+  const hasSlidingIndicator = !isScrollable && Boolean(scrollProgress);
 
   const scrollToActiveTab = useCallback(() => {
     if (!isScrollable || !scrollRef.current) return;
@@ -60,17 +70,54 @@ export function AppTabs<T extends string = string>({
     scrollToActiveTab();
   }, [scrollToActiveTab]);
 
-  const handleTabLayout = (key: string) => (e: LayoutChangeEvent) => {
-    tabLayoutsRef.current[key] = {
-      x: e.nativeEvent.layout.x,
-      width: e.nativeEvent.layout.width,
-    };
-    if (key === activeKey) {
+  const handleTabLayout = (key: string, index: number) => (e: LayoutChangeEvent) => {
+    const { x, width } = e.nativeEvent.layout;
+    tabLayoutsRef.current[key] = { x, width };
+
+    if (hasSlidingIndicator) {
+      const nextXs = tabs.map((t, i) =>
+        i === index ? x : (tabLayoutsRef.current[t.key]?.x ?? 0),
+      );
+      const nextWidths = tabs.map((t, i) =>
+        i === index ? width : (tabLayoutsRef.current[t.key]?.width ?? 0),
+      );
+      equalTabXs.value = nextXs;
+      equalTabWidths.value = nextWidths;
+    }
+
+    if (isScrollable && key === activeKey) {
       scrollToActiveTab();
     }
   };
 
-  const renderTab = (tab: AppTabItem<T>) => {
+  const indicatorAnimatedStyle = useAnimatedStyle(() => {
+    if (!scrollProgress) {
+      return { opacity: 0 };
+    }
+    const xs = equalTabXs.value;
+    const widths = equalTabWidths.value;
+    if (xs.length !== tabs.length || widths.length !== tabs.length || tabs.length === 0) {
+      return { opacity: 0 };
+    }
+    const firstWidth = widths[0] ?? 0;
+    if (firstWidth <= 0) {
+      return { opacity: 0 };
+    }
+    const progress = Math.max(0, Math.min(tabs.length - 1, scrollProgress.value));
+    const lower = Math.floor(progress);
+    const upper = Math.min(tabs.length - 1, lower + 1);
+    const frac = progress - lower;
+    const x = xs[lower] + (xs[upper] - xs[lower]) * frac;
+    const width = widths[lower] + (widths[upper] - widths[lower]) * frac;
+
+    return {
+      opacity: 1,
+      transform: [{ translateX: x }],
+      width,
+    };
+  }, [scrollProgress, tabs.length]);
+
+  const renderTab = (tab: AppTabItem<T>, index: number) => {
     const isActive = tab.key === activeKey;
     const isDisabled = Boolean(tab.disabled);
 
@@ -81,7 +128,7 @@ export function AppTabs<T extends string = string>({
         accessibilityLabel={tab.accessibilityLabel ?? tab.label}
         accessibilityState={{ selected: isActive, disabled: isDisabled }}
         disabled={isDisabled}
-        onLayout={isScrollable ? handleTabLayout(tab.key) : undefined}
+        onLayout={isScrollable || hasSlidingIndicator ? handleTabLayout(tab.key, index) : undefined}
         onPress={() => {
           if (!isDisabled) {
             onSelect(tab.key);
@@ -94,7 +141,7 @@ export function AppTabs<T extends string = string>({
             : variant === 'adaptive'
               ? styles.tabItemAdaptive
               : styles.tabItemScrollable,
-          isActive && { borderBottomColor: theme.brand },
+          isActive && !hasSlidingIndicator && { borderBottomColor: theme.brand },
           pressed && !isDisabled && styles.pressed,
           isDisabled && styles.disabled,
         ]}
@@ -143,7 +190,7 @@ export function AppTabs<T extends string = string>({
             contentContainerStyle,
           ]}
         >
-          {tabs.map(renderTab)}
+          {tabs.map((tab, index) => renderTab(tab, index))}
         </ScrollView>
       </View>
     );
@@ -163,7 +210,17 @@ export function AppTabs<T extends string = string>({
         style,
       ]}
     >
-      {tabs.map(renderTab)}
+      {tabs.map((tab, index) => renderTab(tab, index))}
+      {hasSlidingIndicator ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.slidingIndicator,
+            { backgroundColor: theme.brand },
+            indicatorAnimatedStyle,
+          ]}
+        />
+      ) : null}
     </View>
   );
 }
@@ -171,6 +228,13 @@ export function AppTabs<T extends string = string>({
 const styles = StyleSheet.create({
   container: {
     borderBottomWidth: TabTokens.borderBottomWidth,
+    position: 'relative',
+  },
+  slidingIndicator: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    height: TabTokens.indicatorHeight,
   },
   equalRow: {
     flexDirection: 'row',

@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   getSiteLaborByDate, 
+  getSiteLaborHistory,
   createSiteLabor, 
   updateSiteLabor, 
+  deleteSiteLabor,
   getSiteWageRates,
   SiteLaborDailyRow, 
   SiteLaborDailyInsert, 
@@ -21,6 +23,8 @@ export function useSiteLabor(siteId: string | undefined, initialDateStr?: string
 
   const [selectedDate, setSelectedDate] = useState(initialDateStr || getTodayLocalDateStr());
   const [labor, setLabor] = useState<SiteLaborDailyRow | null>(null);
+  const [history, setHistory] = useState<SiteLaborDailyRow[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const [isCached, setIsCached] = useState<boolean>(false);
@@ -66,6 +70,23 @@ export function useSiteLabor(siteId: string | undefined, initialDateStr?: string
     }
   }, [siteId, selectedDate, userId]);
 
+  const fetchHistory = useCallback(async () => {
+    if (!siteId) {
+      setHistory([]);
+      setHistoryLoading(false);
+      return;
+    }
+    setHistoryLoading(true);
+    try {
+      const rows = await getSiteLaborHistory(siteId, undefined, undefined, userId);
+      setHistory(rows);
+    } catch {
+      // Keep existing history on transient error
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [siteId, userId]);
+
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchLabor();
@@ -73,12 +94,18 @@ export function useSiteLabor(siteId: string | undefined, initialDateStr?: string
   }, [fetchLabor]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchHistory();
+  }, [fetchHistory]);
+
+  useEffect(() => {
     if (!siteId) return;
     const unsub = dataSync.subscribe('site_labor', () => {
       fetchLabor();
+      fetchHistory();
     });
     return unsub;
-  }, [siteId, fetchLabor]);
+  }, [siteId, fetchLabor, fetchHistory]);
 
   const addLabor = useCallback(async (data: Omit<SiteLaborDailyInsert, 'site_id' | 'work_date'>) => {
     if (!siteId) throw new Error('Site ID is required');
@@ -114,25 +141,46 @@ export function useSiteLabor(siteId: string | undefined, initialDateStr?: string
     }
   }, [siteId, selectedDate, userId]);
 
+  const deleteLabor = useCallback(async (id: string, workDate: string) => {
+    if (!siteId) throw new Error('Site ID is required');
+    try {
+      await deleteSiteLabor(id, siteId, workDate, userId);
+      if (workDate === selectedDate) {
+        setLabor(null);
+      }
+      setHistory((prev) => prev.filter((row) => row.id !== id && row.work_date !== workDate));
+      dataSync.invalidate('site_labor');
+      dataSync.invalidate('site_budget');
+    } catch (err: any) {
+      throw err instanceof Error ? err : new Error(err?.message || 'Failed to delete site labor');
+    }
+  }, [siteId, selectedDate, userId]);
+
   const getRecentRates = useCallback(async () => {
     if (!siteId) return null;
     return await getSiteWageRates(siteId, userId);
   }, [siteId, userId]);
 
-  const refetch = useCallback(() => fetchLabor(true), [fetchLabor]);
+  const refetch = useCallback(async () => {
+    await Promise.all([fetchLabor(true), fetchHistory()]);
+  }, [fetchLabor, fetchHistory]);
 
   return { 
     selectedDate, 
     setSelectedDate,
     labor, 
+    history,
+    historyLoading,
     loading, 
     error, 
     isOffline,
     isCached,
     lastUpdated,
     refetch, 
+    refetchHistory: fetchHistory,
     addLabor, 
     editLabor,
+    deleteLabor,
     getRecentRates
   };
 }

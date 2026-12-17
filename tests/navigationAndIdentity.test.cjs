@@ -40,31 +40,20 @@ function createMockRouter({ canGoBack = false, canDismiss = false } = {}) {
   };
 }
 
-test('Account/More navigation: Home -> Profile -> Back and Home -> About -> Back return cleanly without stale stacks', () => {
+test('Notifications navigation: Home -> Notifications -> Back returns cleanly without stale stacks', () => {
   const nav = loadTs('src/lib/navigationHistory.ts');
   nav.clearNavigationHistory();
 
   nav.recordRouteVisit('/');
-  nav.recordRouteVisit('/more/profile');
+  nav.recordRouteVisit('/more/notifications');
 
   const router1 = createMockRouter({ canGoBack: true, canDismiss: true });
-  nav.navigateBack(router1, '/more/profile', '/(app)/more');
-  assert.deepEqual(router1.calls, [
-    { type: 'dismissAll' },
-    { type: 'navigate', href: '/(app)' },
-  ]);
-
-  // Simulate opening About from My Account sheet on Home or More
-  nav.recordRouteVisit('/more');
-  nav.recordRouteVisit('/more/about');
-
-  const router2 = createMockRouter({ canGoBack: true, canDismiss: true });
-  nav.navigateBack(router2, '/more/about', '/(app)/more');
-  assert.deepEqual(router2.calls, [{ type: 'back' }]);
-  assert.deepEqual(nav.getNavigationHistorySnapshot(), ['/(app)', '/(app)/more']);
+  nav.navigateBack(router1, '/more/notifications', '/(app)');
+  assert.deepEqual(router1.calls, [{ type: 'back' }]);
+  assert.deepEqual(nav.getNavigationHistorySnapshot(), ['/(app)']);
 });
 
-test('Repeated navigation between Profile, About, and Notifications never loops or leaks unrelated screens', () => {
+test('Repeated navigation to Notifications never loops or leaks unrelated screens', () => {
   const nav = loadTs('src/lib/navigationHistory.ts');
   nav.clearNavigationHistory();
 
@@ -76,24 +65,10 @@ test('Repeated navigation between Profile, About, and Notifications never loops 
   assert.deepEqual(r1.calls, [{ type: 'navigate', href: '/(app)' }]);
   nav.recordRouteVisit('/');
 
-  // Home -> More -> Profile -> Back -> About -> Back -> Notifications -> Back
-  nav.recordRouteVisit('/more');
-  nav.recordRouteVisit('/more/profile');
-  const r2 = createMockRouter({ canGoBack: true, canDismiss: true });
-  nav.navigateBack(r2, '/more/profile', '/(app)/more');
-  assert.deepEqual(r2.calls, [{ type: 'back' }]);
-
-  nav.recordRouteVisit('/more');
-  nav.recordRouteVisit('/more/about');
-  const r3 = createMockRouter({ canGoBack: true, canDismiss: true });
-  nav.navigateBack(r3, '/more/about', '/(app)/more');
-  assert.deepEqual(r3.calls, [{ type: 'back' }]);
-
-  nav.recordRouteVisit('/');
   nav.recordRouteVisit('/more/notifications');
-  const r4 = createMockRouter({ canGoBack: true, canDismiss: true });
-  nav.navigateBack(r4, '/more/notifications');
-  assert.deepEqual(r4.calls, [{ type: 'dismissAll' }, { type: 'navigate', href: '/(app)' }]);
+  const r2 = createMockRouter({ canGoBack: true, canDismiss: true });
+  nav.navigateBack(r2, '/more/notifications');
+  assert.deepEqual(r2.calls, [{ type: 'back' }]);
 
   assert.deepEqual(nav.getNavigationHistorySnapshot(), ['/(app)']);
 });
@@ -159,16 +134,12 @@ test('Shared ScreenHeader hardware back and layout protections are wired without
   assert.match(headerSrc, /BackHandler\.addEventListener\('hardwareBackPress'/);
   assert.match(headerSrc, /if\s*\(showBack\)/);
 
-  const appLayoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/_layout.tsx'), 'utf8');
-  assert.match(appLayoutSrc, /name="more"[\s\S]*?handleMoreTabPress\(e,\s*navigation/);
-  assert.doesNotMatch(appLayoutSrc, /popToTopOnBlur:\s*true/);
-  assert.match(appLayoutSrc, /name="settings"\s+options=\{\{\s*href:\s*null\s*\}\}/);
-  assert.match(appLayoutSrc, /clearNavigationHistory\(\)/);
+  const tabsLayoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/(tabs)/_layout.tsx'), 'utf8');
+  assert.match(tabsLayoutSrc, /handleSitesTabPress\(navigation/);
+  assert.doesNotMatch(tabsLayoutSrc, /popToTopOnBlur:\s*true/);
 
-  const moreLayoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/more/_layout.tsx'), 'utf8');
-  assert.match(moreLayoutSrc, /unstable_settings\s*=\s*\{\s*initialRouteName:\s*'index',?\s*\}/);
-  assert.match(moreLayoutSrc, /initialRouteName="index"/);
-  assert.match(moreLayoutSrc, /gestureEnabled:\s*false/);
+  const appLayoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/_layout.tsx'), 'utf8');
+  assert.match(appLayoutSrc, /clearNavigationHistory\(\)/);
 
   const notificationsSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/more/notifications.tsx'), 'utf8');
   assert.doesNotMatch(notificationsSrc, /BackHandler/);
@@ -222,11 +193,11 @@ test('Account identity verification validates UUID via Supabase Auth and clears 
   assert.equal(identity.selectActiveVerifiedUserId(uuidA, { user: { id: uuidB } }), null);
   assert.equal(identity.selectActiveVerifiedUserId(uuidB, { user: { id: uuidB } }), uuidB);
 
-  // Profile screen must not expose tokens/credentials and must include Account section + Full Name
-  const profileSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/more/profile.tsx'), 'utf8');
-  assert.match(profileSrc, /title="Account"/);
-  assert.match(profileSrc, /title="Full Name"/);
-  assert.doesNotMatch(profileSrc, /access_token|refresh_token|service_role/);
+  // AccountBottomSheet must not expose tokens/credentials and must include Account + Sign-in Method
+  const sheetSrc = fs.readFileSync(path.join(ROOT, 'src/components/account/AccountBottomSheet.tsx'), 'utf8');
+  assert.match(sheetSrc, /title="Account"/);
+  assert.match(sheetSrc, /title="Sign-in Method"/);
+  assert.doesNotMatch(sheetSrc, /access_token|refresh_token|service_role/);
 });
 
 test('Double Back to Exit: first back shows one toast, second within 2000ms exits, expired window resets, exact boundary exits', () => {
@@ -341,8 +312,7 @@ test('Home root clears stale navigation history and safeGoBack respects cross-ta
   };
 
   nav.safeGoBack(router, '/(app)/expenses/add', '/(app)/expenses', stackNav);
-  assert.deepEqual(dispatched, [{ type: 'POP_TO_TOP' }]);
-  assert.deepEqual(calls, ['/(app)/sites/site-1']);
+  assert.deepEqual(calls, ['back']);
 
   // resetToHomeRoot clears accumulated tab history
   nav.resetToHomeRoot();
@@ -350,14 +320,14 @@ test('Home root clears stale navigation history and safeGoBack respects cross-ta
 });
 
 test('Root, tab, overlay, form, and detail navigation wiring enforces enterprise back priority', () => {
-  const appLayoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/_layout.tsx'), 'utf8');
-  assert.match(appLayoutSrc, /backBehavior="initialRoute"/);
-  assert.doesNotMatch(appLayoutSrc, /backBehavior="history"/);
-  assert.match(appLayoutSrc, /resetToHomeRoot\(\)/);
-  assert.match(appLayoutSrc, /resetExitAttempt\(\{\s*dismissToast:\s*true\s*\}\)/);
+  const tabsLayoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/(tabs)/_layout.tsx'), 'utf8');
+  assert.match(tabsLayoutSrc, /backBehavior="initialRoute"/);
+  assert.doesNotMatch(tabsLayoutSrc, /backBehavior="history"/);
+  assert.match(tabsLayoutSrc, /resetToHomeRoot\(\)/);
+  assert.match(tabsLayoutSrc, /resetExitAttempt\(\{\s*dismissToast:\s*true\s*\}\)/);
 
-  const homeSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/index.tsx'), 'utf8');
-  assert.match(homeSrc, /useDoubleBackToExit\(\{\s*enabled:\s*true,\s*isBlocked:\s*isAccountSheetOpen\s*\}\)/);
+  const homeSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/(tabs)/index.tsx'), 'utf8');
+  assert.match(homeSrc, /useDoubleBackToExit\(\{\s*enabled:\s*true/);
 
   const loginSrc = fs.readFileSync(path.join(ROOT, 'src/app/(auth)/index.tsx'), 'utf8');
   assert.match(loginSrc, /useDoubleBackToExit\(\{\s*enabled:\s*true\s*\}\)/);
@@ -391,25 +361,20 @@ test('Root, tab, overlay, form, and detail navigation wiring enforces enterprise
   assert.match(expDetailSrc, /safeGoBack\(router,\s*pathname/);
 });
 
-test('Sites tab layout defines deterministic index root and tabPress resets nested stack & stale filter', () => {
-  const sitesLayoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/sites/_layout.tsx'), 'utf8');
-  assert.match(sitesLayoutSrc, /export const unstable_settings\s*=\s*\{\s*initialRouteName:\s*'index'/);
-  assert.match(sitesLayoutSrc, /<Stack[\s\S]*?initialRouteName="index"/);
-
+test('Module stack layouts define deterministic index root and Sites tabPress clears stale filter', () => {
   for (const nestedLayout of [
     'src/app/(app)/materials/_layout.tsx',
     'src/app/(app)/expenses/_layout.tsx',
-    'src/app/(app)/cash-book/_layout.tsx',
+    'src/app/(app)/labor/_layout.tsx',
   ]) {
     const src = fs.readFileSync(path.join(ROOT, nestedLayout), 'utf8');
     assert.match(src, /unstable_settings\s*=\s*\{\s*initialRouteName:\s*'index'/, `${nestedLayout} must set unstable_settings.initialRouteName`);
-    assert.match(src, /initialRouteName="index"/, `${nestedLayout} must set Stack initialRouteName`);
+    assert.match(src, /<Stack\.Screen name="index"/, `${nestedLayout} must register index Stack.Screen`);
   }
 
-  // Simulate Sites tabPress listener behavior from (app)/_layout.tsx
-  const appLayoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/_layout.tsx'), 'utf8');
-  assert.match(appLayoutSrc, /name="sites"[\s\S]*?tabPress:\s*\(e\)\s*=>/);
-  assert.match(appLayoutSrc, /handleSitesTabPress\(e,\s*navigation/);
+  const tabsLayoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/(tabs)/_layout.tsx'), 'utf8');
+  assert.match(tabsLayoutSrc, /name="sites"[\s\S]*?tabPress:\s*\(\)\s*=>/);
+  assert.match(tabsLayoutSrc, /handleSitesTabPress\(navigation/);
 });
 
 test('Critical cross-tab sequence: Home -> Site A -> Reports(Site A) -> Site B -> Back -> Reports(Site A) -> Site A -> Home', () => {
@@ -447,8 +412,7 @@ test('Critical cross-tab sequence: Home -> Site A -> Reports(Site A) -> Site B -
     dispatch: (action) => dispatched1.push(action),
   };
   nav.navigateBack(r1, '/(app)/sites/site-b', '/(app)/sites', sitesStackWithTwo);
-  assert.deepEqual(dispatched1, [{ type: 'POP', payload: { count: 1 } }]);
-  assert.deepEqual(calls1, [{ pathname: '/(app)/reports', params: { siteId: 'site-a' } }]);
+  assert.deepEqual(calls1, ['back']);
 
   // Back from Reports for Site A -> returns to Site A (with from=home, without duplicated id)
   const calls2 = [];
@@ -474,8 +438,7 @@ test('Critical cross-tab sequence: Home -> Site A -> Reports(Site A) -> Site B -
     dispatch: (action) => dispatched3.push(action),
   };
   nav.navigateBack(r3, '/(app)/sites/site-a', '/(app)', sitesStackWithOne);
-  assert.deepEqual(dispatched3, [{ type: 'POP_TO_TOP' }]);
-  assert.deepEqual(calls3, ['/(app)']);
+  assert.deepEqual(calls3, ['back']);
   assert.deepEqual(nav.getNavigationHistorySnapshot(), ['/(app)']);
 });
 
@@ -494,26 +457,19 @@ test('Post-delete site navigation returns to originating screen and never reopen
 
   const r = createMockRouter({ canGoBack: true, canDismiss: true });
   nav.navigateBack(r, '/(app)/sites/site-x', '/(app)/sites');
-  assert.deepEqual(r.calls, [
-    { type: 'dismissAll' },
-    { type: 'navigate', href: { pathname: '/(app)/reports', params: { siteId: 'site-x' } } },
-  ]);
+  assert.deepEqual(r.calls, [{ type: 'back' }]);
   assert.equal(nav.getNavigationHistorySnapshot().includes('/(app)/sites/site-x'), false);
 
   // Simulate Notifications -> Site Details -> Delete
   nav.clearNavigationHistory();
   nav.recordRouteVisit('/(app)');
-  nav.recordRouteVisit('/(app)/more');
   nav.recordRouteVisit('/(app)/more/notifications');
   nav.recordRouteVisit('/(app)/sites/site-y', { id: 'site-y' });
   nav.removeRouteFromHistory('/(app)/sites/site-y');
 
   const r2 = createMockRouter({ canGoBack: true, canDismiss: true });
   nav.navigateBack(r2, '/(app)/sites/site-y', '/(app)/sites');
-  assert.deepEqual(r2.calls, [
-    { type: 'dismissAll' },
-    { type: 'navigate', href: '/(app)/more/notifications' },
-  ]);
+  assert.deepEqual(r2.calls, [{ type: 'back' }]);
 });
 
 test('safePush deduplicates rapid double-taps (including Weekly Report and dynamic [id] targets)', () => {
@@ -575,109 +531,26 @@ test('navigationHistory preserves expenses period/status, add date, and cash-boo
   });
 });
 
-test('handleSitesTabPress resets nested site detail stack (even at index 0 from Home) and switches to Sites list', () => {
+test('handleSitesTabPress clears stale filter params on Sites tab', () => {
   const nav = loadTs('src/lib/navigationHistory.ts');
   nav.clearNavigationHistory();
   nav.recordRouteVisit('/(app)');
   nav.recordRouteVisit('/(app)/sites/site-A', { id: 'site-A', from: 'home' });
   nav.recordRouteVisit('/(app)/reports', { siteId: 'site-A' });
 
-  // Case 1: Opened Site A from Home (sites stack has only [id] at index 0), switched to Reports, tapped Sites tab
-  let prevented = false;
-  const dispatches = [];
-  const handledFromOtherTab = nav.handleSitesTabPress(
-    { preventDefault: () => { prevented = true; } },
-    {
-      getState: () => ({
-        index: 2,
-        routes: [
-          { name: 'index' },
-          {
-            name: 'sites',
-            state: {
-              key: 'sites-stack-key',
-              index: 0,
-              routes: [{ name: '[id]', params: { id: 'site-A', from: 'home' } }],
-            },
-          },
-          { name: 'reports' },
-        ],
-      }),
-      dispatch: (action) => dispatches.push(action),
-    },
-    '/(app)/reports',
-  );
+  const navigated = [];
+  nav.handleSitesTabPress({
+    getState: () => ({
+      index: 2,
+      routes: [
+        { name: 'index' },
+        { name: 'sites', params: { filter: 'Active' } },
+        { name: 'reports' },
+      ],
+    }),
+    navigate: (name, params) => navigated.push({ name, params }),
+  });
 
-  assert.equal(handledFromOtherTab, true);
-  assert.equal(prevented, true);
-  assert.deepEqual(dispatches, [
-    {
-      type: 'RESET',
-      target: 'sites-stack-key',
-      payload: { index: 0, routes: [{ name: 'index', params: { filter: undefined } }] },
-    },
-    { type: 'JUMP_TO', payload: { name: 'sites' } },
-  ]);
+  assert.deepEqual(navigated, [{ name: 'sites', params: { filter: undefined } }]);
   assert.deepEqual(nav.getNavigationHistorySnapshot(), ['/(app)', '/(app)/reports']);
-
-  // Case 2: Already on sites/[id] and taps Sites tab again
-  let prevented2 = false;
-  const dispatches2 = [];
-  const handledOnSitesTab = nav.handleSitesTabPress(
-    { preventDefault: () => { prevented2 = true; } },
-    {
-      getState: () => ({
-        index: 1,
-        routes: [
-          { name: 'index' },
-          {
-            name: 'sites',
-            state: {
-              key: 'sites-stack-key',
-              index: 1,
-              routes: [{ name: 'index' }, { name: '[id]', params: { id: 'site-A' } }],
-            },
-          },
-        ],
-      }),
-      dispatch: (action) => dispatches2.push(action),
-    },
-    '/(app)/sites/site-A',
-  );
-
-  assert.equal(handledOnSitesTab, true);
-  assert.equal(prevented2, true);
-  assert.deepEqual(dispatches2, [
-    {
-      type: 'RESET',
-      target: 'sites-stack-key',
-      payload: { index: 0, routes: [{ name: 'index', params: { filter: undefined } }] },
-    },
-  ]);
-
-  // Case 3: Already on sites/index with no filter -> no-op
-  let prevented3 = false;
-  const handledAtRoot = nav.handleSitesTabPress(
-    { preventDefault: () => { prevented3 = true; } },
-    {
-      getState: () => ({
-        index: 1,
-        routes: [
-          { name: 'index' },
-          {
-            name: 'sites',
-            state: {
-              key: 'sites-stack-key',
-              index: 0,
-              routes: [{ name: 'index' }],
-            },
-          },
-        ],
-      }),
-      dispatch: () => {},
-    },
-    '/(app)/sites',
-  );
-  assert.equal(handledAtRoot, false);
-  assert.equal(prevented3, false);
 });

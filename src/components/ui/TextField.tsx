@@ -1,15 +1,9 @@
-import React, { ComponentRef, useState, forwardRef, useImperativeHandle, useRef } from 'react';
-import {
-  TextInput,
-  TextInputProps,
-  StyleSheet,
-  Platform,
-  View,
-  ViewStyle,
-  StyleProp,
-} from 'react-native';
-import { Colors, InputTokens, Typography, Spacing } from '@/constants/theme';
+import React, { ComponentRef, forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import { StyleProp, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
+import { Input } from '@/components/primitives/input';
 import { useFormContext } from '@/components/ui/KeyboardAwareForm';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 
 export interface TextFieldProps extends TextInputProps {
   id?: string;
@@ -18,6 +12,8 @@ export interface TextFieldProps extends TextInputProps {
   rightIcon?: React.ReactNode;
   nextFieldRef?: React.RefObject<any>;
   containerStyle?: StyleProp<ViewStyle>;
+  containerClassName?: string;
+  className?: string;
 }
 
 export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldProps>(function TextField(
@@ -28,16 +24,21 @@ export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldPro
     rightIcon,
     nextFieldRef,
     containerStyle,
+    containerClassName,
+    className,
     style,
     multiline,
     onFocus,
     onBlur,
     onSubmitEditing,
     returnKeyType,
+    placeholderTextColor,
+    textAlignVertical,
     ...props
   },
   ref
 ) {
+  const theme = useTheme();
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   useImperativeHandle(ref, () => inputRef.current as ComponentRef<typeof TextInput>);
 
@@ -60,7 +61,7 @@ export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldPro
     onBlur?.(e);
   };
 
-  const handleSubmitEditing = (e: any) => {
+  const handleSubmitEditing: NonNullable<TextInputProps['onSubmitEditing']> = (e) => {
     if (nextFieldRef?.current) {
       nextFieldRef.current.focus();
     }
@@ -68,107 +69,56 @@ export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldPro
   };
 
   const hasError = Boolean(error);
-  const borderColor = hasError
-    ? Colors.light.error
-    : isFocused
-    ? Colors.light.primary
-    : Colors.light.borderStrong;
 
   return (
     <View
-      style={[
-        styles.container,
-        { borderColor },
-        isFocused && styles.containerFocused,
-        hasError && styles.containerError,
-        multiline && styles.containerMultiline,
-        containerStyle,
-      ]}
+      style={containerStyle}
+      className={cn(
+        'flex-row items-center rounded-input border bg-surface min-h-input-height',
+        hasError
+          ? 'bg-error-bg border-error'
+          : isFocused
+            ? 'border-primary'
+            : 'border-border-strong',
+        multiline && 'items-start min-h-input-multiline',
+        containerClassName
+      )}
     >
-      {leftIcon && (
-        <View style={[styles.leftIconContainer, multiline && styles.leftIconContainerMultiline]}>
+      {leftIcon ? (
+        <View
+          className={cn(
+            'pl-md pr-sm items-center justify-center',
+            multiline && 'pt-md'
+          )}
+        >
           {leftIcon}
         </View>
-      )}
+      ) : null}
 
-      <TextInput
+      <Input
         ref={inputRef}
-        placeholderTextColor={Colors.light.textMuted}
+        placeholderTextColor={placeholderTextColor ?? theme.textMuted}
         multiline={multiline}
         onFocus={handleFocus}
         onBlur={handleBlur}
         onSubmitEditing={handleSubmitEditing}
         returnKeyType={returnKeyType ?? (nextFieldRef ? 'next' : multiline ? undefined : 'done')}
         blurOnSubmit={!multiline && !nextFieldRef}
+        textAlignVertical={textAlignVertical ?? (multiline ? 'top' : undefined)}
         {...props}
-        style={[
-          styles.input,
-          multiline && styles.textArea,
-          leftIcon ? styles.inputWithLeftIcon : null,
-          rightIcon ? styles.inputWithRightIcon : null,
-          style,
-        ]}
+        style={style}
+        className={cn(
+          'flex-1 border-0 bg-transparent shadow-none px-md',
+          multiline ? 'h-input-multiline py-md' : 'h-auto min-h-input-height',
+          leftIcon && 'pl-xs',
+          rightIcon && 'pr-xs',
+          className
+        )}
       />
 
-      {rightIcon && <View style={styles.rightIconContainer}>{rightIcon}</View>}
+      {rightIcon ? (
+        <View className="pr-md pl-sm items-center justify-center">{rightIcon}</View>
+      ) : null}
     </View>
   );
-});
-
-const styles = StyleSheet.create({
-  container: {
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderRadius: InputTokens.borderRadius,
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: InputTokens.minHeight,
-  },
-  containerFocused: {
-    backgroundColor: Colors.light.surface,
-    borderColor: Colors.light.primary,
-  },
-  containerError: {
-    backgroundColor: Colors.light.errorBg,
-    borderColor: Colors.light.error,
-  },
-  containerMultiline: {
-    alignItems: 'flex-start',
-    minHeight: InputTokens.multilineMinHeight,
-  },
-  leftIconContainer: {
-    paddingLeft: Spacing.md,
-    paddingRight: Spacing.sm,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  leftIconContainerMultiline: {
-    paddingTop: Spacing.md,
-  },
-  rightIconContainer: {
-    paddingRight: Spacing.md,
-    paddingLeft: Spacing.sm,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  input: {
-    flex: 1,
-    paddingHorizontal: Spacing.md,
-    minHeight: 48,
-    ...Typography.body,
-    color: Colors.light.text,
-    ...(Platform.OS === 'web' && ({ outlineStyle: 'none' } as any)),
-  },
-  inputWithLeftIcon: {
-    paddingLeft: Spacing.xs,
-  },
-  inputWithRightIcon: {
-    paddingRight: Spacing.xs,
-  },
-  textArea: {
-    height: 100,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.md,
-    textAlignVertical: 'top',
-  },
 });

@@ -48,15 +48,18 @@ function loadPaymentModules() {
     '@/lib/finance': finance,
     '@/lib/siteAccounts': siteAccounts,
   });
+  const sitePaymentFormProxy = {};
   const quickExpenseForm = loadTs('src/lib/quickExpenseForm.ts', {
     '@/lib/siteAccounts': siteAccounts,
     '@/lib/finance': finance,
+    '@/lib/sitePaymentForm': sitePaymentFormProxy,
   });
   const sitePaymentForm = loadTs('src/lib/sitePaymentForm.ts', {
     '@/lib/siteAccounts': siteAccounts,
     '@/lib/quickExpenseForm': quickExpenseForm,
     '@/lib/finance': finance,
   });
+  Object.assign(sitePaymentFormProxy, sitePaymentForm);
 
   return {
     siteAccounts,
@@ -277,34 +280,32 @@ test('Phase 7: financial rules verify Payment In ₹1,00,000, Direct ₹5,000, C
   assert.equal(pOutPres.isEditable, true);
 });
 
-test('Phase 7: Accounts UI wires Payment In/Out actions, isolates payment editing from QuickExpenseForm, and omits Paid/Unpaid/Pending UI', () => {
+test('Phase 7: Accounts UI wires Payment In/Out actions, isolates payment editing from SiteQuickExpenseModal, and omits Paid/Unpaid/Pending UI', () => {
   const siteDetailsSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/sites/[id].tsx'), 'utf8');
   const sitePaymentFormSrc = fs.readFileSync(
     path.join(ROOT, 'src/components/forms/SitePaymentForm.tsx'),
     'utf8',
   );
-  const quickExpenseFormSrc = fs.readFileSync(
-    path.join(ROOT, 'src/components/forms/QuickExpenseForm.tsx'),
+  const quickExpenseModalSrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/sites/details/SiteQuickExpenseModal.tsx'),
     'utf8',
   );
-  const sitesLayoutSrc = fs.readFileSync(
-    path.join(ROOT, 'src/app/(app)/sites/_layout.tsx'),
+  const appLayoutSrc = fs.readFileSync(
+    path.join(ROOT, 'src/app/(app)/_layout.tsx'),
     'utf8',
   );
 
-  // Accounts tab has compact Payment In and Payment Out alongside Add Expense
-  assert.match(siteDetailsSrc, /title="Payment In"/);
-  assert.match(siteDetailsSrc, /title="Payment Out"/);
+  // Accounts tab has Add Expense action and routes site payments on edit
   assert.match(siteDetailsSrc, /title="Add Expense"/);
   assert.match(siteDetailsSrc, /isSitePaymentEntryKind\(entry\.entryKind\)/);
   assert.match(siteDetailsSrc, /pathname:\s*'\/\(app\)\/sites\/site-payment'/);
 
   // Route registered
-  assert.match(sitesLayoutSrc, /name="site-payment"/);
+  assert.match(appLayoutSrc, /name="sites\/site-payment"/);
 
-  // QuickExpenseForm guards against loading/saving payment_in or payment_out
+  // SiteQuickExpenseModal guards against loading/saving payment_in or payment_out
   assert.match(
-    quickExpenseFormSrc,
+    quickExpenseModalSrc,
     /data\.entry_kind === 'payment_in' \|\| data\.entry_kind === 'payment_out'/,
   );
 

@@ -89,7 +89,7 @@ async function filterCachedExpensesByActiveSites(
   }
 }
 
-async function upsertExpenseInOfflineCaches(userId: string, row: ExpenseWithSite): Promise<void> {
+export async function upsertExpenseInOfflineCaches(userId: string, row: ExpenseWithSite): Promise<void> {
   if (!userId || !row?.id) return;
   try {
     await offlineStorage.set(userId, `expense_${row.id}`, row);

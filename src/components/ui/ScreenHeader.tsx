@@ -1,9 +1,12 @@
 import { useCallback } from 'react';
-import { View, Text, StyleSheet, Pressable, StyleProp, ViewStyle, useWindowDimensions, BackHandler } from 'react-native';
+import { BackHandler, Pressable, StyleProp, View, ViewStyle, useWindowDimensions } from 'react-native';
 import { ArrowLeft, Search } from 'lucide-react-native';
-import { useRouter, usePathname, useFocusEffect, useNavigation } from 'expo-router';
+import { useFocusEffect, useNavigation, usePathname, useRouter } from 'expo-router';
+import { Text } from '@/components/primitives/text';
+import { HeaderTokens } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { navigateBack, safePush, type StackNavigationLike } from '@/lib/navigationHistory';
-import { Colors, HeaderTokens, Radius, Spacing, Typography } from '@/constants/theme';
+import { cn } from '@/lib/utils';
 
 interface Props {
   title: string;
@@ -15,7 +18,9 @@ interface Props {
   onBack?: () => void;
   fallback?: string;
   style?: StyleProp<ViewStyle>;
+  className?: string;
 }
+
 export function ScreenHeader({
   title,
   subtitle,
@@ -26,7 +31,9 @@ export function ScreenHeader({
   onBack,
   fallback = '/(app)',
   style,
+  className,
 }: Props) {
+  const theme = useTheme();
   const router = useRouter();
   const pathname = usePathname();
   const navigation = useNavigation();
@@ -52,74 +59,66 @@ export function ScreenHeader({
         return false;
       });
       return () => sub.remove();
-    }, [showBack, handleBackPress]),
+    }, [showBack, handleBackPress])
   );
 
   return (
-    <View style={[styles.header, showBorder && styles.border, style]}>
-      <View style={styles.row}>
+    <View
+      style={style}
+      className={cn(
+        'px-header-px py-header-py bg-background',
+        showBorder && 'border-b border-border',
+        className
+      )}
+    >
+      <View className="flex-row items-center gap-smd">
         {showBack ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Go back"
             hitSlop={4}
             onPress={handleBackPress}
-            style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
+            className="w-11 h-11 rounded-md bg-surface border border-border items-center justify-center active:opacity-60"
           >
-            <ArrowLeft size={HeaderTokens.iconSize} color={Colors.light.brand} strokeWidth={HeaderTokens.strokeWidth} />
+            <ArrowLeft
+              size={HeaderTokens.iconSize}
+              color={theme.brand}
+              strokeWidth={HeaderTokens.strokeWidth}
+            />
           </Pressable>
         ) : (
-          <View style={styles.rail} />
+          <View className="w-1 h-6 rounded-auth-rule bg-accent" />
         )}
-        <View style={styles.text}>
-          <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
+        <View className="flex-1 min-w-0">
+          <Text variant="h2" accessibilityRole="header" numberOfLines={1}>
             {title}
           </Text>
-          {subtitle && (
-            <Text style={styles.subtitle} numberOfLines={1}>
+          {subtitle ? (
+            <Text className="text-secondary text-foreground-secondary mt-0.5" numberOfLines={1}>
               {subtitle}
             </Text>
-          )}
+          ) : null}
         </View>
-        {!compact && actionButton && <View style={styles.action}>{actionButton}</View>}
-        {showSearch && (
+        {!compact && actionButton ? (
+          <View className="min-h-11 justify-center">{actionButton}</View>
+        ) : null}
+        {showSearch ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Smart Search"
             hitSlop={4}
             onPress={() => safePush(router, '/(app)/search')}
-            style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
+            className="w-11 h-11 rounded-md bg-surface border border-border items-center justify-center active:opacity-60"
           >
-            <Search size={HeaderTokens.iconSize} color={Colors.light.brand} strokeWidth={HeaderTokens.strokeWidth} />
+            <Search
+              size={HeaderTokens.iconSize}
+              color={theme.brand}
+              strokeWidth={HeaderTokens.strokeWidth}
+            />
           </Pressable>
-        )}
+        ) : null}
       </View>
-      {compact && <View style={styles.compactAction}>{actionButton}</View>}
+      {compact ? <View className="mt-smd items-end">{actionButton}</View> : null}
     </View>
   );
 }
-const styles = StyleSheet.create({
-  header: {
-    paddingHorizontal: HeaderTokens.paddingHorizontal,
-    paddingVertical: HeaderTokens.paddingVertical,
-    backgroundColor: Colors.light.background,
-  },
-  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.smd },
-  border: { borderBottomWidth: 1, borderBottomColor: Colors.light.border },
-  text: { flex: 1, minWidth: 0 },
-  title: { ...Typography.pageTitle, color: Colors.light.text },
-  subtitle: { ...Typography.secondary, color: Colors.light.textSecondary, marginTop: 2 },
-  back: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rail: { width: 3, height: 24, borderRadius: 2, backgroundColor: Colors.light.accent },
-  action: { minHeight: 44, justifyContent: 'center' },
-  compactAction: { marginTop: Spacing.smd, alignItems: 'flex-end' },
-});

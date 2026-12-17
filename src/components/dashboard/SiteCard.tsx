@@ -1,12 +1,12 @@
 import { EntityActionMenu } from '@/components/actions/EntityActionMenu';
-import { UiStyles } from '@/constants/uiStyles';
 import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { View, Pressable } from 'react-native';
 import { Building2, ChevronRight, MapPin } from 'lucide-react-native';
+import { Text } from '@/components/primitives/text';
 import { SiteItem } from '@/types/dashboard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
-import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 interface SiteCardProps {
   site: SiteItem;
@@ -16,26 +16,28 @@ interface SiteCardProps {
 }
 
 export const SiteCard = React.memo(function SiteCard({ site, onPress, onEdit, onDelete }: SiteCardProps) {
+  const theme = useTheme();
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Site ${site.name}, ${site.location}`}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+      className="bg-surface border border-border rounded-card p-smd mb-smd shadow-sm active:bg-surface-muted active:opacity-90 active:scale-[0.985]"
       onPress={() => onPress?.(site)}
     >
-      <View style={styles.row}>
+      <View className="flex-row items-center gap-smd">
         {/* Left Thumbnail */}
         <SiteCoverImage
           coverImagePath={site.coverImagePath}
           fallbackUrl={site.imageUrl}
-          containerStyle={styles.thumbWrapper}
-          fallback={<Building2 size={26} color={Colors.light.brand} strokeWidth={2} />}
+          containerClassName="w-17 h-17 rounded-md bg-brand-bg border border-border items-center justify-center overflow-hidden"
+          fallback={<Building2 size={26} color={theme.brand} strokeWidth={2} />}
         />
 
         {/* Center + Bottom Status */}
-        <View style={styles.body}>
-          <View style={styles.topRow}>
-            <Text style={styles.siteName} numberOfLines={1}>
+        <View className="flex-1 min-w-0 justify-between gap-sm">
+          <View className="flex-row items-center justify-between gap-sm">
+            <Text className="flex-1 text-card-title font-bold text-foreground" numberOfLines={1}>
               {site.name}
             </Text>
             {onEdit || onDelete ? (
@@ -49,14 +51,14 @@ export const SiteCard = React.memo(function SiteCard({ site, onPress, onEdit, on
                 onDelete={onDelete ? () => onDelete(site) : undefined}
               />
             ) : (
-              <ChevronRight size={16} color={Colors.light.textMuted} />
+              <ChevronRight size={16} color={theme.textMuted} />
             )}
           </View>
 
-          <View style={styles.bottomRow}>
-            <View style={styles.locationWrapper}>
-              <MapPin size={13} color={Colors.light.textSecondary} />
-              <Text style={styles.locationText} numberOfLines={1}>
+          <View className="flex-row items-center justify-between gap-smd">
+            <View className="flex-1 flex-row items-center gap-xs min-w-0">
+              <MapPin size={13} color={theme.textSecondary} />
+              <Text className="flex-1 text-secondary text-foreground-secondary" numberOfLines={1}>
                 {site.location || site.type}
               </Text>
             </View>
@@ -66,69 +68,4 @@ export const SiteCard = React.memo(function SiteCard({ site, onPress, onEdit, on
       </View>
     </Pressable>
   );
-});
-
-const styles = StyleSheet.create({
-  card: {
-    ...UiStyles.card,
-    padding: Spacing.smd,
-    marginBottom: Spacing.smd,
-  },
-  cardPressed: {
-    transform: [{ scale: 0.985 }],
-    backgroundColor: Colors.light.surfaceMuted,
-    opacity: 0.92,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.smd,
-  },
-  thumbWrapper: {
-    width: 68,
-    height: 68,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.brandBg,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  body: {
-    flex: 1,
-    minWidth: 0,
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  siteName: {
-    flex: 1,
-    ...Typography.cardTitle,
-    fontWeight: '700',
-    color: Colors.light.text,
-  },
-  bottomRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.smd,
-  },
-  locationWrapper: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    minWidth: 0,
-  },
-  locationText: {
-    flex: 1,
-    ...Typography.secondary,
-    color: Colors.light.textSecondary,
-  },
 });

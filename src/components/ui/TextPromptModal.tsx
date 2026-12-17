@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Modal, View, Text, StyleSheet, Pressable } from 'react-native';
-import { Colors, Shadows, Spacing, Typography } from '@/constants/theme';
-import { UiStyles } from '@/constants/uiStyles';
-import { TextField } from '@/components/ui/TextField';
+import { View } from 'react-native';
+import { Text } from '@/components/primitives/text';
 import { Button } from '@/components/ui/Button';
+import { DialogModal } from '@/components/ui/DialogModal';
+import { TextField } from '@/components/ui/TextField';
 
 export interface TextPromptModalProps {
   visible: boolean;
@@ -58,93 +58,65 @@ function PromptBody({
   };
 
   return (
-    <Pressable style={styles.backdrop} onPress={onCancel}>
-      <Pressable style={styles.card} onPress={() => {}}>
-        <Text style={styles.title}>{title}</Text>
-        {message ? <Text style={styles.message}>{message}</Text> : null}
-        <TextField
-          value={value}
-          onChangeText={(text) => {
-            setValue(text);
-            if (error) setError(null);
-          }}
-          placeholder={placeholder}
-          maxLength={maxLength}
-          autoFocus
-          error={error || undefined}
-          returnKeyType="done"
-          onSubmitEditing={() => {
+    <View className="gap-sm">
+      <Text variant="large" className="text-heading">
+        {title}
+      </Text>
+      {message ? (
+        <Text variant="default" className="text-foreground-secondary mb-xs">
+          {message}
+        </Text>
+      ) : null}
+      <TextField
+        value={value}
+        onChangeText={(text) => {
+          setValue(text);
+          if (error) setError(null);
+        }}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        autoFocus
+        error={error || undefined}
+        returnKeyType="done"
+        onSubmitEditing={() => {
+          void handleConfirm();
+        }}
+      />
+      {error ? (
+        <Text variant="muted" className="text-error">
+          {error}
+        </Text>
+      ) : null}
+      <View className="flex-row gap-sm mt-sm">
+        <Button
+          title={cancelText}
+          variant="secondary"
+          onPress={onCancel}
+          disabled={submitting}
+          className="flex-1"
+        />
+        <Button
+          title={confirmText}
+          variant="primary"
+          onPress={() => {
             void handleConfirm();
           }}
+          loading={submitting}
+          disabled={submitting}
+          className="flex-1"
         />
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
-        <View style={styles.actions}>
-          <Button
-            title={cancelText}
-            variant="secondary"
-            onPress={onCancel}
-            disabled={submitting}
-            style={styles.actionBtn}
-          />
-          <Button
-            title={confirmText}
-            variant="primary"
-            onPress={() => {
-              void handleConfirm();
-            }}
-            loading={submitting}
-            disabled={submitting}
-            style={styles.actionBtn}
-          />
-        </View>
-      </Pressable>
-    </Pressable>
+      </View>
+    </View>
   );
 }
 
 export function TextPromptModal(props: TextPromptModalProps) {
   return (
-    <Modal visible={props.visible} transparent animationType="fade" statusBarTranslucent onRequestClose={props.onCancel}>
+    <DialogModal
+      visible={props.visible}
+      onDismiss={props.onCancel}
+    >
       {props.visible ? <PromptBody {...props} /> : null}
-    </Modal>
+    </DialogModal>
   );
 }
-
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: Colors.light.backdrop,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.lg,
-  },
-  card: {
-    ...UiStyles.card,
-    width: '100%',
-    maxWidth: 400,
-    padding: Spacing.lg,
-    gap: Spacing.sm,
-    ...Shadows.lg,
-  },
-  title: {
-    ...Typography.cardTitle,
-    color: Colors.light.text,
-  },
-  message: {
-    ...Typography.body,
-    color: Colors.light.textSecondary,
-    marginBottom: Spacing.xs,
-  },
-  errorText: {
-    ...Typography.caption,
-    color: Colors.light.error,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginTop: Spacing.sm,
-  },
-  actionBtn: {
-    flex: 1,
-  },
-});

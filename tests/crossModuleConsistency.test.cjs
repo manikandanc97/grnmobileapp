@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = process.cwd();
 
 function readSrc(relPath) {
   return fs.readFileSync(path.join(ROOT, relPath), 'utf8');
@@ -19,14 +19,12 @@ function exists(relPath) {
   return fs.existsSync(path.join(ROOT, relPath));
 }
 
-test('Cross-Module [Materials]: Standalone and Site Details share MaterialsModuleContent with Stock, Purchases, and Movements tabs', () => {
+test('Cross-Module [Materials]: Standalone Materials shares MaterialsModuleContent with Stock, Purchases, and Movements tabs', () => {
   const standalone = readSrc('src/app/(app)/materials/index.tsx');
-  const siteTab = readSrc('src/components/sites/details/SiteMaterialsTab.tsx');
   const shared = readSrc('src/components/materials/MaterialsModuleContent.tsx');
   const movementModal = readSrc('src/components/materials/StockMovementModal.tsx');
 
   assert.ok(standalone.includes('<MaterialsModuleContent'), 'Standalone Materials must use MaterialsModuleContent');
-  assert.ok(siteTab.includes('<MaterialsModuleContent'), 'SiteMaterialsTab must use MaterialsModuleContent');
   assert.ok(shared.includes("key: 'stock'"), 'MaterialsModuleContent must include stock tab');
   assert.ok(shared.includes("key: 'history'"), 'MaterialsModuleContent must include purchases history tab');
   assert.ok(shared.includes("key: 'movements'"), 'MaterialsModuleContent must include movements tab');
@@ -51,29 +49,30 @@ test('Cross-Module [Labour]: Standalone and Site Details share DateSelectorBar, 
   assert.ok(dateBar.includes('TouchTargets.min'), 'DateSelectorBar must enforce >=48dp touch targets');
 });
 
-test('Cross-Module [Expenses & Cash Book]: SiteCostCashTab reuses CashTransactionCard, ExpenseCard, and EmptyState', () => {
-  const siteCostTab = readSrc('src/components/sites/details/SiteCostCashTab.tsx');
+test('Cross-Module [Accounts]: SiteAccountsTab reuses shared ledger, empty/error states, and SiteQuickExpenseModal', () => {
+  const siteAccountsTab = readSrc('src/components/sites/details/SiteAccountsTab.tsx');
+  const ledgerRow = readSrc('src/components/sites/details/SiteAccountLedgerRow.tsx');
   const siteDetails = readSrc('src/app/(app)/sites/[id].tsx');
-  const cashAdd = readSrc('src/app/(app)/cash-book/add.tsx');
-  const cashEdit = readSrc('src/app/(app)/cash-book/edit.tsx');
-  const cashForm = readSrc('src/components/forms/CashTransactionForm.tsx');
+  const sitesTab = readSrc('src/app/(app)/(tabs)/sites.tsx');
 
-  assert.ok(siteCostTab.includes('<CashTransactionCard'), 'SiteCostCashTab must use shared CashTransactionCard');
-  assert.ok(siteCostTab.includes('<ExpenseCard'), 'SiteCostCashTab must use shared ExpenseCard');
-  assert.ok(siteCostTab.includes('<EmptyState'), 'SiteCostCashTab must use shared EmptyState');
-  assert.ok(siteCostTab.includes('isSiteReadOnly'), 'SiteCostCashTab must respect completed-site read-only restrictions');
+  assert.ok(siteAccountsTab.includes('<SiteAccountLedgerRow'), 'SiteAccountsTab must use shared SiteAccountLedgerRow');
+  assert.ok(siteAccountsTab.includes('<EmptyState'), 'SiteAccountsTab must use shared EmptyState');
+  assert.ok(siteAccountsTab.includes('<ErrorState'), 'SiteAccountsTab must use shared ErrorState');
+  assert.ok(siteAccountsTab.includes('<SearchBar'), 'SiteAccountsTab must use shared SearchBar');
+  assert.ok(siteAccountsTab.includes('isSiteReadOnly'), 'SiteAccountsTab must respect completed-site read-only restrictions');
 
-  assert.ok(cashAdd.includes('<CashTransactionForm'), 'cash-book/add.tsx must use shared CashTransactionForm');
-  assert.ok(cashEdit.includes('<CashTransactionForm'), 'cash-book/edit.tsx must use shared CashTransactionForm');
-  assert.ok(cashForm.includes('<FormScreen'), 'CashTransactionForm must use shared FormScreen');
-  assert.ok(cashForm.includes('<BottomActionBar'), 'CashTransactionForm must use shared BottomActionBar');
+  assert.ok(ledgerRow.includes('getLedgerEntryPresentation'), 'SiteAccountLedgerRow must use getLedgerEntryPresentation for legacy/read-only compatibility');
+  assert.ok(ledgerRow.includes('isSiteReadOnly'), 'SiteAccountLedgerRow must respect completed-site read-only restrictions');
 
-  assert.ok(siteDetails.includes("pathname: '/(app)/materials/add'"), 'Site Details must route to shared Add Material form');
-  assert.ok(siteDetails.includes("pathname: '/(app)/materials/edit'"), 'Site Details must route to shared Edit Material form');
-  assert.ok(siteDetails.includes("pathname: '/(app)/expenses/add'"), 'Site Details must route to shared Add Expense form');
-  assert.ok(siteDetails.includes("pathname: '/(app)/expenses/edit'"), 'Site Details must route to shared Edit Expense form');
-  assert.ok(siteDetails.includes("pathname: '/(app)/cash-book/add'"), 'Site Details must route to shared Add Cash form');
-  assert.ok(siteDetails.includes("pathname: '/(app)/cash-book/edit'"), 'Site Details must route to shared Edit Cash form');
+  assert.ok(siteDetails.includes('<SiteAccountsTab'), 'Site Details must render unified SiteAccountsTab');
+  assert.ok(siteDetails.includes('<SiteQuickExpenseModal'), 'Site Details must render SiteQuickExpenseModal for expense creation/editing');
+  assert.ok(siteDetails.includes("pathname: '/(app)/sites/site-payment'"), 'Site Details must route site payments to site-payment');
+  assert.ok(siteDetails.includes("pathname: '/(app)/labor/weekly'"), 'Site Details must route weekly salary to /(app)/labor/weekly');
+  assert.ok(!siteDetails.includes("pathname: '/(app)/sites/quick-expense'"), 'Site Details must not route to obsolete quick-expense route');
+  assert.ok(!siteDetails.includes('SiteCostCashTab'), 'Site Details must not reference obsolete SiteCostCashTab');
+
+  assert.ok(sitesTab.includes("pathname: '/(app)/sites/[id]'"), 'Sites tab must navigate to /(app)/sites/[id]');
+  assert.ok(sitesTab.includes("pathname: '/(app)/sites/edit'"), 'Sites tab must navigate to /(app)/sites/edit');
 });
 
 test('Cross-Module [Forms & Context Locking]: MaterialForm and ExpenseForm support lockSite from Site Details', () => {
@@ -92,8 +91,7 @@ test('Cross-Module [Primary Actions & Cleanup]: Consistent BottomActionBar, comp
   for (const rel of [
     'src/app/(app)/materials/index.tsx',
     'src/app/(app)/expenses/index.tsx',
-    'src/app/(app)/cash-book/index.tsx',
-    'src/app/(app)/sites/index.tsx',
+    'src/app/(app)/(tabs)/sites.tsx',
     'src/app/(app)/sites/[id].tsx',
   ]) {
     const src = readSrc(rel);
@@ -104,7 +102,6 @@ test('Cross-Module [Primary Actions & Cleanup]: Consistent BottomActionBar, comp
   for (const rel of [
     'src/app/(app)/materials/index.tsx',
     'src/app/(app)/expenses/index.tsx',
-    'src/app/(app)/cash-book/index.tsx',
   ]) {
     const src = readSrc(rel);
     assert.ok(src.includes('isSiteReadOnly'), `${rel} must restrict primary add actions on Completed sites`);

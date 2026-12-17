@@ -1,83 +1,72 @@
 import React from 'react';
-import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
-import { ActivityIndicator, StyleSheet, TouchableOpacity, TouchableOpacityProps, Text } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { ActivityIndicator, TouchableOpacity, TouchableOpacityProps } from 'react-native';
+import { buttonTextVariants, buttonVariants } from '@/components/primitives/button';
+import { Text } from '@/components/primitives/text';
 import { useTheme } from '@/hooks/use-theme';
-import { ButtonTokens, Spacing, Colors, Typography } from '@/constants/theme';
+import { cn } from '@/lib/utils';
 
 interface PrimaryButtonProps extends TouchableOpacityProps {
   title: string;
   loading?: boolean;
+  className?: string;
 }
 
 const AnimatedTouchableOpacity = Animated.createAnimatedComponent(TouchableOpacity);
 
-export function PrimaryButton({ title, loading = false, disabled, style, ...props }: PrimaryButtonProps) {
+export function PrimaryButton({
+  title,
+  loading = false,
+  disabled,
+  style,
+  className,
+  ...props
+}: PrimaryButtonProps) {
   const theme = useTheme();
-  const primaryColor = theme.brand;
+  const isDisabled = Boolean(disabled || loading);
 
   const scale = useSharedValue(1);
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }]
+    transform: [{ scale: scale.value }],
   }));
-  const handlePressIn = (e: any) => {
+
+  const handlePressIn: NonNullable<TouchableOpacityProps['onPressIn']> = (e) => {
     // eslint-disable-next-line react-hooks/immutability
     scale.value = withSpring(0.97, { damping: 15, stiffness: 300 });
-    if (props.onPressIn) props.onPressIn(e);
+    props.onPressIn?.(e);
   };
-  const handlePressOut = (e: any) => {
+
+  const handlePressOut: NonNullable<TouchableOpacityProps['onPressOut']> = (e) => {
     // eslint-disable-next-line react-hooks/immutability
     scale.value = withSpring(1, { damping: 15, stiffness: 300 });
-    if (props.onPressOut) props.onPressOut(e);
+    props.onPressOut?.(e);
   };
 
   return (
     <AnimatedTouchableOpacity
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityState={{ disabled: Boolean(disabled || loading), busy: loading }}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
-      style={[
-        styles.button,
-        { backgroundColor: primaryColor },
-        (disabled || loading) && styles.disabled,
-        animatedStyle,
-        style,
-      ]}
-      disabled={disabled || loading}
+      className={cn(
+        buttonVariants({ variant: 'default', size: 'default' }),
+        'w-full mb-md',
+        isDisabled && 'opacity-disabled shadow-none',
+        className
+      )}
+      style={[animatedStyle, style]}
+      disabled={isDisabled}
       activeOpacity={0.85}
       {...props}
     >
       {loading ? (
-        <ActivityIndicator color={Colors.light.surface} />
+        <ActivityIndicator color={theme.onPrimary} />
       ) : (
-        <Text style={styles.text}>
+        <Text className={cn(buttonTextVariants({ variant: 'default', size: 'default' }), 'tracking-wide')}>
           {title}
         </Text>
       )}
     </AnimatedTouchableOpacity>
   );
 }
-
-const styles = StyleSheet.create({
-  button: {
-    minHeight: ButtonTokens.standardHeight,
-    paddingVertical: 12,
-    paddingHorizontal: ButtonTokens.paddingHorizontal,
-    borderRadius: ButtonTokens.borderRadius,
-    justifyContent: 'center',
-    alignItems: 'center',
-    width: '100%',
-    marginBottom: Spacing.md,
-  },
-  disabled: {
-    opacity: ButtonTokens.disabledOpacity,
-    elevation: 0,
-    shadowOpacity: 0,
-  },
-  text: {
-    ...Typography.button,
-    color: Colors.light.onPrimary,
-    letterSpacing: 0.3,
-  },
-});

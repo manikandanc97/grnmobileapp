@@ -127,16 +127,11 @@ test('4. Forms using SuccessDialog do not also call toast.success for the same s
   assert.ok(materialForm.includes("toast.success('Category Added'"));
 });
 
-test('5. Cash Book form emits single toast and delete screens enforce synchronous double-tap ref guards', () => {
-  const cashForm = readSrc('src/components/forms/CashTransactionForm.tsx');
-  assert.ok(cashForm.includes('toast.success('));
-  assert.ok(cashForm.includes("isOfflineSave ? 'Saved locally'"));
-
+test('5. Delete screens enforce synchronous double-tap ref guards', () => {
   const deleteGuardFiles = [
-    'src/app/(app)/cash-book/index.tsx',
     'src/app/(app)/expenses/index.tsx',
     'src/app/(app)/materials/index.tsx',
-    'src/app/(app)/sites/index.tsx',
+    'src/app/(app)/(tabs)/sites.tsx',
     'src/app/(app)/expenses/[id].tsx',
     'src/app/(app)/materials/[id].tsx',
   ];
@@ -215,7 +210,6 @@ test('7. NotificationProvider suppresses banner for local/synced notifications a
 test('8. Hooks guard against unmounting, rapid double-tap, and show Saved locally when offline', () => {
   const hookFiles = [
     'src/hooks/useSiteActions.ts',
-    'src/hooks/useSiteOperationsModals.ts',
     'src/hooks/useSiteLabourState.ts',
     'src/hooks/useLabourAttendanceForm.ts',
   ];
@@ -363,10 +357,8 @@ test('14. OfflineIndicator manual sync handles partial sync and pending results 
 test('15. Hooks and screens verify activeUserIdRef after await and consume offlineQueue outcome', () => {
   const files = [
     'src/hooks/useSiteActions.ts',
-    'src/hooks/useSiteOperationsModals.ts',
     'src/hooks/useSiteLabourState.ts',
     'src/hooks/useLabourAttendanceForm.ts',
-    'src/components/forms/CashTransactionForm.tsx',
   ];
 
   for (const file of files) {

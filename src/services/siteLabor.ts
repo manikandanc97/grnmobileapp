@@ -4,17 +4,35 @@ import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue } from './offlineQueue';
 import { networkStatus } from './networkStatus';
-import { calculateRecordLaborCount, hasExtraLaborShifts, WORKER_ROLES } from '@/lib/laborShifts';
+import {
+  calculateRecordLaborCount,
+  hasExtraLaborShifts,
+  WORKER_ROLES,
+  getRecordRoleRawRate,
+  CustomWorkPreset,
+  mergeCustomWorkPresets,
+} from '@/lib/laborShifts';
 import { dataSync } from '@/lib/dataSync';
 import { dedupeInFlight, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
+import { isDateLockedBySettlement } from '@/lib/weeklySalaryCalculations';
+import type { WeeklyLabourSettlementRow } from '@/types/database';
 
 export {
   WORKER_ROLES,
+  DEFAULT_WORKER_ROLES,
   LABOR_TRADES,
+  ALL_LABOR_TRADES,
   calculateRecordLaborCost,
   calculateRecordLaborCount,
   calculateTradeCost,
   readLumpSumEntries,
+  readCustomWorkEntries,
+  getCustomWorkShifts,
+  getCustomWorkShiftSummary,
+  getRecordWorkSummary,
+  getRecordRoleCount,
+  getRecordRoleRawRate,
+  getRecordRoleRateOrDefault,
 } from '@/lib/laborShifts';
 
 export const SITE_LABOR_COLUMNS =
@@ -229,17 +247,55 @@ function toBaseUpdate(data: SiteLaborDailyUpdate): SiteLaborDailyUpdate {
   return payload;
 }
 
+async function reconcileLaborHistoryCache(
+  currentUserId: string,
+  siteId: string,
+  row: SiteLaborDailyRow
+): Promise<void> {
+  if (!currentUserId || !siteId || !row?.work_date) return;
+  const historyCacheKey = `labor_history_${siteId}`;
+  const cached = await offlineStorage.get<SiteLaborDailyRow[]>(currentUserId, historyCacheKey);
+  const existingList = Array.isArray(cached?.data) ? cached.data : [];
+  const nextList = [
+    row,
+    ...existingList.filter((item) => item.work_date !== row.work_date && item.id !== row.id),
+  ].sort((a, b) => (b.work_date || '').localeCompare(a.work_date || ''));
+  await offlineStorage.set(currentUserId, historyCacheKey, nextList);
+  invalidateRequestCache(`site_labor_history_${siteId}`, currentUserId);
+}
+
+async function assertDateNotSettled(
+  userId: string,
+  siteId?: string,
+  workDate?: string
+): Promise<void> {
+  if (!userId || !siteId || !workDate) return;
+  const cached = await offlineStorage.get<WeeklyLabourSettlementRow[]>(
+    userId,
+    `weekly_settlements_${siteId}`
+  );
+  const settlements = Array.isArray(cached?.data) ? cached.data : [];
+  const locked = isDateLockedBySettlement(settlements, siteId, workDate);
+  if (locked) {
+    throw new Error(
+      `Attendance for ${workDate} is locked because weekly salary (${locked.week_start} to ${locked.week_end}) has already been settled.`
+    );
+  }
+}
+
 /**
  * Create labor summary for a site on a specific date with offline queue support
  */
 export async function createSiteLabor(data: SiteLaborDailyInsert, userId?: string): Promise<SiteLaborDailyRow> {
   const currentUserId = await resolveUserId(userId || data.owner_id);
+  await assertDateNotSettled(currentUserId, data.site_id, data.work_date);
   const insertData = { ...data, owner_id: currentUserId };
 
   const cacheKey = `labor_${insertData.site_id}_${insertData.work_date}`;
   const isConnected = networkStatus.getNetworkState().isConnected;
   if (currentUserId && !isConnected) {
     await offlineStorage.set(currentUserId, cacheKey, insertData);
+    await reconcileLaborHistoryCache(currentUserId, insertData.site_id, insertData as SiteLaborDailyRow);
   }
 
   if (!isConnected && currentUserId) {
@@ -263,7 +319,11 @@ export async function createSiteLabor(data: SiteLaborDailyInsert, userId?: strin
       .single();
 
     if (error) throw error;
-    if (currentUserId) await offlineStorage.set(currentUserId, cacheKey, result);
+    const mergedResult = { ...insertData, ...result } as SiteLaborDailyRow;
+    if (currentUserId) {
+      await offlineStorage.set(currentUserId, cacheKey, result);
+      await reconcileLaborHistoryCache(currentUserId, insertData.site_id, mergedResult);
+    }
     const totalWorkers = calculateRecordLaborCount(insertData);
     createNotification({
       title: 'Daily Labor Recorded',
@@ -337,6 +397,7 @@ export async function createSiteLabor(data: SiteLaborDailyInsert, userId?: strin
  */
 export async function updateSiteLabor(id: string, data: SiteLaborDailyUpdate, userId?: string): Promise<SiteLaborDailyRow> {
   const currentUserId = await resolveUserId(userId || data.owner_id);
+  await assertDateNotSettled(currentUserId, data.site_id, data.work_date);
   const isConnected = networkStatus.getNetworkState().isConnected;
   const cacheKey = data.site_id && data.work_date ? `labor_${data.site_id}_${data.work_date}` : null;
   const previous = cacheKey && currentUserId
@@ -347,6 +408,7 @@ export async function updateSiteLabor(id: string, data: SiteLaborDailyUpdate, us
   if (data.site_id && data.work_date && currentUserId && !isConnected) {
     const cacheKey = `labor_${data.site_id}_${data.work_date}`;
     await offlineStorage.set(currentUserId, cacheKey, localUpdate);
+    await reconcileLaborHistoryCache(currentUserId, data.site_id, localUpdate as SiteLaborDailyRow);
   }
 
   if (!isConnected && currentUserId) {
@@ -372,6 +434,7 @@ export async function updateSiteLabor(id: string, data: SiteLaborDailyUpdate, us
     if (error) throw error;
     if (data.site_id && data.work_date && currentUserId) {
       await offlineStorage.set(currentUserId, `labor_${data.site_id}_${data.work_date}`, result);
+      await reconcileLaborHistoryCache(currentUserId, data.site_id, { ...data, ...result } as SiteLaborDailyRow);
     }
     dataSync.notify({ entity: 'site_labor', action: 'update', payload: result });
     return { ...data, ...result };
@@ -506,7 +569,7 @@ export async function getSiteWageRates(
       if (recent) {
         const rates: Record<string, number> = {};
         WORKER_ROLES.forEach((role) => {
-          const val = Number((recent as any)[role.rateKey]);
+          const val = getRecordRoleRawRate(recent, role.key);
           rates[role.rateKey] = Number.isFinite(val) && val > 0 ? val : role.defaultRate;
         });
         if (currentUserId) {
@@ -556,5 +619,114 @@ export async function saveSiteWageRates(
     action: 'update',
     payload: { site_id: siteId, rates } as any,
   });
+}
+
+/**
+ * Delete a daily labor attendance record for a site on a specific date.
+ * Enforces owner/site scoping and supports offline queue + cache reconciliation.
+ */
+export async function deleteSiteLabor(
+  id: string,
+  siteId: string,
+  workDate: string,
+  userId?: string
+): Promise<void> {
+  const currentUserId = await resolveUserId(userId);
+  if (!currentUserId) {
+    throw new Error('Authentication required to delete attendance.');
+  }
+  await assertDateNotSettled(currentUserId, siteId, workDate);
+
+  const cacheKey = `labor_${siteId}_${workDate}`;
+  const historyCacheKey = `labor_history_${siteId}`;
+  const isConnected = networkStatus.getNetworkState().isConnected;
+
+  const reconcileLocalCaches = async () => {
+    await offlineStorage.remove(currentUserId, cacheKey);
+    const cachedHistory = await offlineStorage.get<SiteLaborDailyRow[]>(currentUserId, historyCacheKey);
+    if (cachedHistory?.data) {
+      const filtered = cachedHistory.data.filter(
+        (row) => row.id !== id && row.work_date !== workDate
+      );
+      await offlineStorage.set(currentUserId, historyCacheKey, filtered);
+    }
+    invalidateRequestCache(`site_labor_history_${siteId}`, currentUserId);
+    invalidateRequestCache(cacheKey, currentUserId);
+  };
+
+  if (!isConnected) {
+    await reconcileLocalCaches();
+    await offlineQueue.enqueue({
+      owner_id: currentUserId,
+      entity_type: 'site_labor',
+      entity_id: id,
+      operation_type: 'delete',
+      payload: { site_id: siteId, work_date: workDate },
+    });
+    dataSync.notify({ entity: 'site_labor', action: 'delete', payload: { id, site_id: siteId, work_date: workDate } as any });
+    return;
+  }
+
+  try {
+    const { error } = await supabase
+      .from('site_labor_daily')
+      .delete()
+      .eq('id', id)
+      .eq('owner_id', currentUserId)
+      .eq('site_id', siteId);
+
+    if (error) throw error;
+    await reconcileLocalCaches();
+    dataSync.notify({ entity: 'site_labor', action: 'delete', payload: { id, site_id: siteId, work_date: workDate } as any });
+  } catch (err: any) {
+    const isNetwork =
+      err?.message?.includes('Network request failed') ||
+      err?.message?.includes('Failed to fetch') ||
+      err?.message?.includes('timeout');
+
+    if (isNetwork) {
+      await reconcileLocalCaches();
+      await offlineQueue.enqueue({
+        owner_id: currentUserId,
+        entity_type: 'site_labor',
+        entity_id: id,
+        operation_type: 'delete',
+        payload: { site_id: siteId, work_date: workDate },
+      });
+      dataSync.notify({ entity: 'site_labor', action: 'delete', payload: { id, site_id: siteId, work_date: workDate } as any });
+      return;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Get reusable custom work presets for a specific site (owner- and site-isolated, offline-capable).
+ */
+export async function getSiteCustomWorks(
+  siteId: string,
+  userId?: string
+): Promise<CustomWorkPreset[]> {
+  const currentUserId = await resolveUserId(userId);
+  if (!currentUserId || !siteId) return [];
+  const cacheKey = `custom_labor_works_${siteId}`;
+  const cached = await offlineStorage.get<CustomWorkPreset[]>(currentUserId, cacheKey);
+  return Array.isArray(cached?.data) ? mergeCustomWorkPresets(cached.data) : [];
+}
+
+/**
+ * Save reusable custom work presets for a specific site (owner- and site-isolated, offline-capable).
+ */
+export async function saveSiteCustomWorks(
+  siteId: string,
+  presets: CustomWorkPreset[],
+  userId?: string
+): Promise<CustomWorkPreset[]> {
+  const currentUserId = await resolveUserId(userId);
+  const merged = mergeCustomWorkPresets(presets);
+  if (!currentUserId || !siteId) return merged;
+  const cacheKey = `custom_labor_works_${siteId}`;
+  await offlineStorage.set(currentUserId, cacheKey, merged);
+  return merged;
 }
 

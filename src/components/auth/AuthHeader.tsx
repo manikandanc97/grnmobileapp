@@ -1,14 +1,17 @@
-import React from 'react';
-import { StyleSheet, View, Text } from 'react-native';
+import { View } from 'react-native';
 import { BrandMark } from '@/components/brand/BrandMark';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { Text } from '@/components/primitives/text';
+import { AuthTokens } from '@/constants/theme';
 
 export function AuthHeader({ title, subtitle }: { title: string; subtitle: string }) {
-  return <View style={styles.container}><BrandMark size={64} /><View style={styles.accent} /><Text style={styles.title}>{title}</Text><Text style={styles.subtitle}>{subtitle}</Text></View>;
+  return (
+    <View className="items-start pt-xl pb-lg">
+      <BrandMark size={AuthTokens.brandMarkSize} />
+      <View className="w-auth-rule-w h-auth-rule-h bg-accent rounded-auth-rule mt-xl mb-auth-rule-mb" />
+      <Text variant="h1">{title}</Text>
+      <Text className="text-foreground-secondary mt-sm max-w-auth-subtitle">
+        {subtitle}
+      </Text>
+    </View>
+  );
 }
-const styles = StyleSheet.create({
-  container: { alignItems: 'flex-start', paddingTop: Spacing.xl, paddingBottom: Spacing.lg },
-  accent: { width: 32, height: 3, backgroundColor: Colors.light.accent, borderRadius: 2, marginTop: 32, marginBottom: 18 },
-  title: { ...Typography.display, color: Colors.light.text },
-  subtitle: { ...Typography.body, color: Colors.light.textSecondary, marginTop: 8, maxWidth: 300 },
-});

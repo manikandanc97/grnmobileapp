@@ -1,8 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { formatCurrency } from '@/lib/finance';
-import { Colors, Spacing, Radius, Shadows } from '@/constants/theme';
-import { Clock, Building2, Calendar } from 'lucide-react-native';
+import { Pressable, View } from 'react-native';
+import { Building2, Calendar, Clock } from 'lucide-react-native';
+import { Card } from '@/components/primitives/card';
+import { Text } from '@/components/primitives/text';
+import { Money } from '@/components/ui/Money';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 
 interface ExpenseSummaryCardProps {
   totalAmount: number;
@@ -27,180 +30,92 @@ export function ExpenseSummaryCard({
   onPressPending,
   onPressTotal,
 }: ExpenseSummaryCardProps) {
+  const theme = useTheme();
+
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
+    <Card className="p-mdl mb-lg shadow-md gap-0">
+      <View className="flex-row justify-between items-start mb-md">
         <Pressable
           onPress={onPressTotal}
-          style={({ pressed }) => [styles.totalPressable, pressed && styles.pressedState]}
+          className="gap-xs active:opacity-pressed"
         >
-          <Text style={styles.title}>TOTAL EXPENSES</Text>
-          <Text style={styles.totalValue}>{formatCurrency(totalAmount)}</Text>
+          <Text className="text-label font-bold text-foreground-secondary tracking-wider uppercase">
+            TOTAL EXPENSES
+          </Text>
+          <Money
+            amount={totalAmount}
+            className="text-3xl font-bold text-foreground tracking-tight"
+          />
         </Pressable>
-        <View style={styles.sitesBadge}>
-          <Building2 size={12} color={Colors.light.brand} />
-          <Text style={styles.sitesBadgeText}>{activeSites} Sites</Text>
+        <View className="flex-row items-center gap-xs bg-brand-bg px-2.5 py-1 rounded-full">
+          <Building2 size={12} color={theme.brand} />
+          <Text className="text-caption font-bold text-brand">{activeSites} Sites</Text>
         </View>
       </View>
 
-      <View style={styles.statsRow}>
+      <View className="flex-row justify-between bg-background rounded-card p-1.5 border border-border">
         <Pressable
-          style={({ pressed }) => [
-            styles.statItem,
-            isThisMonthSelected && styles.statItemActive,
-            pressed && styles.pressedState,
-          ]}
+          className={cn(
+            'flex-1 py-2.5 px-3.5 rounded-md active:opacity-pressed',
+            isThisMonthSelected && 'bg-surface border border-brand shadow-sm'
+          )}
           onPress={onPressThisMonth}
         >
-          <View style={styles.statLabelRow}>
-            <Calendar size={12} color={isThisMonthSelected ? Colors.light.brand : Colors.light.textSecondary} />
-            <Text style={[styles.statLabel, isThisMonthSelected && styles.statLabelActive]}>
+          <View className="flex-row items-center mb-xs gap-1.5">
+            <Calendar
+              size={12}
+              color={isThisMonthSelected ? theme.brand : theme.textSecondary}
+            />
+            <Text
+              className={cn(
+                'text-caption font-semibold',
+                isThisMonthSelected ? 'text-brand font-bold' : 'text-foreground-secondary'
+              )}
+            >
               This Month
             </Text>
-            {isThisMonthSelected && <View style={styles.activeDot} />}
+            {isThisMonthSelected ? (
+              <View className="w-1.5 h-1.5 rounded-full bg-brand ml-0.5" />
+            ) : null}
           </View>
-          <Text style={[styles.statValue, isThisMonthSelected && { color: Colors.light.brand }]}>
-            {formatCurrency(thisMonthAmount)}
-          </Text>
+          <Money
+            amount={thisMonthAmount}
+            className={cn(
+              'text-financial-medium',
+              isThisMonthSelected ? 'text-brand' : 'text-foreground'
+            )}
+          />
         </Pressable>
 
-        <View style={styles.divider} />
+        <View className="w-px bg-border my-xs" />
 
         <Pressable
-          style={({ pressed }) => [
-            styles.statItem,
-            isPendingSelected && styles.statItemPendingActive,
-            pressed && styles.pressedState,
-          ]}
+          className={cn(
+            'flex-1 py-2.5 px-3.5 rounded-md active:opacity-pressed',
+            isPendingSelected && 'bg-surface border border-error shadow-sm'
+          )}
           onPress={onPressPending}
         >
-          <View style={styles.statLabelRow}>
-            <Clock size={12} color={isPendingSelected ? Colors.light.error : Colors.light.textSecondary} />
-            <Text style={[styles.statLabel, isPendingSelected && { color: Colors.light.error, fontWeight: '700' }]}>
+          <View className="flex-row items-center mb-xs gap-1.5">
+            <Clock
+              size={12}
+              color={isPendingSelected ? theme.error : theme.textSecondary}
+            />
+            <Text
+              className={cn(
+                'text-caption font-semibold',
+                isPendingSelected ? 'text-error font-bold' : 'text-foreground-secondary'
+              )}
+            >
               Pending
             </Text>
-            {isPendingSelected && <View style={[styles.activeDot, { backgroundColor: Colors.light.error }]} />}
+            {isPendingSelected ? (
+              <View className="w-1.5 h-1.5 rounded-full bg-error ml-0.5" />
+            ) : null}
           </View>
-          <Text style={[styles.statValue, { color: Colors.light.error }]}>
-            {formatCurrency(pendingAmount)}
-          </Text>
+          <Money amount={pendingAmount} className="text-financial-medium text-error" />
         </Pressable>
       </View>
-    </View>
+    </Card>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    backgroundColor: Colors.light.surface,
-    borderRadius: Radius.lg,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    ...Shadows.md,
-    marginBottom: Spacing.lg,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 16,
-  },
-  totalPressable: {
-    gap: 4,
-  },
-  title: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.light.textSecondary,
-    letterSpacing: 0.6,
-  },
-  totalValue: {
-    fontSize: 30,
-    fontWeight: '700',
-    color: Colors.light.text,
-    letterSpacing: -0.8,
-  },
-  sitesBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.light.brandBg,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radius.full,
-  },
-  sitesBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.light.brand,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.light.background,
-    borderRadius: Radius.lg,
-    padding: 6,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  statItem: {
-    flex: 1,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: Radius.md,
-  },
-  statItemActive: {
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.brand,
-    elevation: 2,
-    shadowColor: Colors.light.brand,
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-  },
-  statItemPendingActive: {
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.error,
-    elevation: 2,
-    shadowColor: Colors.light.error,
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-  },
-  statLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-    gap: 5,
-  },
-  statLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.light.textSecondary,
-  },
-  statLabelActive: {
-    color: Colors.light.brand,
-    fontWeight: '700',
-  },
-  activeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.light.brand,
-    marginLeft: 2,
-  },
-  statValue: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Colors.light.text,
-  },
-  divider: {
-    width: 1,
-    backgroundColor: Colors.light.border,
-    marginVertical: 4,
-  },
-  pressedState: {
-    opacity: 0.7,
-  },
-});

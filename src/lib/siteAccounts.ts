@@ -11,9 +11,21 @@ import {
   fromPaise,
   resolveMaterialTotalCost,
   roundCurrency,
+  subtractCurrency,
   toPaise,
 } from '@/lib/finance';
-import { calculateRecordLaborCost } from '@/lib/laborShifts';
+import {
+  ALL_LABOR_TRADES,
+  WORKER_ROLES,
+  calculateRecordLaborCost,
+  getCustomWorkShifts,
+  getRecordRoleCount,
+  getRecordRoleRawRate,
+  getRecordRoleShifts,
+  readCustomWorkEntries,
+  readLumpSumEntries,
+  type TradeKey,
+} from '@/lib/laborShifts';
 import { normalizeExpenseDateStr } from '@/lib/dateUtils';
 
 export const SITE_ACCOUNT_ENTRY_KINDS: readonly ExpenseEntryKind[] = [
@@ -54,6 +66,17 @@ export type UnifiedLedgerEntryKind =
   | 'labour_wages'
   | 'material_legacy';
 
+export interface LabourLedgerMeta {
+  workKey: string;
+  workLabel: string;
+  workersCount: number;
+  shifts: number;
+  rate: number | null;
+  isLumpSum: boolean;
+  shiftLabel?: string;
+  workDate: string;
+}
+
 export interface UnifiedLedgerItem {
   id: string;
   source: UnifiedLedgerSource;
@@ -75,12 +98,17 @@ export interface UnifiedLedgerItem {
   costImpact: number;
   isHistoricalLegacy: boolean;
   deduplicatedReason: string | null;
+  labourMeta?: LabourLedgerMeta;
 }
 
 export interface SiteAccountSummary {
   paymentIn: number;
   paymentOut: number;
   balance: number;
+  budget: {
+    projectBudget: number;
+    remainingBudget: number;
+  };
   projectCost: {
     total: number;
     materials: number;
@@ -380,6 +408,161 @@ export function mapMaterialToLedgerItem(row: MaterialRow): UnifiedLedgerItem {
 }
 
 /**
+ * Maps a daily labour attendance record into date-wise, work-wise ledger items
+ * (standard roles, lump-sum trades, and custom work entries) without creating duplicate expenses.
+ */
+export function mapLaborDailyToLedgerItems(row: SiteLaborDailyRow): UnifiedLedgerItem[] {
+  const date = normalizeExpenseDateStr(row.work_date) || row.work_date;
+  const lumpSums = readLumpSumEntries(row);
+  const overriddenRoleKeys = new Set<string>();
+
+  for (const trade of ALL_LABOR_TRADES) {
+    if (!trade.supportsLumpSum) continue;
+    if (lumpSums[trade.key]?.enabled) {
+      for (const rk of trade.roleKeys) {
+        overriddenRoleKeys.add(rk);
+      }
+    }
+  }
+
+  const items: UnifiedLedgerItem[] = [];
+
+  for (const role of WORKER_ROLES) {
+    if (overriddenRoleKeys.has(role.key)) continue;
+    const rawCount = getRecordRoleCount(row, role.key);
+    const workersCount = Number.isFinite(rawCount) && rawCount >= 0 ? Math.trunc(rawCount) : 0;
+    const shifts = roundCurrency(getRecordRoleShifts(row, role.key));
+    const rawRate = getRecordRoleRawRate(row, role.key);
+    const rate = Number.isFinite(rawRate) && rawRate >= 0 ? roundCurrency(rawRate) : 0;
+    const amount = roundCurrency(shifts * rate);
+
+    if (workersCount <= 0 && shifts <= 0 && amount <= 0) continue;
+
+    items.push({
+      id: `site_labor_daily:${row.id}:role:${role.key}`,
+      source: 'site_labor_daily',
+      sourceId: row.id,
+      siteId: row.site_id,
+      ownerId: row.owner_id,
+      date,
+      description: role.label,
+      entryKind: 'labour_wages',
+      entryMode: 'quantity_rate',
+      quantity: shifts,
+      unit: 'Shifts',
+      rate,
+      amount,
+      supplierName: null,
+      category: 'Labour',
+      cashImpact: 'none',
+      cashAmount: 0,
+      costImpact: amount,
+      isHistoricalLegacy: true,
+      deduplicatedReason: null,
+      labourMeta: {
+        workKey: role.key,
+        workLabel: role.label,
+        workersCount,
+        shifts,
+        rate,
+        isLumpSum: false,
+        workDate: date,
+      },
+    });
+  }
+
+  for (const trade of ALL_LABOR_TRADES) {
+    if (!trade.supportsLumpSum) continue;
+    const entry = lumpSums[trade.key as TradeKey];
+    if (!entry?.enabled) continue;
+    const workersCount = Math.max(0, Math.trunc(Number(entry.persons) || 0));
+    const amount = roundCurrency(Number(entry.amount) || 0);
+    if (workersCount <= 0 && amount <= 0) continue;
+
+    const shifts =
+      Number(entry.labourDays) > 0
+        ? roundCurrency(Number(entry.labourDays))
+        : roundCurrency((Number(entry.shift) || 1) * workersCount);
+
+    items.push({
+      id: `site_labor_daily:${row.id}:lump_sum:${trade.key}`,
+      source: 'site_labor_daily',
+      sourceId: row.id,
+      siteId: row.site_id,
+      ownerId: row.owner_id,
+      date,
+      description: `${trade.label} (Lump Sum)`,
+      entryKind: 'labour_wages',
+      entryMode: 'lump_sum',
+      quantity: workersCount > 0 ? workersCount : null,
+      unit: workersCount > 0 ? 'Workers' : null,
+      rate: null,
+      amount,
+      supplierName: null,
+      category: 'Labour',
+      cashImpact: 'none',
+      cashAmount: 0,
+      costImpact: amount,
+      isHistoricalLegacy: true,
+      deduplicatedReason: null,
+      labourMeta: {
+        workKey: trade.key,
+        workLabel: `${trade.label} (Lump Sum)`,
+        workersCount,
+        shifts,
+        rate: null,
+        isLumpSum: true,
+        shiftLabel: entry.shift,
+        workDate: date,
+      },
+    });
+  }
+
+  for (const cw of readCustomWorkEntries(row)) {
+    const workersCount = Math.max(0, Math.trunc(Number(cw.count) || 0));
+    const shifts = roundCurrency(getCustomWorkShifts(cw));
+    const rate = Number.isFinite(Number(cw.rate)) && Number(cw.rate) >= 0 ? roundCurrency(Number(cw.rate)) : 0;
+    const amount = roundCurrency(shifts * rate);
+
+    if (workersCount <= 0 && shifts <= 0 && amount <= 0) continue;
+
+    items.push({
+      id: `site_labor_daily:${row.id}:${cw.key}`,
+      source: 'site_labor_daily',
+      sourceId: row.id,
+      siteId: row.site_id,
+      ownerId: row.owner_id,
+      date,
+      description: cw.name,
+      entryKind: 'labour_wages',
+      entryMode: 'quantity_rate',
+      quantity: shifts,
+      unit: 'Shifts',
+      rate,
+      amount,
+      supplierName: null,
+      category: 'Labour',
+      cashImpact: 'none',
+      cashAmount: 0,
+      costImpact: amount,
+      isHistoricalLegacy: true,
+      deduplicatedReason: null,
+      labourMeta: {
+        workKey: cw.key,
+        workLabel: cw.name,
+        workersCount,
+        shifts,
+        rate,
+        isLumpSum: false,
+        workDate: date,
+      },
+    });
+  }
+
+  return items;
+}
+
+/**
  * Maps a daily labour attendance record (calculated wages) separately from salary payments.
  */
 export function mapLaborDailyToLedgerItem(row: SiteLaborDailyRow): UnifiedLedgerItem {
@@ -387,13 +570,13 @@ export function mapLaborDailyToLedgerItem(row: SiteLaborDailyRow): UnifiedLedger
   const date = normalizeExpenseDateStr(row.work_date) || row.work_date;
 
   return {
-    id: `site_labor_daily:${row.id}`,
+    id: `site_labor_daily:${row.site_id}:${date}`,
     source: 'site_labor_daily',
     sourceId: row.id,
     siteId: row.site_id,
     ownerId: row.owner_id,
     date,
-    description: 'Daily Labour Attendance Wages',
+    description: 'Labour',
     entryKind: 'labour_wages',
     entryMode: 'lump_sum',
     quantity: null,
@@ -401,13 +584,80 @@ export function mapLaborDailyToLedgerItem(row: SiteLaborDailyRow): UnifiedLedger
     rate: null,
     amount,
     supplierName: null,
-    category: 'Labor',
+    category: 'Labour',
     cashImpact: 'none',
     cashAmount: 0,
     costImpact: amount,
     isHistoricalLegacy: true,
     deduplicatedReason: null,
   };
+}
+
+/**
+ * Aggregates all daily labour attendance wages into a single "Labour" ledger entry
+ * per date and site without duplicating database records or altering wage calculations.
+ */
+export function aggregateDailyLaborToLedgerItems(
+  laborRows: readonly SiteLaborDailyRow[],
+  siteId?: string,
+): UnifiedLedgerItem[] {
+  const grouped = new Map<
+    string,
+    {
+      firstRow: SiteLaborDailyRow;
+      siteId: string;
+      date: string;
+      totalPaise: number;
+    }
+  >();
+
+  for (const row of laborRows) {
+    if (siteId && row.site_id !== siteId) continue;
+    const date = normalizeExpenseDateStr(row.work_date) || row.work_date;
+    const key = `${row.site_id}::${date}`;
+    const rowCostPaise = toPaise(roundCurrency(calculateRecordLaborCost(row)));
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.totalPaise += rowCostPaise;
+    } else {
+      grouped.set(key, {
+        firstRow: row,
+        siteId: row.site_id,
+        date,
+        totalPaise: rowCostPaise,
+      });
+    }
+  }
+
+  const items: UnifiedLedgerItem[] = [];
+  for (const group of grouped.values()) {
+    const totalAmount = fromPaise(group.totalPaise);
+    if (totalAmount <= 0) continue;
+    items.push({
+      id: `site_labor_daily:${group.siteId}:${group.date}`,
+      source: 'site_labor_daily',
+      sourceId: group.firstRow.id,
+      siteId: group.siteId,
+      ownerId: group.firstRow.owner_id,
+      date: group.date,
+      description: 'Labour',
+      entryKind: 'labour_wages',
+      entryMode: 'lump_sum',
+      quantity: null,
+      unit: null,
+      rate: null,
+      amount: totalAmount,
+      supplierName: null,
+      category: 'Labour',
+      cashImpact: 'none',
+      cashAmount: 0,
+      costImpact: totalAmount,
+      isHistoricalLegacy: true,
+      deduplicatedReason: null,
+    });
+  }
+
+  return items;
 }
 
 /**
@@ -474,10 +724,7 @@ export function buildUnifiedLedgerEntries(params: {
     items.push(mapMaterialToLedgerItem(row));
   }
 
-  for (const row of laborRows) {
-    if (siteId && row.site_id !== siteId) continue;
-    items.push(mapLaborDailyToLedgerItem(row));
-  }
+  items.push(...aggregateDailyLaborToLedgerItems(laborRows, siteId));
 
   for (const row of cashTransactions) {
     if (siteId && row.site_id !== siteId) continue;
@@ -488,7 +735,8 @@ export function buildUnifiedLedgerEntries(params: {
     if (a.date !== b.date) return a.date > b.date ? -1 : 1;
     const priorityDiff = SOURCE_SORT_PRIORITY[a.source] - SOURCE_SORT_PRIORITY[b.source];
     if (priorityDiff !== 0) return priorityDiff;
-    return a.sourceId > b.sourceId ? -1 : a.sourceId < b.sourceId ? 1 : 0;
+    if (a.sourceId !== b.sourceId) return a.sourceId > b.sourceId ? -1 : 1;
+    return a.id > b.id ? 1 : a.id < b.id ? -1 : 0;
   });
 }
 
@@ -498,6 +746,7 @@ export function buildUnifiedLedgerEntries(params: {
  */
 export function computeSiteAccountSummary(params: {
   siteId?: string;
+  projectBudget?: number | null;
   expenses?: readonly ExpenseRow[];
   materials?: readonly MaterialRow[];
   laborRows?: readonly SiteLaborDailyRow[];
@@ -546,13 +795,25 @@ export function computeSiteAccountSummary(params: {
   const labourNetBalancePaise = labourWagesPaise - totalLabourPaidPaise;
   const unpaidLabourWagesPaise = Math.max(0, labourNetBalancePaise);
   const totalProjectCostPaise = materialsCostPaise + expensesCostPaise + labourWagesPaise;
+  const totalProjectCost = fromPaise(totalProjectCostPaise);
+  const resolvedProjectBudget =
+    params.projectBudget !== null &&
+    params.projectBudget !== undefined &&
+    Number.isFinite(Number(params.projectBudget))
+      ? roundCurrency(Number(params.projectBudget))
+      : 0;
+  const remainingBudget = subtractCurrency(resolvedProjectBudget, totalProjectCost);
 
   return {
     paymentIn: fromPaise(paymentInPaise),
     paymentOut: fromPaise(paymentOutPaise),
     balance: fromPaise(paymentInPaise - paymentOutPaise),
+    budget: {
+      projectBudget: resolvedProjectBudget,
+      remainingBudget,
+    },
     projectCost: {
-      total: fromPaise(totalProjectCostPaise),
+      total: totalProjectCost,
       materials: fromPaise(materialsCostPaise),
       expenses: fromPaise(expensesCostPaise),
       labourWages: fromPaise(labourWagesPaise),

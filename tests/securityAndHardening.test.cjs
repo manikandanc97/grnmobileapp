@@ -322,11 +322,17 @@ test('Batch 4: buildWeeklySalaryCsvRows filters rows by tradeFilter and validate
     '@/lib/dateUtils': dateUtils,
     '@/lib/exportUtils': exportUtils,
   });
+  const siteAccounts = loadTs('src/lib/siteAccounts.ts', {
+    '@/lib/finance': finance,
+    '@/lib/laborShifts': laborShifts,
+    '@/lib/dateUtils': dateUtils,
+  });
   const reportsCalcs = loadTs('src/lib/reportsCalculations.ts', {
     '@/lib/laborShifts': laborShifts,
     '@/lib/finance': finance,
     '@/lib/dateUtils': dateUtils,
     '@/lib/exportUtils': exportUtils,
+    '@/lib/siteAccounts': siteAccounts,
   });
 
   const weekDates = weeklyCalcs.buildWeekDates(new Date(2026, 11, 7));
@@ -359,15 +365,11 @@ test('Batch 4: buildWeeklySalaryCsvRows filters rows by tradeFilter and validate
   assert.equal(reportsCalcs.validateReportDateRange('2026-12-01', '2026-12-10').valid, true);
 });
 
-// 7. Notification unread-count deduplication & CashBook/Expenses latest-request-wins structural verification
-test('Batch 4: NotificationProvider deduplicates Realtime + DataSync events and useCashBook/useExpenses use latest-request-wins', () => {
+// 7. Notification unread-count deduplication & Expenses latest-request-wins structural verification
+test('Batch 4: NotificationProvider deduplicates Realtime + DataSync events and useExpenses uses latest-request-wins', () => {
   const notifSrc = fs.readFileSync(path.join(ROOT, 'src/providers/NotificationProvider.tsx'), 'utf8');
   assert.ok(notifSrc.includes('seenNotificationIdsRef'));
   assert.ok(notifSrc.includes('upsertIncomingNotification'));
-
-  const cashHookSrc = fs.readFileSync(path.join(ROOT, 'src/hooks/useCashBook.ts'), 'utf8');
-  assert.equal(cashHookSrc.includes('isFetchingRef'), false);
-  assert.ok(cashHookSrc.includes('requestIdRef'));
 
   const expHookSrc = fs.readFileSync(path.join(ROOT, 'src/hooks/useExpenses.ts'), 'utf8');
   assert.equal(expHookSrc.includes('isFetchingRef'), false);
@@ -892,16 +894,12 @@ test('Batch 6: paginated hooks and screens wire cursor pagination and partial-ca
   assert.match(readText('src/hooks/useSites.ts'), /getSitesPage/);
   assert.match(readText('src/hooks/useMaterials.ts'), /getMaterialsPage/);
   assert.match(readText('src/hooks/useExpenses.ts'), /getExpensesPage/);
-  assert.match(readText('src/hooks/useCashBook.ts'), /getCashTransactionsPage/);
-  assert.match(readText('src/hooks/useCashBook.ts'), /hasFilters\s*\|\|\s*txRes\.isPartialCache/);
   assert.match(readText('src/providers/NotificationProvider.tsx'), /getNotificationsPage/);
 
-  assert.match(readText('src/app/(app)/sites/index.tsx'), /useSites\(\{\s*paginated:\s*true/);
+  assert.match(readText('src/app/(app)/(tabs)/sites.tsx'), /useSites\(\{\s*paginated:\s*true/);
   assert.match(readText('src/app/(app)/expenses/index.tsx'), /useExpenses\(siteId,\s*\{\s*paginated:\s*true/);
-  assert.match(readText('src/app/(app)/cash-book/index.tsx'), /useCashBook\(siteId,\s*filters,\s*\{\s*paginated:\s*true/);
   assert.match(readText('src/app/(app)/materials/index.tsx'), /paginated:\s*activeTab === 'history'/);
   assert.match(readText('src/app/(app)/more/notifications.tsx'), /loadMore/);
-  assert.match(readText('src/app/(app)/search.tsx'), /loadMoreResults/);
 });
 
 test('Batch 6: unused expo-symbols removed and no allowFontScaling=false or console.log in src', () => {
@@ -1369,12 +1367,11 @@ test('Phase 6: getMaterialById returns null when record is missing', async () =>
   assert.equal(result, null);
 });
 
-test('Phase 6: Smart Search scopes materials and expenses to non-deleted sites', () => {
-  const searchSource = fs.readFileSync(path.join(ROOT, 'src/app/(app)/search.tsx'), 'utf8');
-  const innerJoinMatches = searchSource.match(/sites!inner\(name,\s*deleted_at\)/g) || [];
-  const deletedAtFilterMatches = searchSource.match(/\.is\('sites\.deleted_at',\s*null\)/g) || [];
-  assert.equal(innerJoinMatches.length, 3, 'All 3 search tabs must inner-join sites with deleted_at');
-  assert.equal(deletedAtFilterMatches.length, 3, 'All 3 search tabs must filter sites.deleted_at IS NULL');
+test('Phase 6: Smart Search scopes materials, expenses, and labor to non-deleted sites', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'src/components/search/SmartSearchView.tsx'), 'utf8');
+  assert.match(source, /activeSiteIds\.has\(e\.site_id\)/);
+  assert.match(source, /activeSiteIds\.has\(m\.siteId\)/);
+  assert.match(source, /activeSiteIds\.has\(l\.site_id\)/);
 });
 
 test('Phase 6: AuthProvider clears state on account switch and handles getSession errors', () => {
@@ -1384,8 +1381,8 @@ test('Phase 6: AuthProvider clears state on account switch and handles getSessio
   assert.ok(source.includes('.catch('));
 });
 
-test('Phase 6: useSiteOperationsModals rejects negative material unit price', () => {
-  const source = fs.readFileSync(path.join(ROOT, 'src/hooks/useSiteOperationsModals.ts'), 'utf8');
-  assert.ok(source.includes('isNaN(price) || price < 0'), 'Must validate non-negative unit price');
+test('Phase 6: MaterialForm rejects negative material unit price', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'src/components/forms/MaterialForm.tsx'), 'utf8');
+  assert.ok(source.includes('priceVal < 0'), 'Must validate non-negative unit price');
 });
 })();

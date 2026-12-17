@@ -51,6 +51,8 @@ const ENTITY_LABELS: Record<EntityType, string> = {
   site_labor: 'Daily Labour',
   site_cash: 'Cash Book',
   notifications: 'Notifications',
+  site_salary_settings: 'Salary Settings',
+  weekly_labour_settlements: 'Weekly Salary Settlement',
 };
 
 export function formatEntityModule(entityType: EntityType): string {

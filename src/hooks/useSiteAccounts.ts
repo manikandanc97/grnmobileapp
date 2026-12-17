@@ -261,6 +261,8 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
 
   return {
     entries: paginated.items,
+    allEntries,
+    filteredEntries,
     totalEntriesCount: paginated.totalCount,
     allEntriesCount: allEntries.length,
     hasMore: paginated.hasMore,

@@ -10,7 +10,7 @@ export default function Index() {
   useEffect(() => {
     if (!loading) {
       if (session) {
-        router.replace('/(app)');
+        router.replace('/(app)/(tabs)');
       } else {
         router.replace('/(auth)');
       }

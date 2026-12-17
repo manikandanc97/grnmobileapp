@@ -1,416 +1,344 @@
-import React, { useState, useMemo } from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import React, { useMemo } from 'react';
+import { View, Pressable } from 'react-native';
 import {
-  Users,
-  Boxes,
-  Building2,
+  Wallet,
   ReceiptIndianRupee,
+  PiggyBank,
   ChevronRight,
-  ChevronDown,
-  Calendar,
-  Check,
 } from 'lucide-react-native';
-import { DashboardMetrics, DashboardPeriod } from '@/services/dashboard';
+import { Card } from '@/components/primitives/card';
+import { Text } from '@/components/primitives/text';
+import {
+  DashboardMetrics,
+  computeLifetimeBudgetOverview,
+  computeSiteStatusCounts,
+} from '@/services/dashboard';
+import { SiteRow } from '@/types/database';
 import { formatCurrency } from '@/lib/finance';
-import { DonutChart } from '@/components/ui/DonutChart';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
-import { CardTokens, Colors, LayoutTokens, Spacing, Radius, Typography, Shadows, TouchTargets } from '@/constants/theme';
-
-export type DashboardCardTarget = 'labor' | 'materials' | 'sites' | 'expenses';
+import { DonutChart, DonutChartSlice } from '@/components/ui/DonutChart';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 
 interface Props {
   metricsData?: DashboardMetrics | null;
-  period: DashboardPeriod;
-  onPeriodChange: (period: DashboardPeriod) => void;
-  onCardPress?: (target: DashboardCardTarget) => void;
-  onViewAllOverview?: () => void;
+  rawSites?: readonly SiteRow[];
+  onStatusPress?: (status: string) => void;
+  onViewAllSites?: () => void;
 }
 
-const PERIOD_OPTIONS: { key: DashboardPeriod; label: string }[] = [
-  { key: 'today', label: 'Today' },
-  { key: 'week', label: 'This Week' },
-  { key: 'month', label: 'This Month' },
-  { key: 'all', label: 'All Time' },
-];
-
-const CHART_PALETTE = [
-  Colors.light.brand,
-  Colors.light.accent,
-  Colors.light.success,
-  Colors.light.textSecondary,
-  Colors.light.borderStrong,
-];
+function getStatusColor(status: string, theme: ReturnType<typeof useTheme>): string {
+  switch (status) {
+    case 'In Progress':
+      return theme.brand;
+    case 'Completed':
+      return theme.success;
+    case 'On Hold':
+      return theme.accent;
+    case 'Delayed':
+      return theme.error;
+    case 'Finishing':
+      return theme.warning;
+    case 'On Track':
+      return theme.primaryPressed;
+    default:
+      return theme.textSecondary;
+  }
+}
 
 export function OverviewSection({
   metricsData,
-  period,
-  onPeriodChange,
-  onCardPress,
-  onViewAllOverview,
+  rawSites,
+  onStatusPress,
+  onViewAllSites,
 }: Props) {
-  const [periodModalVisible, setPeriodModalVisible] = useState(false);
+  const theme = useTheme();
+  const fallbackBudget = useMemo(() => {
+    if (metricsData && typeof metricsData.totalBudget === 'number') return null;
+    if (!rawSites) return null;
+    return computeLifetimeBudgetOverview(rawSites, metricsData?.totalExpense ?? 0);
+  }, [metricsData, rawSites]);
 
-  const currentPeriodLabel =
-    PERIOD_OPTIONS.find((p) => p.key === period)?.label || 'All Time';
+  const fallbackStatusCounts = useMemo(() => {
+    if (metricsData && Array.isArray(metricsData.statusCounts)) return null;
+    if (!rawSites) return null;
+    return computeSiteStatusCounts(rawSites);
+  }, [metricsData, rawSites]);
 
-  const { siteSlices, totalSiteCost } = useMemo(() => {
-    const breakdown = metricsData?.siteBreakdown || [];
-    const slices = breakdown.slice(0, 2).map((item, idx) => ({
-      label: item.siteName,
-      value: item.totalCost,
-      color: CHART_PALETTE[idx % CHART_PALETTE.length],
-      formattedValue: formatCurrency(item.totalCost),
-    }));
+  const totalBudget = metricsData?.totalBudget ?? fallbackBudget?.totalBudget ?? 0;
+  const totalExpense = metricsData?.totalExpense ?? fallbackBudget?.totalExpense ?? 0;
+  const remainingBudget =
+    metricsData?.remainingBudget !== undefined
+      ? metricsData.remainingBudget
+      : (fallbackBudget?.remainingBudget ?? null);
+  const utilizationPercent =
+    metricsData?.utilizationPercent !== undefined
+      ? metricsData.utilizationPercent
+      : (fallbackBudget?.utilizationPercent ?? null);
+  const isOverBudget = metricsData?.isOverBudget ?? fallbackBudget?.isOverBudget ?? false;
+  const budgetCoverage = metricsData?.budgetCoverage ?? fallbackBudget?.budgetCoverage ?? 'none';
+  const totalProjects = metricsData?.totalProjects ?? rawSites?.length ?? 0;
+  const sitesWithBudgetCount =
+    metricsData?.sitesWithBudgetCount ?? fallbackBudget?.sitesWithBudgetCount ?? 0;
+  const unbudgetedCount =
+    (metricsData?.missingBudgetCount ?? fallbackBudget?.missingBudgetCount ?? 0) +
+    (metricsData?.zeroBudgetCount ?? fallbackBudget?.zeroBudgetCount ?? 0);
+  const resolvedStatusCounts = useMemo(
+    () => metricsData?.statusCounts ?? fallbackStatusCounts ?? [],
+    [metricsData?.statusCounts, fallbackStatusCounts],
+  );
 
-    const otherTotal = breakdown
-      .slice(2)
-      .reduce((sum, item) => sum + item.totalCost, 0);
-    if (otherTotal > 0) {
-      slices.push({
-        label: 'Others',
-        value: otherTotal,
-        color: CHART_PALETTE[4],
-        formattedValue: formatCurrency(otherTotal),
-      });
+  const utilizationColor =
+    utilizationPercent === null
+      ? theme.textMuted
+      : utilizationPercent >= 100
+        ? theme.error
+        : utilizationPercent >= 80
+          ? theme.warning
+          : theme.brand;
+
+  const utilizationTextClass =
+    utilizationPercent === null
+      ? 'text-muted'
+      : utilizationPercent >= 100
+        ? 'text-error'
+        : utilizationPercent >= 80
+          ? 'text-warning'
+          : 'text-brand';
+
+  const utilizationDisplay =
+    utilizationPercent !== null
+      ? `${utilizationPercent.toFixed(1).replace(/\.0$/, '')}%`
+      : '—';
+
+  const progressWidthPercent =
+    utilizationPercent !== null ? Math.min(100, Math.max(0, utilizationPercent)) : 0;
+
+  const budgetSubtext = useMemo(() => {
+    if (!metricsData) return 'Loading...';
+    if (totalProjects === 0) return 'No accessible sites';
+    if (budgetCoverage === 'none') return 'No site budgets set';
+    if (budgetCoverage === 'partial') {
+      return `${sitesWithBudgetCount} of ${totalProjects} sites budgeted`;
     }
+    return `Across all ${totalProjects} site${totalProjects === 1 ? '' : 's'}`;
+  }, [metricsData, totalProjects, budgetCoverage, sitesWithBudgetCount]);
 
-    const total = breakdown.reduce((sum, s) => sum + s.totalCost, 0);
-    return { siteSlices: slices, totalSiteCost: total };
-  }, [metricsData?.siteBreakdown]);
+  const remainingDisplay = useMemo(() => {
+    if (!metricsData) {
+      return { value: '—', sub: 'Loading...', isError: false, isMuted: true };
+    }
+    if (budgetCoverage === 'complete' && remainingBudget !== null) {
+      if (isOverBudget) {
+        return {
+          value: formatCurrency(remainingBudget),
+          sub: `Over by ${formatCurrency(Math.abs(remainingBudget))}`,
+          isError: true,
+          isMuted: false,
+        };
+      }
+      return {
+        value: formatCurrency(remainingBudget),
+        sub: 'Available balance',
+        isError: false,
+        isMuted: false,
+      };
+    }
+    if (budgetCoverage === 'partial') {
+      return {
+        value: '—',
+        sub: `${unbudgetedCount} site${unbudgetedCount === 1 ? '' : 's'} unbudgeted`,
+        isError: false,
+        isMuted: true,
+      };
+    }
+    return {
+      value: '—',
+      sub: 'Budget not set',
+      isError: false,
+      isMuted: true,
+    };
+  }, [metricsData, budgetCoverage, remainingBudget, isOverBudget, unbudgetedCount]);
+
+  const statusSlices: DonutChartSlice[] = useMemo(() => {
+    return resolvedStatusCounts
+      .filter((item) => item.count > 0)
+      .map((item) => ({
+        label: item.status,
+        value: item.count,
+        color: getStatusColor(item.status, theme),
+        formattedValue: String(item.count),
+      }));
+  }, [resolvedStatusCounts, theme]);
 
   return (
-    <View style={styles.container}>
-      {/* Title + Period Select */}
-      <View style={styles.topRow}>
-        <Text style={styles.heading}>Dashboard</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Select period, currently ${currentPeriodLabel}`}
-          onPress={() => setPeriodModalVisible(true)}
-          style={({ pressed }) => [styles.periodSelect, pressed && styles.pressed]}
+    <View className="px-screen-x pt-md gap-smd">
+      {/* Section Heading */}
+      <View className="flex-row items-center justify-between gap-sm">
+        <Text variant="h2">Financial Overview</Text>
+        <View className="px-sm py-xs rounded-full bg-brand-bg border border-border">
+          <Text className="text-caption font-semibold text-brand">All Sites • Lifetime</Text>
+        </View>
+      </View>
+
+      {/* 1. Full-width Total Project Budget Card */}
+      <Card className="gap-sm border-l-4 border-l-brand">
+        <View className="flex-row items-center gap-sm">
+          <View className="w-7 h-7 rounded-sm bg-brand-bg items-center justify-center">
+            <Wallet size={16} color={theme.brand} />
+          </View>
+          <View className="flex-1 min-w-0">
+            <Text className="text-secondary font-bold text-foreground shrink">Total Project Budget</Text>
+            <Text className="text-caption text-foreground-secondary" numberOfLines={1}>
+              {budgetSubtext}
+            </Text>
+          </View>
+        </View>
+
+        <Text
+          className="text-2xl font-bold tabular-nums text-foreground"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.65}
         >
-          <Calendar size={14} color={Colors.light.brand} />
-          <Text style={styles.periodSelectText}>{currentPeriodLabel}</Text>
-          <ChevronDown size={15} color={Colors.light.brand} />
-        </Pressable>
+          {metricsData ? formatCurrency(totalBudget) : '—'}
+        </Text>
+
+        <View className="gap-1.5 mt-0.5">
+          <View className="flex-row items-center justify-between">
+            <Text className="text-caption font-semibold text-foreground-secondary">
+              Budget Utilization
+            </Text>
+            <Text className={cn('text-caption font-bold tabular-nums', utilizationTextClass)}>
+              {utilizationDisplay}
+            </Text>
+          </View>
+          <View className="h-2 rounded-full bg-surface-muted overflow-hidden">
+            <View
+              className="h-full rounded-full"
+              style={{
+                width: `${progressWidthPercent}%`,
+                backgroundColor: utilizationColor,
+              }}
+            />
+          </View>
+        </View>
+      </Card>
+
+      {/* 2. Two-column Row: Total Expense (left) & Remaining Budget (right) */}
+      <View className="flex-row gap-smd">
+        <Card className="flex-1 min-w-0 gap-1.5 border-l-4 border-l-accent">
+          <View className="flex-row items-center gap-sm">
+            <View className="w-7 h-7 rounded-sm bg-accent-bg items-center justify-center">
+              <ReceiptIndianRupee size={16} color={theme.accentInk} />
+            </View>
+            <Text className="text-secondary font-bold text-foreground shrink" numberOfLines={1}>
+              Total Expense
+            </Text>
+          </View>
+          <Text
+            className="text-financial-large text-foreground mt-0.5"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.65}
+          >
+            {metricsData ? formatCurrency(totalExpense) : '—'}
+          </Text>
+          <Text className="text-caption text-foreground-secondary" numberOfLines={1}>
+            Lifetime site cost
+          </Text>
+        </Card>
+
+        <Card
+          className={cn(
+            'flex-1 min-w-0 gap-1.5 border-l-4',
+            remainingDisplay.isError ? 'border-l-error' : 'border-l-success'
+          )}
+        >
+          <View className="flex-row items-center gap-sm">
+            <View
+              className={cn(
+                'w-7 h-7 rounded-sm items-center justify-center',
+                remainingDisplay.isError ? 'bg-error-bg' : 'bg-success-bg'
+              )}
+            >
+              <PiggyBank
+                size={16}
+                color={remainingDisplay.isError ? theme.error : theme.success}
+              />
+            </View>
+            <Text className="text-secondary font-bold text-foreground shrink" numberOfLines={1}>
+              Remaining Budget
+            </Text>
+          </View>
+          <Text
+            className={cn(
+              'text-financial-large text-foreground mt-0.5',
+              remainingDisplay.isError && 'text-error',
+              remainingDisplay.isMuted && 'text-muted'
+            )}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.65}
+          >
+            {remainingDisplay.value}
+          </Text>
+          <Text
+            className={cn(
+              'text-caption text-foreground-secondary',
+              remainingDisplay.isError && 'text-error'
+            )}
+            numberOfLines={1}
+          >
+            {remainingDisplay.sub}
+          </Text>
+        </Card>
       </View>
 
-      {/* 2x2 Summary Grid */}
-      <View style={styles.grid}>
-        <View style={styles.gridRow}>
-          {/* Labour */}
+      {/* 3. Project Overview — Status Donut Chart */}
+      <Card className="gap-sm">
+        <View className="flex-row items-center justify-between">
+          <Text className="text-card-title text-foreground">Project Overview</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Labour module"
-            onPress={() => onCardPress?.('labor')}
-            style={({ pressed }) => [styles.card, styles.cardBrandTint, pressed && styles.pressed]}
+            accessibilityLabel="View all sites"
+            onPress={onViewAllSites}
+            className="flex-row items-center gap-0.5 min-h-touch-min px-1.5 active:opacity-pressed"
           >
-            <View style={styles.cardHeader}>
-              <View style={[styles.iconPill, { backgroundColor: Colors.light.brandBg }]}>
-                <Users size={16} color={Colors.light.brand} />
-              </View>
-              <Text style={styles.cardTitle}>Labour</Text>
-            </View>
-            <Text style={styles.cardValue} numberOfLines={1} adjustsFontSizeToFit>
-              {metricsData ? formatCurrency(metricsData.laborCost) : '—'}
-            </Text>
-            <Text style={styles.cardSub} numberOfLines={1}>
-              {metricsData
-                ? `${metricsData.laborWorkerDays} worker-days • ${metricsData.totalActiveLabor} today`
-                : 'Loading...'}
-            </Text>
-          </Pressable>
-
-          {/* Materials */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Materials module"
-            onPress={() => onCardPress?.('materials')}
-            style={({ pressed }) => [styles.card, styles.cardSuccessTint, pressed && styles.pressed]}
-          >
-            <View style={styles.cardHeader}>
-              <View style={[styles.iconPill, { backgroundColor: Colors.light.successBg }]}>
-                <Boxes size={16} color={Colors.light.success} />
-              </View>
-              <Text style={styles.cardTitle}>Materials</Text>
-            </View>
-            <Text style={styles.cardValue} numberOfLines={1} adjustsFontSizeToFit>
-              {metricsData ? formatCurrency(metricsData.materialCost) : '—'}
-            </Text>
-            <Text style={styles.cardSub} numberOfLines={1}>
-              Purchase cost
-            </Text>
+            <Text className="text-caption font-bold text-brand">View All</Text>
+            <ChevronRight size={14} color={theme.brand} />
           </Pressable>
         </View>
 
-        <View style={styles.gridRow}>
-          {/* Sites */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Sites module"
-            onPress={() => onCardPress?.('sites')}
-            style={({ pressed }) => [styles.card, styles.cardMutedTint, pressed && styles.pressed]}
-          >
-            <View style={styles.cardHeader}>
-              <View style={[styles.iconPill, { backgroundColor: Colors.light.brandBg }]}>
-                <Building2 size={16} color={Colors.light.brand} />
-              </View>
-              <Text style={styles.cardTitle}>Sites</Text>
-            </View>
-            <Text style={styles.cardValue} numberOfLines={1} adjustsFontSizeToFit>
-              {metricsData ? `${metricsData.activeSites} Active` : '—'}
-            </Text>
-            <Text style={styles.cardSub} numberOfLines={1}>
-              {metricsData ? `${metricsData.totalProjects} total projects` : 'Loading...'}
-            </Text>
-          </Pressable>
-
-          {/* Expenses */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Expenses module"
-            onPress={() => onCardPress?.('expenses')}
-            style={({ pressed }) => [styles.card, styles.cardAccentTint, pressed && styles.pressed]}
-          >
-            <View style={styles.cardHeader}>
-              <View style={[styles.iconPill, { backgroundColor: Colors.light.accentBg }]}>
-                <ReceiptIndianRupee size={16} color={Colors.light.accentInk} />
-              </View>
-              <Text style={styles.cardTitle}>Expenses</Text>
-            </View>
-            <Text style={styles.cardValue} numberOfLines={1} adjustsFontSizeToFit>
-              {metricsData ? formatCurrency(metricsData.thisMonthExpenses) : '—'}
-            </Text>
-            <Text style={styles.cardSub} numberOfLines={1}>
-              Other site expenses
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Site-wise Cost Distribution */}
-      <View style={styles.overviewCard}>
-        <View style={styles.overviewHeader}>
-          <Text style={styles.overviewTitle}>Site-wise Overview</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="View all site reports"
-            onPress={onViewAllOverview}
-            style={({ pressed }) => [styles.viewAllBtn, pressed && styles.pressed]}
-          >
-            <Text style={styles.viewAllText}>View All</Text>
-            <ChevronRight size={14} color={Colors.light.brand} />
-          </Pressable>
-        </View>
-
-        {siteSlices.length > 0 ? (
-          <View style={styles.chartWrap}>
+        {statusSlices.length > 0 ? (
+          <View className="pt-xs">
             <DonutChart
-              data={siteSlices}
-              totalValue={totalSiteCost}
-              centerValue={formatCurrency(totalSiteCost)}
-              centerLabel="Total Cost"
-              size={132}
+              data={statusSlices}
+              totalValue={totalProjects}
+              centerValue={String(totalProjects)}
+              centerLabel={totalProjects === 1 ? 'Total Site' : 'Total Sites'}
+              size={128}
               strokeWidth={14}
               showLegend={true}
+              onSlicePress={(slice) => onStatusPress?.(slice.label)}
             />
           </View>
         ) : (
-          <Text style={styles.emptyChartText}>
-            No site cost records found for this period.
-          </Text>
+          <View className="flex-row items-center gap-md py-xs">
+            <DonutChart
+              data={[]}
+              totalValue={0}
+              centerValue="0"
+              centerLabel="Total Sites"
+              size={112}
+              strokeWidth={12}
+              showLegend={false}
+            />
+            <Text className="flex-1 text-secondary text-foreground-secondary">
+              No sites found yet.
+            </Text>
+          </View>
         )}
-      </View>
-
-      {/* Period Select Modal */}
-      <BottomSheetModal
-        visible={periodModalVisible}
-        title="Select Period"
-        onClose={() => setPeriodModalVisible(false)}
-        closeAccessibilityLabel="Close period selector"
-      >
-        {PERIOD_OPTIONS.map((opt) => {
-          const active = opt.key === period;
-          return (
-            <Pressable
-              key={opt.key}
-              accessibilityRole="button"
-              onPress={() => {
-                onPeriodChange(opt.key);
-                setPeriodModalVisible(false);
-              }}
-              style={({ pressed }) => [
-                styles.optionRow,
-                active && styles.optionRowActive,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={[styles.optionName, active && styles.optionNameActive]}>
-                {opt.label}
-              </Text>
-              {active && <Check size={18} color={Colors.light.brand} />}
-            </Pressable>
-          );
-        })}
-      </BottomSheetModal>
+      </Card>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    paddingHorizontal: LayoutTokens.screenHorizontal,
-    paddingTop: Spacing.md,
-    gap: Spacing.smd,
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  heading: {
-    ...Typography.pageTitle,
-    color: Colors.light.text,
-  },
-  periodSelect: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: Spacing.smd,
-    paddingVertical: Spacing.sm,
-    minHeight: 40,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    ...Shadows.sm,
-  },
-  periodSelectText: {
-    ...Typography.caption,
-    color: Colors.light.text,
-    fontWeight: '700',
-  },
-  grid: {
-    gap: Spacing.smd,
-  },
-  gridRow: {
-    flexDirection: 'row',
-    gap: Spacing.smd,
-  },
-  card: {
-    flex: 1,
-    borderRadius: CardTokens.borderRadius,
-    padding: CardTokens.padding,
-    borderWidth: CardTokens.borderWidth,
-    borderColor: Colors.light.border,
-    backgroundColor: Colors.light.surface,
-    gap: 6,
-    ...Shadows.sm,
-  },
-  cardBrandTint: {
-    borderLeftWidth: 3,
-    borderLeftColor: Colors.light.brand,
-  },
-  cardSuccessTint: {
-    borderLeftWidth: 3,
-    borderLeftColor: Colors.light.success,
-  },
-  cardMutedTint: {
-    borderLeftWidth: 3,
-    borderLeftColor: Colors.light.borderStrong,
-  },
-  cardAccentTint: {
-    borderLeftWidth: 3,
-    borderLeftColor: Colors.light.accent,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  iconPill: {
-    width: 28,
-    height: 28,
-    borderRadius: Radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardTitle: {
-    ...Typography.secondary,
-    fontWeight: '700',
-    color: Colors.light.text,
-  },
-  cardValue: {
-    ...Typography.financialLarge,
-    color: Colors.light.text,
-    marginTop: 2,
-  },
-  cardSub: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-  },
-  overviewCard: {
-    backgroundColor: Colors.light.surface,
-    borderRadius: Radius.lg,
-    padding: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    ...Shadows.sm,
-    gap: Spacing.sm,
-  },
-  overviewHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  overviewTitle: {
-    ...Typography.cardTitle,
-    color: Colors.light.text,
-  },
-  viewAllBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2,
-    minHeight: TouchTargets.min,
-    paddingHorizontal: 6,
-  },
-  viewAllText: {
-    ...Typography.caption,
-    fontWeight: '700',
-    color: Colors.light.brand,
-  },
-  chartWrap: {
-    alignItems: 'center',
-    paddingTop: 4,
-  },
-  emptyChartText: {
-    ...Typography.secondary,
-    color: Colors.light.textSecondary,
-    textAlign: 'center',
-    paddingVertical: Spacing.md,
-  },
-  pressed: {
-    opacity: 0.8,
-  },
-  optionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: TouchTargets.min,
-    paddingVertical: Spacing.smd,
-    paddingHorizontal: Spacing.smd,
-    borderRadius: Radius.md,
-    marginBottom: Spacing.xs,
-  },
-  optionRowActive: {
-    backgroundColor: Colors.light.brandBg,
-  },
-  optionName: {
-    ...Typography.cardTitle,
-    color: Colors.light.text,
-  },
-  optionNameActive: {
-    color: Colors.light.brand,
-    fontWeight: '700',
-  },
-});

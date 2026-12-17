@@ -1,18 +1,11 @@
-import { Radius, Spacing, Colors } from '@/constants/theme';
-import { UiStyles } from '@/constants/uiStyles';
-
-import React, { ComponentRef, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-  TextInput,
-  Keyboard,
-} from 'react-native';
-import { router, usePathname, useNavigation } from 'expo-router';
+import React, { ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Keyboard, Pressable, TextInput, View } from 'react-native';
+import { router, useNavigation, usePathname } from 'expo-router';
 import { safeGoBack, type StackNavigationLike } from '@/lib/navigationHistory';
-import { IndianRupee, User, Check, Building2 } from 'lucide-react-native';
+import { Building2, Check, IndianRupee, User } from 'lucide-react-native';
+import { Text } from '@/components/primitives/text';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 import { useSites } from '@/hooks/useSites';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { generateUUID, offlineQueue } from '@/services/offlineQueue';
@@ -65,6 +58,7 @@ export function ExpenseForm({
   initialData,
   onSuccess,
 }: ExpenseFormProps) {
+  const theme = useTheme();
   const isEdit = mode === 'edit';
   const { isOffline } = useNetworkStatus();
 
@@ -422,17 +416,17 @@ export function ExpenseForm({
           <Button
             title={isEdit ? 'Save Changes' : 'Save Expense'}
             variant="primary"
-            icon={<Check size={18} color={Colors.light.surface} />}
+            icon={<Check size={18} color={theme.onPrimary} />}
             onPress={handleSave}
             loading={saving}
             disabled={!isFormValid || !hasChanges || saving || (!isEdit && showSuccess)}
-            style={styles.saveBtn}
+            className="flex-2"
           />
         </BottomActionBar>
       }
     >
       {/* EXPENSE DETAILS */}
-      <View style={styles.section}>
+      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
         <FormField id="title" label="Expense Title" required error={errors.title}>
           <TextField
             id="title"
@@ -460,24 +454,24 @@ export function ExpenseForm({
               setAmount(v);
               if (errors.amount) setErrors((e) => ({ ...e, amount: '' }));
             }}
-            leftIcon={<IndianRupee size={18} color={Colors.light.textMuted} />}
+            leftIcon={<IndianRupee size={18} color={theme.textMuted} />}
             error={errors.amount}
             editable={!saving}
           />
         </FormField>
 
-        <FormField label="Category" required>
+        <FormField label="Category" required className="mb-0">
           <SelectField value={category} options={EXPENSE_CATEGORIES.map(c => ({ label: c, value: c }))} onChange={value => setCategory(value as ExpenseCategory)} placeholder="Select category" />
         </FormField>
       </View>
 
       {/* SITE SELECTION */}
-      <View style={styles.section}>
-        <FormField id="site" label="Assigned Site" required error={errors.site}>
+      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
+        <FormField id="site" label="Assigned Site" required error={errors.site} className="mb-0">
           {(!isEdit || lockSite) ? <TextField
             value={siteOptions.find(option => option.value === effectiveSiteId)?.label || (sitesLoading ? 'Loading site...' : 'Selected site')}
             editable={false}
-            leftIcon={<Building2 size={18} color={Colors.light.textMuted} />}
+            leftIcon={<Building2 size={18} color={theme.textMuted} />}
           /> : <SelectField
             value={effectiveSiteId}
             options={siteOptions}
@@ -486,39 +480,40 @@ export function ExpenseForm({
               if (errors.site) setErrors((e) => ({ ...e, site: '' }));
             }}
             placeholder={sitesLoading ? 'Loading sites...' : 'Select a site'}
-            leftIcon={<Building2 size={18} color={Colors.light.textMuted} />}
+            leftIcon={<Building2 size={18} color={theme.textMuted} />}
             error={errors.site}
           />}
         </FormField>
-
-
       </View>
 
       {/* STATUS AND DATE */}
-      <View style={styles.section}>
+      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
         <FormField label="Payment Status">
-          <View style={styles.statusGrid}>
+          <View className="flex-row gap-smd">
             {PAYMENT_STATUSES.map((s) => (
               <Pressable
                 key={s}
-                style={[
-                  styles.statusChip,
-                  paymentStatus === s &&
-                    (s === 'Paid'
-                      ? styles.statusChipPaid
-                      : styles.statusChipPending),
-                ]}
+                className={cn(
+                  'flex-1 px-mdl py-2.5 rounded-xl border items-center',
+                  paymentStatus === s
+                    ? s === 'Paid'
+                      ? 'bg-success-bg border-success'
+                      : 'bg-error-bg border-error'
+                    : 'bg-surface border-surface-muted'
+                )}
                 onPress={() => setPaymentStatus(s)}
                 disabled={saving}
               >
                 <Text
-                  style={[
-                    styles.statusChipText,
-                    paymentStatus === s &&
-                      (s === 'Paid'
-                        ? styles.statusChipTextPaid
-                        : styles.statusChipTextPending),
-                  ]}
+                  variant="default"
+                  className={cn(
+                    'text-button',
+                    paymentStatus === s
+                      ? s === 'Paid'
+                        ? 'text-success'
+                        : 'text-error'
+                      : 'text-foreground-secondary'
+                  )}
                 >
                   {s}
                 </Text>
@@ -527,7 +522,7 @@ export function ExpenseForm({
           </View>
         </FormField>
 
-        <FormField id="expense_date" label="Expense Date" required>
+        <FormField id="expense_date" label="Expense Date" required className="mb-0">
           <DateField
             value={expenseDate}
             onChange={(d) => setExpenseDate(d)}
@@ -543,7 +538,7 @@ export function ExpenseForm({
             placeholder="Who was paid?"
             value={vendor}
             onChangeText={setVendor}
-            leftIcon={<User size={18} color={Colors.light.textMuted} />}
+            leftIcon={<User size={18} color={theme.textMuted} />}
             returnKeyType="next"
             nextFieldRef={referenceInputRef}
             editable={!saving}
@@ -562,23 +557,21 @@ export function ExpenseForm({
             editable={!saving}
           />
         </FormField>
-      {/* NOTES */}
-      <View style={styles.section}>
-        <FormField id="notes" label="Notes">
-          <TextField
-            ref={notesInputRef}
-            id="notes"
-            placeholder="Add any additional details or invoice info..."
-            multiline
-            numberOfLines={4}
-            value={notes}
-            onChangeText={setNotes}
-            editable={!saving}
-          />
-        </FormField>
-      </View>
-
-
+        {/* NOTES */}
+        <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
+          <FormField id="notes" label="Notes" className="mb-0">
+            <TextField
+              ref={notesInputRef}
+              id="notes"
+              placeholder="Add any additional details or invoice info..."
+              multiline
+              numberOfLines={4}
+              value={notes}
+              onChangeText={setNotes}
+              editable={!saving}
+            />
+          </FormField>
+        </View>
       </OptionalDetails>
 
       {/* Success Dialog */}
@@ -609,46 +602,3 @@ export function ExpenseForm({
     </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  section: {
-    ...UiStyles.card,
-    marginBottom: Spacing.md,
-  },
-  statusGrid: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  statusChip: {
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: Radius.xl,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.surfaceMuted,
-    flex: 1,
-    alignItems: 'center',
-  },
-  statusChipPaid: {
-    backgroundColor: Colors.light.successBg,
-    borderColor: Colors.light.success,
-  },
-  statusChipPending: {
-    backgroundColor: Colors.light.errorBg,
-    borderColor: Colors.light.error,
-  },
-  statusChipText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Colors.light.textSecondary,
-  },
-  statusChipTextPaid: {
-    color: Colors.light.success,
-  },
-  statusChipTextPending: {
-    color: Colors.light.error,
-  },
-  saveBtn: {
-    flex: 2,
-  },
-});

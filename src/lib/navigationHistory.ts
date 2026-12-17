@@ -41,33 +41,34 @@ export function normalizeAppPath(path: string): string {
 
   const withoutQuery = trimmed.split('?')[0] ?? trimmed;
   const withoutTrailing = withoutQuery.length > 1 ? withoutQuery.replace(/\/+$/, '') : withoutQuery;
+  const normalizedGroupPath = withoutTrailing.replace(/\/\(tabs\)(?=\/|$)/, '') || '/';
 
   if (
-    withoutTrailing === '/' ||
-    withoutTrailing === '/index' ||
-    withoutTrailing === '/(app)' ||
-    withoutTrailing === '/(app)/index'
+    normalizedGroupPath === '/' ||
+    normalizedGroupPath === '/index' ||
+    normalizedGroupPath === '/(app)' ||
+    normalizedGroupPath === '/(app)/index'
   ) {
     return '/(app)';
   }
 
-  if (withoutTrailing === '/more/settings' || withoutTrailing === '/(app)/more/settings') {
+  if (normalizedGroupPath === '/more/settings' || normalizedGroupPath === '/(app)/more/settings') {
     return '/(app)/settings';
   }
 
-  if (withoutTrailing === '/more/reports' || withoutTrailing === '/(app)/more/reports') {
+  if (normalizedGroupPath === '/more/reports' || normalizedGroupPath === '/(app)/more/reports') {
     return '/(app)/reports';
   }
 
-  if (withoutTrailing.startsWith('/(app)/')) {
-    return withoutTrailing;
+  if (normalizedGroupPath.startsWith('/(app)/')) {
+    return normalizedGroupPath;
   }
 
-  if (withoutTrailing.startsWith('/')) {
-    return `/(app)${withoutTrailing}`;
+  if (normalizedGroupPath.startsWith('/')) {
+    return `/(app)${normalizedGroupPath}`;
   }
 
-  return `/(app)/${withoutTrailing}`;
+  return `/(app)/${normalizedGroupPath}`;
 }
 
 function sanitizeParams(raw?: Record<string, unknown>): RouteParams | undefined {
@@ -355,29 +356,42 @@ export function handleStackTabPress(
 }
 
 /**
- * Ensures tapping the Sites bottom tab always lands on the Sites list (`sites/index`)
- * with any nested site detail/form stack and stale `filter` params cleared.
+ * Ensures tapping the Sites bottom tab opens the Sites root without stale filter params.
  */
 export function handleSitesTabPress(
-  e: TabPressEventLike,
-  navigation: TabNavigationLike,
-  currentPathname = '',
-): boolean {
-  return handleStackTabPress('sites', e, navigation, currentPathname, {
-    clearParams: { filter: undefined },
-  });
+  navigation: { setParams?: (params: Record<string, unknown>) => void } & TabNavigationLike,
+): void {
+  resetTabGroupHistory('sites');
+
+  const state = navigation.getState?.();
+  if (state?.routes) {
+    const sitesRoute = state.routes.find((r) => r.name === 'sites') as
+      | { name: string; params?: Record<string, unknown> }
+      | undefined;
+    if (sitesRoute?.params?.filter === undefined) {
+      return;
+    }
+    if (typeof navigation.navigate === 'function') {
+      navigation.navigate('sites', { filter: undefined });
+      return;
+    }
+  }
+
+  navigation.setParams?.({ filter: undefined });
 }
 
 /**
- * Ensures tapping the More bottom tab always lands on the More main menu (`more/index`)
- * with any nested profile/about/notifications stack cleared.
+ * Ensures tapping the More bottom tab resets any stale history for the More group.
  */
-export function handleMoreTabPress(
-  e: TabPressEventLike,
-  navigation: TabNavigationLike,
-  currentPathname = '',
-): boolean {
-  return handleStackTabPress('more', e, navigation, currentPathname);
+export function handleMoreTabPress(): void {
+  resetTabGroupHistory('more');
+}
+
+/**
+ * Ensures tapping the Search bottom tab resets any stale history for the Search group.
+ */
+export function handleSearchTabPress(): void {
+  resetTabGroupHistory('search');
 }
 
 /**
@@ -394,6 +408,21 @@ export function handleReportsTabPress(
   navigation: { setParams?: (params: Record<string, unknown>) => void } & TabNavigationLike,
 ): void {
   resetTabGroupHistory('reports');
+
+  const state = navigation.getState?.();
+  if (state?.routes) {
+    const reportsRoute = state.routes.find((r) => r.name === 'reports') as
+      | { name: string; params?: Record<string, unknown> }
+      | undefined;
+    if (reportsRoute?.params?.siteId === undefined) {
+      return;
+    }
+    if (typeof navigation.navigate === 'function') {
+      navigation.navigate('reports', { siteId: undefined });
+      return;
+    }
+  }
+
   navigation.setParams?.({ siteId: undefined });
 }
 
@@ -428,55 +457,20 @@ export function navigateBack(
   router: AppRouter,
   currentPathname: string,
   fallback = '/(app)',
-  currentNavigation?: StackNavigationLike,
+  _currentNavigation?: StackNavigationLike,
 ): void {
   const normalizedCurrent = normalizeAppPath(currentPathname);
   const previousEntry = popPreviousRouteEntry(normalizedCurrent || currentPathname, fallback);
-  const previous = previousEntry.path;
-  const sameGroup =
-    Boolean(normalizedCurrent) &&
-    getTabGroup(normalizedCurrent) === getTabGroup(previous) &&
-    normalizedCurrent !== previous;
 
-  if (sameGroup && router.canGoBack()) {
+  if (router.canGoBack()) {
     router.back();
     return;
   }
 
-  // If leaving a nested stack screen (e.g. sites/[id]) for another tab (e.g. Home),
-  // pop only the leaving screen if an earlier screen in this tab group remains in history
-  // (e.g. Site A -> Reports -> Site B -> Back), otherwise reset the stack to its root.
-  const currentGroup = normalizedCurrent ? getTabGroup(normalizedCurrent) : '';
-  const currentGroupRoot = currentGroup && currentGroup !== 'index' ? `/(app)/${currentGroup}` : '/(app)';
-  const hasRemainingNestedInCurrentGroup =
-    Boolean(currentGroup && currentGroup !== 'index') &&
-    historyStack.some(
-      (entry) => getTabGroup(entry.path) === currentGroup && entry.path !== currentGroupRoot,
-    );
-
-  if (!sameGroup && currentNavigation?.dispatch) {
-    const state = currentNavigation.getState?.();
-    if (state?.type === 'stack' && typeof state.index === 'number' && state.index > 0) {
-      try {
-        if (hasRemainingNestedInCurrentGroup) {
-          currentNavigation.dispatch({ type: 'POP', payload: { count: 1 } });
-        } else {
-          currentNavigation.dispatch({ type: 'POP_TO_TOP' });
-        }
-      } catch {
-        // Ignore if navigator does not support POP / POP_TO_TOP
-      }
-    }
-  }
-
-  if (!hasRemainingNestedInCurrentGroup && typeof router.canDismiss === 'function' && router.canDismiss()) {
-    router.dismissAll();
-  }
-
   const destination: RouteTarget =
     previousEntry.params && Object.keys(previousEntry.params).length > 0
-      ? { pathname: previous, params: previousEntry.params }
-      : previous;
+      ? { pathname: previousEntry.path, params: previousEntry.params }
+      : previousEntry.path;
 
   if (typeof router.navigate === 'function') {
     router.navigate(destination as never);

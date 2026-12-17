@@ -2,13 +2,33 @@ import { supabase } from '@/lib/supabase';
 import { ActivityItem } from '@/types/dashboard';
 import { calculateRecordLaborCount, calculateRecordLaborCost } from '@/services/siteLabor';
 import { fromPaise, resolveMaterialTotalCost, toPaise } from '@/lib/finance';
+import { mapExpenseToLedgerItem } from '@/lib/siteAccounts';
 import { offlineStorage } from './offlineStorage';
 import { networkStatus } from './networkStatus';
-import { formatDatabaseError, getSitesWithCache } from './sites';
+import { formatDatabaseError, getSitesWithCache, parseBudgetInput } from './sites';
 import { dataSync } from '@/lib/dataSync';
 import { fetchAllSupabasePages, getWithShortTtl } from '@/lib/requestCache';
 
 export type DashboardPeriod = 'today' | 'week' | 'month' | 'all';
+
+export type BudgetCoverageStatus = 'none' | 'partial' | 'complete';
+
+export interface SiteStatusCountItem {
+  status: string;
+  count: number;
+}
+
+export interface LifetimeBudgetOverview {
+  totalBudget: number;
+  totalExpense: number;
+  remainingBudget: number | null;
+  utilizationPercent: number | null;
+  isOverBudget: boolean;
+  budgetCoverage: BudgetCoverageStatus;
+  sitesWithBudgetCount: number;
+  missingBudgetCount: number;
+  zeroBudgetCount: number;
+}
 
 export interface SiteCostBreakdownItem {
   siteId: string;
@@ -29,6 +49,16 @@ export interface DashboardMetrics {
   materialCost: number;     // Total material purchase cost in period
   thisMonthExpenses: number; // Other expenses in period
   siteBreakdown: SiteCostBreakdownItem[];
+  totalBudget: number;
+  totalExpense: number;
+  remainingBudget: number | null;
+  utilizationPercent: number | null;
+  isOverBudget: boolean;
+  budgetCoverage: BudgetCoverageStatus;
+  sitesWithBudgetCount: number;
+  missingBudgetCount: number;
+  zeroBudgetCount: number;
+  statusCounts: SiteStatusCountItem[];
 }
 
 async function resolveUserId(userId?: string): Promise<string> {
@@ -126,13 +156,110 @@ export function getPeriodRange(period: DashboardPeriod): { startDate: string | n
   return { startDate: null, endDate: null, todayStr };
 }
 
+const STATUS_DISPLAY_ORDER: Record<string, number> = {
+  'In Progress': 1,
+  Completed: 2,
+  'On Hold': 3,
+};
+
+function resolveNumericBudget(raw: number | string | null | undefined): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw >= 0 ? fromPaise(toPaise(raw)) : null;
+  }
+  if (typeof raw === 'string') {
+    return parseBudgetInput(raw);
+  }
+  return null;
+}
+
+export function computeLifetimeBudgetOverview(
+  sites: readonly { budget?: number | string | null; deleted_at?: string | null }[],
+  totalExpense: number,
+): LifetimeBudgetOverview {
+  const accessibleSites = sites.filter((s) => !s.deleted_at);
+  let totalBudgetPaise = 0;
+  let sitesWithBudgetCount = 0;
+  let missingBudgetCount = 0;
+  let zeroBudgetCount = 0;
+
+  for (const site of accessibleSites) {
+    const budget = resolveNumericBudget(site.budget);
+    if (budget === null) {
+      missingBudgetCount += 1;
+      continue;
+    }
+    if (budget === 0) {
+      zeroBudgetCount += 1;
+      continue;
+    }
+    sitesWithBudgetCount += 1;
+    totalBudgetPaise += toPaise(budget);
+  }
+
+  const totalBudget = fromPaise(totalBudgetPaise);
+  const expensePaise = toPaise(totalExpense);
+  const resolvedExpense = fromPaise(expensePaise);
+
+  let budgetCoverage: BudgetCoverageStatus = 'none';
+  if (accessibleSites.length > 0 && sitesWithBudgetCount === accessibleSites.length) {
+    budgetCoverage = 'complete';
+  } else if (sitesWithBudgetCount > 0) {
+    budgetCoverage = 'partial';
+  }
+
+  // Do not present incomplete or missing budget coverage as an accurate remaining balance
+  const hasCompleteBudget = budgetCoverage === 'complete' && totalBudgetPaise > 0;
+  const remainingBudget = hasCompleteBudget
+    ? fromPaise(totalBudgetPaise - expensePaise)
+    : null;
+  const utilizationPercent =
+    totalBudget > 0
+      ? Math.round(((resolvedExpense / totalBudget) * 100) * 10) / 10
+      : null;
+  const isOverBudget = totalBudget > 0 && resolvedExpense > totalBudget;
+
+  return {
+    totalBudget,
+    totalExpense: resolvedExpense,
+    remainingBudget,
+    utilizationPercent,
+    isOverBudget,
+    budgetCoverage,
+    sitesWithBudgetCount,
+    missingBudgetCount,
+    zeroBudgetCount,
+  };
+}
+
+export function computeSiteStatusCounts(
+  sites: readonly { status?: string | null; deleted_at?: string | null }[],
+): SiteStatusCountItem[] {
+  const counts = new Map<string, number>();
+  for (const site of sites) {
+    if (site.deleted_at) continue;
+    const rawStatus = typeof site.status === 'string' ? site.status.trim() : '';
+    const status = rawStatus || 'In Progress';
+    counts.set(status, (counts.get(status) ?? 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .map(([status, count]) => ({ status, count }))
+    .sort((a, b) => {
+      const orderA = STATUS_DISPLAY_ORDER[a.status] ?? 99;
+      const orderB = STATUS_DISPLAY_ORDER[b.status] ?? 99;
+      if (orderA !== orderB) return orderA - orderB;
+      if (b.count !== a.count) return b.count - a.count;
+      return a.status.localeCompare(b.status);
+    });
+}
+
 export async function getDashboardMetricsWithCache(
   userId?: string,
   period: DashboardPeriod = 'all',
   forceRefresh = false,
 ): Promise<DashboardMetricsResult> {
   const currentUserId = await resolveUserId(userId);
-  const cacheKey = `dashboard_metrics_${period}`;
+  const cacheKey = `dashboard_metrics_v2_${period}`;
   if (forceRefresh) {
     await networkStatus.refresh();
   }
@@ -150,7 +277,7 @@ export async function getDashboardMetricsWithCache(
           const buildExpensesQuery = () => {
             let q = supabase
               .from('expenses')
-              .select('site_id, amount, expense_date')
+              .select('id, site_id, owner_id, title, amount, category, expense_date, payment_status, entry_kind, entry_mode, quantity, unit, rate, vendor, linked_material_id, linked_expense_id, linked_cash_transaction_id, deleted_at')
               .is('deleted_at', null);
             if (startDate) q = q.gte('expense_date', startDate);
             if (endDate) q = q.lte('expense_date', endDate);
@@ -223,17 +350,24 @@ export async function getDashboardMetricsWithCache(
           });
 
           let expensesPaise = 0;
+          let materialPaise = 0;
           for (const item of expensesResult.data || []) {
             const entry = siteMap.get(item.site_id);
             if (!entry) continue;
-            const amtPaise = toPaise(item.amount);
-            entry.expenseCost = fromPaise(toPaise(entry.expenseCost) + amtPaise);
+            const ledgerItem = mapExpenseToLedgerItem(item);
+            if (ledgerItem.costImpact <= 0) continue;
+            const amtPaise = toPaise(ledgerItem.costImpact);
+            if (ledgerItem.entryKind === 'material_purchase') {
+              entry.materialCost = fromPaise(toPaise(entry.materialCost) + amtPaise);
+              materialPaise += amtPaise;
+            } else {
+              entry.expenseCost = fromPaise(toPaise(entry.expenseCost) + amtPaise);
+              expensesPaise += amtPaise;
+            }
             entry.totalCost = fromPaise(toPaise(entry.totalCost) + amtPaise);
-            expensesPaise += amtPaise;
           }
           const expensesCost = fromPaise(expensesPaise);
 
-          let materialPaise = 0;
           for (const item of materialsResult.data || []) {
             const entry = siteMap.get(item.site_id);
             if (!entry) continue;
@@ -269,6 +403,10 @@ export async function getDashboardMetricsWithCache(
             .filter((item) => item.totalCost > 0)
             .sort((a, b) => b.totalCost - a.totalCost);
 
+          const totalExpense = fromPaise(expensesPaise + materialPaise + laborPaise);
+          const budgetOverview = computeLifetimeBudgetOverview(sitesList, totalExpense);
+          const statusCounts = computeSiteStatusCounts(sitesList);
+
           const metrics: DashboardMetrics = {
             period,
             activeSites,
@@ -279,6 +417,8 @@ export async function getDashboardMetricsWithCache(
             materialCost,
             thisMonthExpenses: expensesCost,
             siteBreakdown,
+            ...budgetOverview,
+            statusCounts,
           };
 
           if (currentUserId) {

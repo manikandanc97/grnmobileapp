@@ -1,19 +1,20 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, Platform, ScrollView, TextInput, Pressable, KeyboardAvoidingView } from 'react-native';
-import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
+import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { GoogleSignin, isErrorWithCode, statusCodes } from '@react-native-google-signin/google-signin';
+import { Lock, ShieldCheck } from 'lucide-react-native';
 
-import { ThemedView } from '@/components/themed-view';
-import { ThemedText } from '@/components/themed-text';
+import { Text } from '@/components/primitives/text';
+import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
+import { TextField } from '@/components/ui/TextField';
+import { Button } from '@/components/ui/Button';
 import { AuthHeader } from '@/components/auth/AuthHeader';
 import { GoogleButton } from '@/components/auth/GoogleButton';
-import { ButtonTokens, InputTokens, LayoutTokens, Spacing, Colors, Radius, Shadows, Typography } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useDoubleBackToExit } from '@/hooks/useDoubleBackToExit';
 import { supabase } from '@/lib/supabase';
 import { appDialog } from '@/lib/appDialog';
-import { Lock, ShieldCheck } from 'lucide-react-native';
 
 // Configure Google Sign-In with the Web OAuth Client ID safely
 if (Platform.OS !== 'web') {
@@ -44,7 +45,6 @@ export default function LoginScreen() {
   const [devError, setDevError] = useState<string | null>(null);
 
   const theme = useTheme();
-  const textSecondaryColor = theme.textSecondary;
 
   const handleDevIsolatedSignIn = async () => {
     if (!IS_DEV_ISOLATED_AUTH_ENABLED) return;
@@ -144,221 +144,111 @@ export default function LoginScreen() {
   };
 
   return (
-    <ThemedView style={styles.container}>
-      <ScreenWrapper style={styles.safeArea}>
+    <View className="flex-1 bg-background">
+      <ScreenWrapper className="flex-1">
         <KeyboardAvoidingView
-          style={{ flex: 1 }}
+          className="flex-1"
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 24}
         >
           <ScrollView
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={{
+              flexGrow: 1,
+              paddingHorizontal: Spacing.md,
+              paddingTop: Spacing.lg,
+              paddingBottom: Spacing.xl,
+              justifyContent: 'center',
+            }}
             showsVerticalScrollIndicator={false}
             bounces={false}
             keyboardShouldPersistTaps="handled"
             automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           >
-          <AuthHeader
-            title={"Your sites.\nOne simple place."}
-            subtitle="Sign in to manage your sites, labor wages, and daily entries."
-          />
+            <AuthHeader
+              title={"Your sites.\nOne simple place."}
+              subtitle="Sign in to manage your sites, labor wages, and daily entries."
+            />
 
-          <View style={styles.formContainer}>
-            <View style={styles.cardHeader}>
-              <View style={styles.badge}>
-                <ShieldCheck size={14} color={Colors.light.brand} />
-                <Text style={styles.badgeText}>Team Portal</Text>
-              </View>
-              <Text style={styles.cardTitle}>Sign in to your account</Text>
-              <Text style={styles.cardSubtitle}>
-                Continue with your authorized Google account to manage construction projects and records.
-              </Text>
-            </View>
-
-            <View style={styles.buttonWrapper}>
-              <GoogleButton
-                title="Continue with Google"
-                onPress={handleContinueWithGoogle}
-                loading={googleLoading}
-              />
-            </View>
-
-            <View style={styles.securityNote}>
-              <Lock size={12} color={Colors.light.textMuted} />
-              <Text style={styles.securityText}>
-                Authorized access for GRN Constructions team
-              </Text>
-            </View>
-
-            {IS_DEV_ISOLATED_AUTH_ENABLED ? (
-              <View style={styles.devAuthBox} testID="dev-isolated-auth-box">
-                <Text style={styles.devAuthTitle}>DEV ISOLATED AUTH (cpyplqnjioamxudhaspn)</Text>
-                <TextInput
-                  testID="dev-auth-email"
-                  style={styles.devAuthInput}
-                  placeholder="Test account email"
-                  placeholderTextColor={Colors.light.textMuted}
-                  autoCapitalize="none"
-                  keyboardType="email-address"
-                  value={devEmail}
-                  onChangeText={setDevEmail}
-                />
-                <TextInput
-                  testID="dev-auth-password"
-                  style={styles.devAuthInput}
-                  placeholder="Password"
-                  placeholderTextColor={Colors.light.textMuted}
-                  secureTextEntry
-                  value={devPassword}
-                  onChangeText={setDevPassword}
-                />
-                {devError ? (
-                  <Text style={styles.devAuthError} testID="dev-auth-error">
-                    {devError}
+            <View className="w-full max-w-105 self-center bg-surface p-lg border border-border rounded-xl shadow-sm">
+              <View className="mb-md">
+                <View className="flex-row items-center self-start gap-1.5 px-smd py-xs rounded-full bg-brand-bg mb-sm">
+                  <ShieldCheck size={14} color={theme.brand} />
+                  <Text variant="muted" className="font-semibold text-brand tracking-wide">
+                    Team Portal
                   </Text>
-                ) : null}
-                <Pressable
-                  testID="dev-auth-submit"
-                  style={[styles.devAuthButton, devLoading && styles.devAuthButtonDisabled]}
-                  onPress={handleDevIsolatedSignIn}
-                  disabled={devLoading}
+                </View>
+                <Text variant="h4" className="font-bold text-heading mb-1.5">
+                  Sign in to your account
+                </Text>
+                <Text variant="small" className="text-foreground-secondary">
+                  Continue with your authorized Google account to manage construction projects and records.
+                </Text>
+              </View>
+
+              <View className="mt-xs">
+                <GoogleButton
+                  title="Continue with Google"
+                  onPress={handleContinueWithGoogle}
+                  loading={googleLoading}
+                />
+              </View>
+
+              <View className="flex-row items-center justify-center gap-1.5 mt-0.5">
+                <Lock size={12} color={theme.textMuted} />
+                <Text variant="muted" className="text-muted">
+                  Authorized access for GRN Constructions team
+                </Text>
+              </View>
+
+              {IS_DEV_ISOLATED_AUTH_ENABLED ? (
+                <View
+                  className="mt-lg pt-md border-t border-border-subtle gap-sm"
+                  testID="dev-isolated-auth-box"
                 >
-                  <Text style={styles.devAuthButtonText}>
-                    {devLoading ? 'Signing In...' : 'Sign In (Dev Isolated)'}
+                  <Text className="text-label font-bold text-brand tracking-wide">
+                    DEV ISOLATED AUTH (cpyplqnjioamxudhaspn)
                   </Text>
-                </Pressable>
-              </View>
-            ) : null}
-          </View>
+                  <TextField
+                    testID="dev-auth-email"
+                    placeholder="Test account email"
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    value={devEmail}
+                    onChangeText={setDevEmail}
+                  />
+                  <TextField
+                    testID="dev-auth-password"
+                    placeholder="Password"
+                    secureTextEntry
+                    value={devPassword}
+                    onChangeText={setDevPassword}
+                  />
+                  {devError ? (
+                    <Text variant="muted" className="text-error" testID="dev-auth-error">
+                      {devError}
+                    </Text>
+                  ) : null}
+                  <Button
+                    testID="dev-auth-submit"
+                    title="Sign In (Dev Isolated)"
+                    loading={devLoading}
+                    loadingText="Signing In..."
+                    onPress={handleDevIsolatedSignIn}
+                    disabled={devLoading}
+                    fullWidth
+                  />
+                </View>
+              ) : null}
+            </View>
 
-          <View style={styles.footer}>
-            <ThemedText style={[styles.footerText, { color: textSecondaryColor }]}>
-              GRN Constructions • Field & Office Portal
-            </ThemedText>
-          </View>
-        </ScrollView>
+            <View className="mt-lg items-center pt-lg">
+              <Text variant="muted" className="text-foreground-secondary">
+                GRN Constructions • Field & Office Portal
+              </Text>
+            </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </ScreenWrapper>
-    </ThemedView>
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  safeArea: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: LayoutTokens.screenHorizontal,
-    paddingTop: Spacing.lg,
-    paddingBottom: Spacing.xl,
-    justifyContent: 'center',
-  },
-  formContainer: {
-    width: '100%',
-    maxWidth: 420,
-    alignSelf: 'center',
-    backgroundColor: Colors.light.surface,
-    padding: Spacing.lg,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    borderRadius: Radius.xl,
-    ...Shadows.sm,
-  },
-  cardHeader: {
-    marginBottom: Spacing.md,
-  },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 6,
-    paddingHorizontal: Spacing.smd,
-    paddingVertical: Spacing.xs,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.light.brandBg,
-    marginBottom: Spacing.sm,
-  },
-  badgeText: {
-    ...Typography.caption,
-    fontWeight: '600',
-    color: Colors.light.brand,
-    letterSpacing: 0.3,
-  },
-  cardTitle: {
-    ...Typography.sectionTitle,
-    fontWeight: '700',
-    color: Colors.light.text,
-    marginBottom: 6,
-  },
-  cardSubtitle: {
-    ...Typography.secondary,
-    color: Colors.light.textSecondary,
-  },
-  buttonWrapper: {
-    marginTop: Spacing.xs,
-  },
-  securityNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: 2,
-  },
-  securityText: {
-    ...Typography.caption,
-    color: Colors.light.textMuted,
-  },
-  footer: {
-    marginTop: Spacing.lg,
-    alignItems: 'center',
-    paddingTop: Spacing.lg,
-  },
-  footerText: {
-    ...Typography.caption,
-  },
-  devAuthBox: {
-    marginTop: Spacing.lg,
-    paddingTop: Spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: Colors.light.borderSubtle,
-    gap: Spacing.sm,
-  },
-  devAuthTitle: {
-    ...Typography.label,
-    fontWeight: '700',
-    color: Colors.light.brand,
-    letterSpacing: 0.4,
-  },
-  devAuthInput: {
-    minHeight: InputTokens.minHeight,
-    borderWidth: 1,
-    borderColor: Colors.light.borderStrong,
-    borderRadius: InputTokens.borderRadius,
-    paddingHorizontal: InputTokens.paddingHorizontal,
-    ...Typography.body,
-    color: Colors.light.text,
-    backgroundColor: Colors.light.surface,
-  },
-  devAuthError: {
-    ...Typography.caption,
-    color: Colors.light.error,
-  },
-  devAuthButton: {
-    minHeight: ButtonTokens.standardHeight,
-    backgroundColor: Colors.light.brand,
-    borderRadius: ButtonTokens.borderRadius,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  devAuthButtonDisabled: {
-    opacity: ButtonTokens.disabledOpacity,
-  },
-  devAuthButtonText: {
-    ...Typography.button,
-    color: Colors.light.onPrimary,
-  },
-});

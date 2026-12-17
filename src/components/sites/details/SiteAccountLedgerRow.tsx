@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { View, Pressable } from 'react-native';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -11,13 +11,15 @@ import {
   Trash2,
   Truck,
 } from 'lucide-react-native';
-import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
+import { Text } from '@/components/primitives/text';
+import { useTheme } from '@/hooks/use-theme';
 import { formatCurrency } from '@/lib/finance';
 import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
 import {
   getLedgerEntryPresentation,
   type LedgerIconKind,
 } from '@/lib/siteAccountsLedger';
+import { cn } from '@/lib/utils';
 
 interface SiteAccountLedgerRowProps {
   item: UnifiedLedgerItem;
@@ -27,48 +29,48 @@ interface SiteAccountLedgerRowProps {
   onDelete?: (item: UnifiedLedgerItem) => void;
 }
 
-function renderLedgerIcon(iconKind: LedgerIconKind) {
+function renderLedgerIcon(iconKind: LedgerIconKind, theme: ReturnType<typeof useTheme>) {
   switch (iconKind) {
     case 'cash_in':
       return {
-        icon: <ArrowDownLeft size={16} color={Colors.light.success} strokeWidth={2.2} />,
-        bg: Colors.light.successBg,
+        icon: <ArrowDownLeft size={16} color={theme.success} strokeWidth={2.2} />,
+        bgClass: 'bg-success-bg',
       };
     case 'cash_out':
       return {
-        icon: <ArrowUpRight size={16} color={Colors.light.error} strokeWidth={2.2} />,
-        bg: Colors.light.errorBg,
+        icon: <ArrowUpRight size={16} color={theme.error} strokeWidth={2.2} />,
+        bgClass: 'bg-error-bg',
       };
     case 'material':
       return {
-        icon: <Package size={16} color={Colors.light.brand} strokeWidth={2} />,
-        bg: Colors.light.brandBg,
+        icon: <Package size={16} color={theme.brand} strokeWidth={2} />,
+        bgClass: 'bg-brand-bg',
       };
     case 'labour_payment':
       return {
-        icon: <HardHat size={16} color={Colors.light.accentInk} strokeWidth={2} />,
-        bg: Colors.light.accentBg,
+        icon: <HardHat size={16} color={theme.accentInk} strokeWidth={2} />,
+        bgClass: 'bg-accent-bg',
       };
     case 'supplier_payment':
       return {
-        icon: <Store size={16} color={Colors.light.brand} strokeWidth={2} />,
-        bg: Colors.light.brandBg,
+        icon: <Store size={16} color={theme.brand} strokeWidth={2} />,
+        bgClass: 'bg-brand-bg',
       };
     case 'machinery':
       return {
-        icon: <Truck size={16} color={Colors.light.textSecondary} strokeWidth={2} />,
-        bg: Colors.light.surfaceMuted,
+        icon: <Truck size={16} color={theme.textSecondary} strokeWidth={2} />,
+        bgClass: 'bg-surface-muted',
       };
     case 'subcontract':
       return {
-        icon: <Hammer size={16} color={Colors.light.textSecondary} strokeWidth={2} />,
-        bg: Colors.light.surfaceMuted,
+        icon: <Hammer size={16} color={theme.textSecondary} strokeWidth={2} />,
+        bgClass: 'bg-surface-muted',
       };
     case 'expense':
     default:
       return {
-        icon: <Receipt size={16} color={Colors.light.textSecondary} strokeWidth={2} />,
-        bg: Colors.light.surfaceMuted,
+        icon: <Receipt size={16} color={theme.textSecondary} strokeWidth={2} />,
+        bgClass: 'bg-surface-muted',
       };
   }
 }
@@ -80,9 +82,11 @@ export const SiteAccountLedgerRow = React.memo(function SiteAccountLedgerRow({
   onEdit,
   onDelete,
 }: SiteAccountLedgerRowProps) {
+  const theme = useTheme();
   const presentation = getLedgerEntryPresentation(item);
-  const canMutate = presentation.isEditable && !isSiteReadOnly;
-  const { icon, bg } = renderLedgerIcon(presentation.iconKind);
+  const canDelete = presentation.isEditable && !isSiteReadOnly;
+  const canEdit = (presentation.isEditable || item.source === 'site_labor_daily') && !isSiteReadOnly;
+  const { icon, bgClass } = renderLedgerIcon(presentation.iconKind, theme);
 
   const metaParts: string[] = [];
   if (presentation.quantityRateText) {
@@ -96,45 +100,56 @@ export const SiteAccountLedgerRow = React.memo(function SiteAccountLedgerRow({
   }
   const metaLine = metaParts.join(' · ');
 
-  const amountColor =
+  const amountColorClass =
     presentation.amountTone === 'success'
-      ? Colors.light.success
+      ? 'text-success'
       : presentation.amountTone === 'error'
-        ? Colors.light.error
-        : Colors.light.text;
+        ? 'text-error'
+        : 'text-foreground';
 
-  const statusColor =
+  const statusColorClass =
     presentation.statusTone === 'warning'
-      ? Colors.light.warning
+      ? 'text-warning'
       : presentation.statusTone === 'info'
-        ? Colors.light.brand
-        : Colors.light.textMuted;
+        ? 'text-brand'
+        : 'text-muted';
+
+  const showMetaLine = item.entryKind !== 'labour_wages' && metaLine.length > 0;
 
   const content = (
-    <View style={[styles.row, !isLastInGroup && styles.rowDivider]}>
-      <View style={[styles.iconBox, { backgroundColor: bg }]}>{icon}</View>
-
-      <View style={styles.mainCol}>
-        <Text style={styles.description} numberOfLines={2}>
-          {item.description}
-        </Text>
-        <Text style={styles.metaText} numberOfLines={1}>
-          {metaLine}
-        </Text>
+    <View
+      className={cn(
+        'flex-row items-center px-smd py-sm gap-smd min-h-14',
+        !isLastInGroup && 'border-b border-border-subtle',
+      )}
+    >
+      <View className={cn('w-9 h-9 rounded-sm items-center justify-center shrink-0', bgClass)}>
+        {icon}
       </View>
 
-      <View style={styles.amountCol}>
-        <Text style={[styles.amountText, { color: amountColor }]} numberOfLines={1}>
+      <View className="flex-1 min-w-0 gap-0.5">
+        <Text className="text-body font-semibold text-foreground" numberOfLines={2}>
+          {item.description}
+        </Text>
+        {showMetaLine ? (
+          <Text className="text-caption text-foreground-secondary" numberOfLines={1}>
+            {metaLine}
+          </Text>
+        ) : null}
+      </View>
+
+      <View className="items-end justify-center shrink-0 gap-0.5">
+        <Text className={cn('text-financial-small tabular-nums', amountColorClass)} numberOfLines={1}>
           {`${presentation.amountPrefix}${formatCurrency(item.amount)}`}
         </Text>
         {presentation.statusLabel ? (
-          <Text style={[styles.statusText, { color: statusColor }]} numberOfLines={1}>
+          <Text className={cn('text-label', statusColorClass)} numberOfLines={1}>
             {presentation.statusLabel}
           </Text>
         ) : null}
       </View>
 
-      {canMutate && onDelete ? (
+      {canDelete && onDelete ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Delete ${item.description}`}
@@ -143,99 +158,26 @@ export const SiteAccountLedgerRow = React.memo(function SiteAccountLedgerRow({
             e.stopPropagation();
             onDelete(item);
           }}
-          style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
+          className="w-8 h-8 rounded-xs items-center justify-center active:opacity-pressed"
         >
-          <Trash2 size={15} color={Colors.light.textMuted} strokeWidth={2} />
+          <Trash2 size={15} color={theme.textMuted} strokeWidth={2} />
         </Pressable>
       ) : null}
     </View>
   );
 
-  if (canMutate && onEdit) {
+  if (canEdit && onEdit) {
     return (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Edit ${item.description}`}
         onPress={() => onEdit(item)}
-        style={({ pressed }) => [styles.pressableWrap, pressed && styles.rowPressed]}
+        className="bg-surface active:bg-surface-muted"
       >
         {content}
       </Pressable>
     );
   }
 
-  return <View style={styles.pressableWrap}>{content}</View>;
-});
-
-const styles = StyleSheet.create({
-  pressableWrap: {
-    backgroundColor: Colors.light.surface,
-  },
-  rowPressed: {
-    backgroundColor: Colors.light.surfaceMuted,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.smd,
-    paddingVertical: 10,
-    gap: Spacing.smd,
-    minHeight: 54,
-  },
-  rowDivider: {
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.borderSubtle,
-  },
-  iconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: Radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  mainCol: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  description: {
-    ...Typography.cardTitle,
-    fontSize: 14,
-    lineHeight: 19,
-    color: Colors.light.text,
-  },
-  metaText: {
-    ...Typography.caption,
-    fontSize: 12,
-    lineHeight: 16,
-    color: Colors.light.textSecondary,
-  },
-  amountCol: {
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-    flexShrink: 0,
-    gap: 1,
-  },
-  amountText: {
-    ...Typography.financialSmall,
-    fontSize: 14,
-    lineHeight: 19,
-  },
-  statusText: {
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: '600',
-  },
-  deleteBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: Radius.xs,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: -2,
-  },
-  pressed: {
-    opacity: 0.65,
-  },
+  return <View className="bg-surface">{content}</View>;
 });

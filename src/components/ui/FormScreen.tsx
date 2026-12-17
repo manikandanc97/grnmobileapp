@@ -1,9 +1,8 @@
-import { Colors } from '@/constants/theme';
 import React from 'react';
-import { ViewStyle, StyleProp, StyleSheet } from 'react-native';
-import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
-import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { StyleProp, ViewStyle } from 'react-native';
 import { KeyboardAwareForm, KeyboardAwareFormProps } from '@/components/ui/KeyboardAwareForm';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 
 export interface FormScreenProps extends Omit<KeyboardAwareFormProps, 'children'> {
   title: string;
@@ -30,7 +29,11 @@ export function FormScreen({
   ...keyboardAwareFormProps
 }: FormScreenProps) {
   return (
-    <ScreenWrapper style={[styles.wrapper, wrapperStyle]} withBottomInset={false}>
+    <ScreenWrapper
+      className="flex-1 bg-background"
+      style={wrapperStyle}
+      withBottomInset={false}
+    >
       <ScreenHeader
         title={title}
         subtitle={subtitle}
@@ -49,10 +52,3 @@ export function FormScreen({
     </ScreenWrapper>
   );
 }
-
-const styles = StyleSheet.create({
-  wrapper: {
-    flex: 1,
-    backgroundColor: Colors.light.background,
-  },
-});

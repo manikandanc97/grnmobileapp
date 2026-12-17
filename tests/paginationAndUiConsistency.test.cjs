@@ -153,28 +153,19 @@ test('Stage 7.5 [Pagination]: getExpensesPage applies category, paymentStatus, d
   assert.ok(calls.some((c) => c[0] === 'or' && String(c[1]).includes('Diesel')));
 });
 
-test('Stage 7.5 [Pagination]: SiteDetailsScreen uses pageSize=10 pagination while preserving full server-side budget and stock totals', () => {
-  const siteDetailsSrc = readSrc('src/app/(app)/sites/[id].tsx');
-  assert.match(siteDetailsSrc, /useMaterials\(id,\s*\{[\s\S]*paginated:\s*true,\s*pageSize:\s*10/);
-  assert.match(siteDetailsSrc, /useExpenses\(id,\s*\{\s*paginated:\s*true,\s*pageSize:\s*10\s*\}\)/);
-  assert.match(siteDetailsSrc, /useCashBook\(\s*id,\s*undefined,\s*\{\s*paginated:\s*true,\s*pageSize:\s*10\s*\}/);
-  assert.match(siteDetailsSrc, /getSiteStockSummaryServer\(id\)/);
-  assert.match(siteDetailsSrc, /materialsPaginated:\s*true/);
+test('Stage 7.5 [Pagination]: MaterialsScreen & MaterialsModuleContent use pageSize=10 pagination while preserving full server-side stock totals', () => {
+  const matScreenSrc = readSrc('src/app/(app)/materials/index.tsx');
+  assert.match(matScreenSrc, /useMaterials\(selectedSiteId \|\| undefined,\s*\{[\s\S]*paginated:\s*activeTab === 'history',\s*pageSize:\s*20/);
 
-  const siteBudgetSrc = readSrc('src/hooks/useSiteBudget.ts');
-  assert.match(siteBudgetSrc, /getSiteMaterialsTotalCost\(siteId\)/);
-  assert.match(siteBudgetSrc, /expenseTotalOverride/);
-
-  const matTabSrc = readSrc('src/components/sites/details/SiteMaterialsTab.tsx');
   const matSharedSrc = readSrc('src/components/materials/MaterialsModuleContent.tsx');
-  assert.match(matTabSrc, /onLoadMoreMaterials/);
   assert.match(matSharedSrc, /Load More Purchases/);
 });
 
-test('Stage 7.5 [Pagination]: Reports screen paginates rendered detailed stock list while keeping complete exports', () => {
-  const reportsSrc = readSrc('src/app/(app)/reports.tsx');
-  assert.match(reportsSrc, /materialVisibleCount/);
-  assert.match(reportsSrc, /materialStock\.slice\(0,\s*materialVisibleCount\)/);
+test('Stage 7.5 [Pagination]: Reports screen paginates rendered lists while keeping complete exports', () => {
+  const reportsSrc = readSrc('src/app/(app)/(tabs)/reports.tsx');
+  assert.match(reportsSrc, /siteVisibleCount/);
+  assert.match(reportsSrc, /expenseVisibleCount/);
+  assert.match(reportsSrc, /labourVisibleCount/);
   assert.match(reportsSrc, /Show More/);
 });
 })();
@@ -221,13 +212,12 @@ test('Stage 7.6.1 [Sync]: OfflineIndicator does not flash failed-sync banner bef
 
 test('Stage 7.6.1 [Sync]: Screens render OfflineIndicator without isCached-only gating', () => {
   const screens = [
-    'src/app/(app)/index.tsx',
-    'src/app/(app)/sites/index.tsx',
+    'src/app/(app)/(tabs)/index.tsx',
+    'src/app/(app)/(tabs)/sites.tsx',
     'src/app/(app)/sites/[id].tsx',
     'src/app/(app)/materials/index.tsx',
     'src/app/(app)/labor/index.tsx',
     'src/app/(app)/expenses/index.tsx',
-    'src/app/(app)/cash-book/index.tsx',
   ];
   for (const rel of screens) {
     const src = readSrc(rel);
@@ -248,9 +238,7 @@ test('Stage 7.6.1 [Tabs]: Shared AppTabs component is used across all horizontal
     'src/components/materials/MaterialsModuleContent.tsx',
     'src/components/labor/LabourTopControls.tsx',
     'src/components/sites/details/SiteLabourModal.tsx',
-    'src/app/(app)/cash-book/index.tsx',
-    'src/app/(app)/reports.tsx',
-    'src/app/(app)/search.tsx',
+    'src/app/(app)/(tabs)/reports.tsx',
     'src/app/(app)/more/notifications.tsx',
   ];
   for (const rel of tabConsumers) {
@@ -260,32 +248,38 @@ test('Stage 7.6.1 [Tabs]: Shared AppTabs component is used across all horizontal
 });
 
 test('Stage 7.6.1 [Buttons]: Design tokens, AppButton, Auth buttons, and Dialogs use unified button typography and 48dp touch targets', () => {
-  const theme = readSrc('src/constants/theme.ts');
-  assert.ok(theme.includes('min: 48'), 'TouchTargets.min must be 48dp');
-  assert.ok(theme.includes("button: { fontSize: 14, lineHeight: 20, fontWeight: '600'"), 'Typography.button must be 14sp / 600');
-  assert.ok(theme.includes("buttonCompact: { fontSize: 13, lineHeight: 18, fontWeight: '600'"), 'Typography.buttonCompact must be 13sp / 600');
+  const tokens = readSrc('src/constants/tokens.ts');
+  assert.ok(tokens.includes('min: 48'), 'TouchTargets.min must be 48dp');
+  assert.ok(tokens.includes("button: { fontSize: 14, lineHeight: 20, fontWeight: '600'"), 'Typography.button must be 14sp / 600');
+  assert.ok(tokens.includes("buttonCompact: { fontSize: 13, lineHeight: 18, fontWeight: '600'"), 'Typography.buttonCompact must be 13sp / 600');
 
   const btn = readSrc('src/components/ui/Button.tsx');
   assert.ok(btn.includes('export function AppButton'), 'Button.tsx must export AppButton');
   assert.ok(btn.includes('export const Button = AppButton'), 'Button.tsx must preserve Button alias');
-  assert.ok(btn.includes('ButtonTokens.standardHeight'), 'AppButton must use ButtonTokens.standardHeight');
+  assert.ok(btn.includes('Button as PrimitiveButton') || btn.includes('ButtonTokens.standardHeight'), 'AppButton must use PrimitiveButton');
   assert.ok(btn.includes('COMPACT_HIT_SLOP'), 'Compact AppButton must preserve >=48dp touch target via hitSlop');
 
   for (const rel of [
     'src/components/auth/PrimaryButton.tsx',
     'src/components/auth/GoogleButton.tsx',
+  ]) {
+    const src = readSrc(rel);
+    assert.ok(src.includes('buttonVariants') || src.includes('Typography.button'), `${rel} must use unified button typography`);
+  }
+  for (const rel of [
     'src/components/actions/ConfirmDeleteDialog.tsx',
     'src/components/auth/SignOutConfirmDialog.tsx',
   ]) {
     const src = readSrc(rel);
-    assert.ok(src.includes('Typography.button'), `${rel} must use Typography.button`);
+    assert.ok(src.includes('AppButton') || src.includes('DialogModal') || src.includes('Typography.button'), `${rel} must use unified button system`);
   }
 });
 
 test('Stage 7.6.1 [Loading]: SiteOverviewTab does not show misleading remaining budget while budgetLoading is true', () => {
   const overview = readSrc('src/components/sites/details/SiteOverviewTab.tsx');
-  assert.ok(
-    overview.includes("budgetLoading || !budgetSummary ? (\n                  <Text style={styles.financeMainValueHighlight}>—</Text>"),
+  assert.match(
+    overview,
+    /budgetLoading \|\| !budgetSummary \? \(\s*<Text[^>]*>—<\/Text>/,
     'SiteOverviewTab must show placeholder instead of remainingBudget while budgetLoading is true',
   );
 });
@@ -405,17 +399,13 @@ test('Stage 7.6 [Pagination]: useSites reloads when filter or searchQuery change
   assert.match(src, /useEffect\(\(\) => \{\s*isMountedRef\.current = true;\s*nextCursorRef\.current = null;[\s\S]*?\}, \[loadData\]\);/);
 });
 
-test('Stage 7.6 [Pagination]: SiteCostCashTab exposes load-more controls for Expenses and Cash Book', () => {
+test('Stage 7.6 [Pagination]: SiteAccountsTab exposes load-more controls for unified ledger', () => {
   const siteDetailsSrc = readSrc('src/app/(app)/sites/[id].tsx');
-  const tabSrc = readSrc('src/components/sites/details/SiteCostCashTab.tsx');
-  assert.match(siteDetailsSrc, /loadMore:\s*loadMoreExpenses/);
-  assert.match(siteDetailsSrc, /loadMore:\s*loadMoreCash/);
-  assert.match(siteDetailsSrc, /onLoadMoreCash=\{\(\) => void loadMoreCash\(\)\}/);
-  assert.match(siteDetailsSrc, /onLoadMoreExpenses=\{\(\) => void loadMoreExpenses\(\)\}/);
-  assert.match(tabSrc, /Load More Cash Entries/);
-  assert.match(tabSrc, /Load More Expenses/);
-  assert.doesNotMatch(tabSrc, /cashTransactions\.slice\(0,\s*3\)/);
-  assert.doesNotMatch(tabSrc, /siteExpenses\.slice\(0,\s*3\)/);
+  const tabSrc = readSrc('src/components/sites/details/SiteAccountsTab.tsx');
+  assert.match(siteDetailsSrc, /useSiteAccounts\(id/);
+  assert.match(tabSrc, /hasMore/);
+  assert.match(tabSrc, /onLoadMore/);
+  assert.match(tabSrc, /Load more/);
 });
 
 test('Stage 7.6 [Pagination]: MaterialsScreen connects getMaterialMovementsPage to Movements UI', () => {
@@ -427,14 +417,14 @@ test('Stage 7.6 [Pagination]: MaterialsScreen connects getMaterialMovementsPage 
   assert.match(src, /loadMoreMovements/);
 });
 
-test('Stage 7.6 [Pagination]: Global Search stock tab uses fetchAllSupabasePages without limit(200) cap', () => {
-  const src = readSrc('src/app/(app)/search.tsx');
-  assert.match(src, /fetchAllSupabasePages/);
+test('Stage 7.6 [Pagination]: Global Search uses full cache/paginated fetches without limit(200) cap', () => {
+  const src = readSrc('src/components/search/SmartSearchView.tsx');
+  assert.match(src, /fetchReportAllLaborRows/);
   assert.doesNotMatch(src, /\.limit\(200\)/);
 });
 
-test('Stage 7.6 [Pagination]: Reports uses fetchAllSupabasePages for site_labor_daily', () => {
-  const src = readSrc('src/app/(app)/reports.tsx');
+test('Stage 7.6 [Pagination]: Reports service uses fetchAllSupabasePages for site_labor_daily', () => {
+  const src = readSrc('src/services/reports.ts');
   assert.match(src, /fetchAllSupabasePages<SiteLaborDailyRow>/);
 });
 
@@ -448,13 +438,13 @@ test('Stage 7.6 [UI-75-001]: Login screen wraps form in KeyboardAvoidingView and
 test('Stage 7.6 [UI-75-002]: Material category chips and tabs enforce >= 48dp touch targets with gap', () => {
   const matShared = readSrc('src/components/materials/MaterialsModuleContent.tsx');
   const catBar = readSrc('src/components/ui/CategoryFilterBar.tsx');
-  assert.match(catBar, /catChipTouch:\s*\{[\s\S]*?minHeight:\s*TouchTargets\.min/);
+  assert.match(catBar, /min-h-touch-min|minHeight:\s*TouchTargets\.min/);
   assert.match(catBar, /catList:\s*\{[\s\S]*?gap:\s*Spacing\.sm/);
   assert.ok(matShared.includes('<AppTabs'), 'MaterialsModuleContent must use AppTabs');
   const appTabs = readSrc('src/components/ui/AppTabs.tsx');
-  const theme = readSrc('src/constants/theme.ts');
+  const tokens = readSrc('src/constants/tokens.ts');
   assert.ok(appTabs.includes('TabTokens.minHeight'), 'AppTabs must use TabTokens.minHeight');
-  assert.match(theme, /TabTokens\s*=\s*\{[\s\S]*?minHeight:\s*48/);
+  assert.match(tokens, /TabTokens\s*=\s*\{[\s\S]*?minHeight:\s*48/);
   assert.match(matShared, /adjustBtn:\s*\{[\s\S]*?minHeight:\s*TouchTargets\.min/);
 });
 

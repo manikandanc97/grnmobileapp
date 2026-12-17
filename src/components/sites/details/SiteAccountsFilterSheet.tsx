@@ -1,23 +1,25 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ScrollView } from 'react-native';
-import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
+import { Pressable, ScrollView, View } from 'react-native';
+import { Text } from '@/components/primitives/text';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { AppButton } from '@/components/ui/Button';
+import { DateField } from '@/components/ui/DateField';
+import { Spacing } from '@/constants/theme';
 import { formatLocalDateStr, parseSafeDate } from '@/lib/dateUtils';
 import {
   DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS,
   type LedgerDateRangeFilter,
-  type LedgerTransactionTypeFilter,
+  type LedgerExpenseTypeFilter,
   type SiteAccountLedgerFilters,
 } from '@/lib/siteAccountsLedger';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
-import { DateField } from '@/components/ui/DateField';
-import { AppButton } from '@/components/ui/Button';
+import { cn } from '@/lib/utils';
 
 interface SiteAccountsFilterSheetProps {
   visible: boolean;
   filters: SiteAccountLedgerFilters;
   onClose: () => void;
   onApply: (next: {
-    transactionType: LedgerTransactionTypeFilter;
+    transactionType: LedgerExpenseTypeFilter;
     dateRange: LedgerDateRangeFilter;
     customStartDate: string | null;
     customEndDate: string | null;
@@ -25,14 +27,13 @@ interface SiteAccountsFilterSheetProps {
   onResetAll: () => void;
 }
 
-const TRANSACTION_TYPE_OPTIONS: {
-  value: LedgerTransactionTypeFilter;
+const EXPENSE_TYPE_OPTIONS: {
+  value: LedgerExpenseTypeFilter;
   label: string;
 }[] = [
-  { value: 'all', label: 'All Transactions' },
-  { value: 'expenses', label: 'Expenses' },
-  { value: 'payment_in', label: 'Payment In' },
-  { value: 'payment_out', label: 'Payment Out' },
+  { value: 'all', label: 'All Expenses' },
+  { value: 'labour', label: 'Labour' },
+  { value: 'other', label: 'Other Expenses' },
 ];
 
 const DATE_RANGE_OPTIONS: {
@@ -78,20 +79,20 @@ function FilterSheetContent({
   onApply,
   onResetAll,
 }: Omit<SiteAccountsFilterSheetProps, 'visible'>) {
-  const [transactionType, setTransactionType] = useState<LedgerTransactionTypeFilter>(
-    filters.transactionType,
+  const [expenseType, setExpenseType] = useState<LedgerExpenseTypeFilter>(
+    filters.transactionType
   );
   const [dateRange, setDateRange] = useState<LedgerDateRangeFilter>(filters.dateRange);
   const [customStartDate, setCustomStartDate] = useState<string | null>(
-    filters.customStartDate,
+    filters.customStartDate
   );
   const [customEndDate, setCustomEndDate] = useState<string | null>(
-    filters.customEndDate,
+    filters.customEndDate
   );
 
   const handleApply = () => {
     onApply({
-      transactionType,
+      transactionType: expenseType,
       dateRange,
       customStartDate: dateRange === 'custom' ? customStartDate : null,
       customEndDate: dateRange === 'custom' ? customEndDate : null,
@@ -100,7 +101,7 @@ function FilterSheetContent({
   };
 
   const handleReset = () => {
-    setTransactionType(DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS.transactionType);
+    setExpenseType(DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS.transactionType);
     setDateRange(DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS.dateRange);
     setCustomStartDate(null);
     setCustomEndDate(null);
@@ -115,27 +116,40 @@ function FilterSheetContent({
     <ScrollView
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.scrollContent}
+      contentContainerStyle={{
+        paddingTop: Spacing.xs,
+        paddingBottom: Spacing.sm,
+        gap: Spacing.md,
+      }}
     >
-      <View style={styles.section}>
-        <Text style={styles.sectionLabel}>Transaction Type</Text>
-        <View style={styles.chipGrid}>
-          {TRANSACTION_TYPE_OPTIONS.map((option) => {
-            const selected = transactionType === option.value;
+      <View className="gap-sm">
+        <Text variant="default" className="text-form-label text-heading">
+          Expense Type
+        </Text>
+        <View className="flex-row flex-wrap gap-sm">
+          {EXPENSE_TYPE_OPTIONS.map((option) => {
+            const selected = expenseType === option.value;
             return (
               <Pressable
                 key={option.value}
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
                 accessibilityLabel={`Filter by ${option.label}`}
-                onPress={() => setTransactionType(option.value)}
-                style={({ pressed }) => [
-                  styles.chip,
-                  selected && styles.chipSelected,
-                  pressed && styles.pressed,
-                ]}
+                onPress={() => setExpenseType(option.value)}
+                className={cn(
+                  'px-smd py-sm rounded-full border active:opacity-pressed',
+                  selected
+                    ? 'bg-brand-bg border-brand'
+                    : 'bg-surface-muted border-border'
+                )}
               >
-                <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
+                <Text
+                  variant="muted"
+                  className={cn(
+                    'font-semibold',
+                    selected ? 'text-brand' : 'text-foreground-secondary'
+                  )}
+                >
                   {option.label}
                 </Text>
               </Pressable>
@@ -144,9 +158,11 @@ function FilterSheetContent({
         </View>
       </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionLabel}>Date</Text>
-        <View style={styles.chipGrid}>
+      <View className="gap-sm">
+        <Text variant="default" className="text-form-label text-heading">
+          Date
+        </Text>
+        <View className="flex-row flex-wrap gap-sm">
           {DATE_RANGE_OPTIONS.map((option) => {
             const selected = dateRange === option.value;
             return (
@@ -156,13 +172,20 @@ function FilterSheetContent({
                 accessibilityState={{ selected }}
                 accessibilityLabel={`Filter date: ${option.label}`}
                 onPress={() => setDateRange(option.value)}
-                style={({ pressed }) => [
-                  styles.chip,
-                  selected && styles.chipSelected,
-                  pressed && styles.pressed,
-                ]}
+                className={cn(
+                  'px-smd py-sm rounded-full border active:opacity-pressed',
+                  selected
+                    ? 'bg-brand-bg border-brand'
+                    : 'bg-surface-muted border-border'
+                )}
               >
-                <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
+                <Text
+                  variant="muted"
+                  className={cn(
+                    'font-semibold',
+                    selected ? 'text-brand' : 'text-foreground-secondary'
+                  )}
+                >
                   {option.label}
                 </Text>
               </Pressable>
@@ -172,17 +195,21 @@ function FilterSheetContent({
       </View>
 
       {dateRange === 'custom' ? (
-        <View style={styles.customDateRow}>
-          <View style={styles.dateCol}>
-            <Text style={styles.dateFieldLabel}>From</Text>
+        <View className="flex-row gap-sm">
+          <View className="flex-1 gap-xs">
+            <Text variant="muted" className="text-foreground-secondary font-semibold">
+              From
+            </Text>
             <DateField
               value={startDateObj ?? null}
               placeholder="Start date"
               onChange={(date) => setCustomStartDate(formatLocalDateStr(date))}
             />
           </View>
-          <View style={styles.dateCol}>
-            <Text style={styles.dateFieldLabel}>To</Text>
+          <View className="flex-1 gap-xs">
+            <Text variant="muted" className="text-foreground-secondary font-semibold">
+              To
+            </Text>
             <DateField
               value={endDateObj ?? null}
               placeholder="End date"
@@ -192,86 +219,22 @@ function FilterSheetContent({
         </View>
       ) : null}
 
-      <View style={styles.actionsRow}>
+      <View className="flex-row gap-sm mt-xs">
         <AppButton
           title="Reset Filters"
           variant="outline"
           onPress={handleReset}
-          style={styles.actionBtn}
+          className="flex-1"
           accessibilityLabel="Reset account filters"
         />
         <AppButton
           title="Apply"
           variant="primary"
           onPress={handleApply}
-          style={styles.actionBtn}
+          className="flex-1"
           accessibilityLabel="Apply account filters"
         />
       </View>
     </ScrollView>
   );
 }
-
-const styles = StyleSheet.create({
-  scrollContent: {
-    paddingTop: Spacing.xs,
-    paddingBottom: Spacing.sm,
-    gap: Spacing.md,
-  },
-  section: {
-    gap: Spacing.sm,
-  },
-  sectionLabel: {
-    ...Typography.formLabel,
-    color: Colors.light.text,
-  },
-  chipGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  chip: {
-    paddingHorizontal: Spacing.smd,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.full,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    backgroundColor: Colors.light.surfaceMuted,
-  },
-  chipSelected: {
-    backgroundColor: Colors.light.brandBg,
-    borderColor: Colors.light.brand,
-  },
-  chipText: {
-    ...Typography.caption,
-    fontWeight: '600',
-    color: Colors.light.textSecondary,
-  },
-  chipTextSelected: {
-    color: Colors.light.brand,
-  },
-  customDateRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  dateCol: {
-    flex: 1,
-    gap: 4,
-  },
-  dateFieldLabel: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    fontWeight: '600',
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginTop: Spacing.xs,
-  },
-  actionBtn: {
-    flex: 1,
-  },
-  pressed: {
-    opacity: 0.75,
-  },
-});

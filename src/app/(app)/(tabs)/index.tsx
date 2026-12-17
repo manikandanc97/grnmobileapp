@@ -1,0 +1,150 @@
+import React, { useState, useCallback } from 'react';
+import {
+  View,
+  ScrollView,
+  RefreshControl,
+} from 'react-native';
+
+import { useRouter } from 'expo-router';
+import { safePush, safeNavigate } from '@/lib/navigationHistory';
+import { HomeHeader } from '@/components/dashboard/HomeHeader';
+import { OverviewSection } from '@/components/dashboard/OverviewSection';
+import { ActiveSitesSection } from '@/components/dashboard/ActiveSitesSection';
+import { SiteItem } from '@/types/dashboard';
+import { useSites } from '@/hooks/useSites';
+import { useDashboard } from '@/hooks/useDashboard';
+import { useDoubleBackToExit } from '@/hooks/useDoubleBackToExit';
+import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
+import { DashboardSkeleton, ActiveSitesSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
+import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
+import { parseAppError } from '@/lib/errorHandler';
+import { toast } from '@/lib/toast';
+import { useTheme } from '@/hooks/use-theme';
+import { Spacing } from '@/constants/theme';
+
+export default function HomeDashboardScreen() {
+  const router = useRouter();
+  const theme = useTheme();
+  const [refreshing, setRefreshing] = useState(false);
+
+  useDoubleBackToExit({ enabled: true });
+
+  const { sites, rawSites, loading: sitesLoading, error: sitesError, refetch: refetchSites } = useSites();
+  const {
+    metrics,
+    loading,
+    error,
+    isOffline,
+    lastUpdated,
+    refetch: refetchDashboard,
+  } = useDashboard('all');
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([refetchSites(), refetchDashboard()]);
+    } catch {
+      toast.error('Refresh Failed', 'Unable to refresh dashboard data');
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetchSites, refetchDashboard]);
+
+  const handleSitePress = (site: SiteItem) => {
+    safePush(router, { pathname: '/(app)/sites/[id]', params: { id: site.id, from: 'home' } });
+  };
+
+  const handleStatusPress = useCallback(
+    (status: string) => {
+      safeNavigate(router, {
+        pathname: '/(app)/sites',
+        params: { filter: status },
+      });
+    },
+    [router],
+  );
+
+  return (
+    <ScreenWrapper>
+      <View className="flex-1 w-full max-w-content self-center">
+        <HomeHeader />
+
+        <ScrollView
+          className="flex-1"
+          contentContainerClassName="pb-xl"
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={theme.primary}
+              colors={[theme.primary]}
+            />
+          }
+        >
+          {(loading || sitesLoading) && !refreshing && !metrics ? (
+            <DashboardSkeleton />
+          ) : error && !metrics ? (
+            (() => {
+              const parsed = parseAppError(error);
+              if (parsed.isNetworkError || isOffline) {
+                return <NoInternetScreen onRetry={onRefresh} />;
+              }
+              return (
+                <View className="p-lg">
+                  <ErrorState
+                    title={parsed.title}
+                    message={parsed.message}
+                    onRetry={onRefresh}
+                    retryLabel="Retry"
+                  />
+                </View>
+              );
+            })()
+          ) : (
+            <>
+              <OverviewSection
+                metricsData={metrics}
+                rawSites={rawSites}
+                onStatusPress={handleStatusPress}
+                onViewAllSites={() => safeNavigate(router, '/(app)/sites')}
+              />
+
+              <OfflineIndicator
+                lastUpdated={lastUpdated}
+                onRetry={onRefresh}
+                style={{ marginHorizontal: Spacing.md, marginTop: Spacing.md }}
+              />
+
+              {sitesLoading && sites.length === 0 && !refreshing ? (
+                <ActiveSitesSkeleton count={2} />
+              ) : sitesError && sites.length === 0 ? (
+                <View className="p-lg">
+                  <ErrorState
+                    title="Unable to load sites"
+                    message={parseAppError(sitesError).message}
+                    onRetry={refetchSites}
+                  />
+                </View>
+              ) : (
+                <ActiveSitesSection
+                  sites={sites.filter((s) => s.status !== 'Completed' && s.status !== 'On Hold').slice(0, 4)}
+                  onOpenSitesPress={() => safeNavigate(router, '/(app)/sites')}
+                  onSitePress={handleSitePress}
+                  onViewAllPress={() =>
+                    safeNavigate(router, {
+                      pathname: '/(app)/sites',
+                      params: { filter: 'Active' },
+                    })
+                  }
+                />
+              )}
+            </>
+          )}
+        </ScrollView>
+      </View>
+    </ScreenWrapper>
+  );
+}

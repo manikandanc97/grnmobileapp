@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, StyleSheet, ActivityIndicator, StyleProp, ImageStyle, ViewStyle } from 'react-native';
+import { View, ActivityIndicator, StyleProp, ImageStyle, ViewStyle } from 'react-native';
 import { Image, ImageContentFit } from 'expo-image';
 import { getSiteCoverImageUrl, getCachedSiteCoverImageUrl } from '@/services/siteImages';
-import { Colors } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 
 interface SiteCoverImageProps {
   coverImagePath?: string | null;
@@ -10,6 +11,8 @@ interface SiteCoverImageProps {
   localUri?: string | null;
   style?: StyleProp<ImageStyle>;
   containerStyle?: StyleProp<ViewStyle>;
+  className?: string;
+  containerClassName?: string;
   contentFit?: ImageContentFit;
   fallback?: React.ReactNode;
 }
@@ -20,9 +23,12 @@ export const SiteCoverImage = React.memo(function SiteCoverImage({
   localUri,
   style,
   containerStyle,
+  className,
+  containerClassName,
   contentFit = 'cover',
   fallback = null,
 }: SiteCoverImageProps) {
+  const theme = useTheme();
   const [signedState, setSignedState] = useState<{ path: string; url: string | null } | null>(null);
   const retriedForPathRef = useRef<string | null>(null);
   const memUrl = coverImagePath && !localUri ? getCachedSiteCoverImageUrl(coverImagePath) : null;
@@ -54,16 +60,21 @@ export const SiteCoverImage = React.memo(function SiteCoverImage({
   const effectiveUri = localUri || signedUrl || fallbackUrl || null;
 
   if (!effectiveUri && !loading) {
-    return <View style={containerStyle}>{fallback}</View>;
+    return (
+      <View className={containerClassName} style={containerStyle}>
+        {fallback}
+      </View>
+    );
   }
 
   return (
-    <View style={[styles.wrap, containerStyle]}>
+    <View className={cn('relative overflow-hidden', containerClassName)} style={containerStyle}>
       {effectiveUri && (
         <Image
           source={{ uri: effectiveUri }}
           recyclingKey={coverImagePath || fallbackUrl || undefined}
-          style={[styles.fill, style]}
+          className={cn('absolute inset-0', className)}
+          style={style}
           contentFit={contentFit}
           cachePolicy="memory-disk"
           transition={120}
@@ -80,34 +91,10 @@ export const SiteCoverImage = React.memo(function SiteCoverImage({
         />
       )}
       {loading && !effectiveUri && (
-        <View style={styles.loader}>
-          <ActivityIndicator size="small" color={Colors.light.brand} />
+        <View className="bg-brand-bg absolute inset-0 items-center justify-center">
+          <ActivityIndicator size="small" color={theme.brand} />
         </View>
       )}
     </View>
   );
-});
-
-const styles = StyleSheet.create({
-  wrap: {
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  fill: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-  },
-  loader: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.light.brandBg,
-  },
 });

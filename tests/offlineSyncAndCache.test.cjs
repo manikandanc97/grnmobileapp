@@ -646,6 +646,18 @@ test('Batch 3: getSiteWageRates refreshes expired cache when online without alte
     '@/lib/dataSync': dataSyncMod,
     '@/lib/requestCache': requestCache,
     '@/lib/laborShifts': laborShifts,
+    '@/lib/weeklySalaryCalculations': (() => {
+      const dateUtils = loadTs('src/lib/dateUtils.ts', {
+        'date-fns': require('date-fns'),
+        'date-fns-tz': require('date-fns-tz'),
+      });
+      return loadTs('src/lib/weeklySalaryCalculations.ts', {
+        '@/lib/laborShifts': laborShifts,
+        '@/lib/finance': loadTs('src/lib/finance.ts', { '@/lib/dateUtils': dateUtils }),
+        '@/lib/dateUtils': dateUtils,
+        '@/lib/exportUtils': {},
+      });
+    })(),
     '@/services/networkStatus': { networkStatus: { getNetworkState: () => ({ isConnected: true }) } },
     '@/services/offlineStorage': { offlineStorage },
     '@/services/offlineQueue': { offlineQueue },

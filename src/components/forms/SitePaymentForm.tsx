@@ -1,21 +1,25 @@
-import React, { ComponentRef, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { View, Text, StyleSheet, TextInput, Keyboard } from 'react-native';
-import { router, usePathname, useNavigation } from 'expo-router';
+import React, { ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Keyboard, Pressable, TextInput, View } from 'react-native';
+import { router, useNavigation, usePathname } from 'expo-router';
 import {
   ArrowDownLeft,
   ArrowUpRight,
   Building2,
   Check,
+  HardHat,
   IndianRupee,
   User,
 } from 'lucide-react-native';
 
-import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
-import { UiStyles } from '@/constants/uiStyles';
+import { Text } from '@/components/primitives/text';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 import { safeGoBack, type StackNavigationLike } from '@/lib/navigationHistory';
 import { parseSafeDate } from '@/lib/dateUtils';
+import { LABOR_TRADES } from '@/lib/laborShifts';
 import {
   buildSitePaymentInput,
+  extractWorkGroupFromNotes,
   isSitePaymentEntryKind,
   resolveSitePaymentKind,
   toLocalYmd,
@@ -69,6 +73,7 @@ export function SitePaymentForm({
   fallbackPath,
   onSuccess,
 }: SitePaymentFormProps) {
+  const theme = useTheme();
   const isEdit = mode === 'edit';
   const pathname = usePathname();
   const navigation = useNavigation();
@@ -84,6 +89,7 @@ export function SitePaymentForm({
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [partyName, setPartyName] = useState('');
+  const [workGroup, setWorkGroup] = useState('general');
   const [notes, setNotes] = useState('');
 
   const [initialSnapshot, setInitialSnapshot] = useState<SitePaymentFormState | null>(null);
@@ -107,6 +113,15 @@ export function SitePaymentForm({
 
   const effectiveSiteId = (siteId || (!isEdit ? initialSiteId : '') || '').trim();
   const isPaymentIn = entryKind === 'payment_in';
+  const isLabourAdvance = entryKind === 'labour_advance';
+
+  const workGroupOptions: SelectOption[] = useMemo(
+    () => [
+      { label: 'General (Auto-match / All Trades)', value: 'general' },
+      ...LABOR_TRADES.map((t) => ({ label: t.label, value: t.key })),
+    ],
+    [],
+  );
 
   const {
     loading: suggestionsLoading,
@@ -177,7 +192,8 @@ export function SitePaymentForm({
         const resolvedDate = parsedDate ?? new Date();
         const loadedAmount = data.amount != null ? String(data.amount) : '';
         const loadedParty = data.vendor ?? '';
-        const loadedNotes = data.notes ?? '';
+        const { workGroup: loadedWorkGroup, cleanNotes: loadedNotes } =
+          extractWorkGroupFromNotes(data.notes);
 
         setEntryKind(loadedKind);
         setSiteId(data.site_id);
@@ -188,6 +204,7 @@ export function SitePaymentForm({
         setDescription(data.title ?? '');
         setAmount(loadedAmount);
         setPartyName(loadedParty);
+        setWorkGroup(loadedWorkGroup);
         setNotes(loadedNotes);
 
         setInitialSnapshot({
@@ -197,6 +214,7 @@ export function SitePaymentForm({
           description: (data.title ?? '').trim(),
           amount: loadedAmount.trim(),
           partyName: loadedParty.trim(),
+          workGroup: loadedWorkGroup,
           notes: loadedNotes.trim(),
         });
       } catch (err) {
@@ -225,9 +243,10 @@ export function SitePaymentForm({
       description,
       amount,
       partyName,
+      workGroup,
       notes,
     }),
-    [effectiveSiteId, entryKind, paymentDate, description, amount, partyName, notes],
+    [effectiveSiteId, entryKind, paymentDate, description, amount, partyName, workGroup, notes],
   );
 
   const isFormValid = useMemo(
@@ -239,10 +258,12 @@ export function SitePaymentForm({
     if (!isEdit) return true;
     if (!initialSnapshot) return false;
     return (
+      currentFormState.entryKind !== initialSnapshot.entryKind ||
       currentFormState.date !== initialSnapshot.date ||
       currentFormState.description.trim() !== initialSnapshot.description ||
       currentFormState.amount.trim() !== initialSnapshot.amount ||
       currentFormState.partyName.trim() !== initialSnapshot.partyName ||
+      (currentFormState.workGroup ?? 'general') !== (initialSnapshot.workGroup ?? 'general') ||
       currentFormState.notes.trim() !== initialSnapshot.notes
     );
   }, [isEdit, initialSnapshot, currentFormState]);
@@ -327,7 +348,11 @@ export function SitePaymentForm({
     );
   }, [confirmDiscard, pathname, fallbackRoute, navigation]);
 
-  const kindLabel = isPaymentIn ? 'Payment In' : 'Payment Out';
+  const kindLabel = isPaymentIn
+    ? 'Payment In'
+    : isLabourAdvance
+      ? 'Labour Advance'
+      : 'Payment Out';
 
   if (isLoadingInitial) {
     return (
@@ -376,7 +401,9 @@ export function SitePaymentForm({
       subtitle={
         isPaymentIn
           ? 'Record money received for this site.'
-          : 'Record non-expense money paid out from this site.'
+          : isLabourAdvance
+            ? 'Record a labour advance deducted in Weekly Salary.'
+            : 'Record non-expense money paid out from this site.'
       }
       showBack
       onBack={handleCancel}
@@ -392,67 +419,122 @@ export function SitePaymentForm({
           <Button
             title={isEdit ? 'Save Changes' : `Save ${kindLabel}`}
             variant="primary"
-            icon={<Check size={18} color={Colors.light.onPrimary} />}
+            icon={<Check size={18} color={theme.onPrimary} />}
             onPress={handleSave}
             loading={saving}
             disabled={!isFormValid || !hasChanges || saving || (!isEdit && showSuccess)}
-            style={styles.saveBtn}
+            className="flex-2"
           />
         </BottomActionBar>
       }
     >
       {/* PAYMENT DIRECTION BADGE */}
       <View
-        style={[
-          styles.directionBanner,
-          isPaymentIn ? styles.directionInBanner : styles.directionOutBanner,
-        ]}
+        className={cn(
+          'flex-row items-center gap-smd border rounded-md px-md py-smd mb-md',
+          isPaymentIn ? 'bg-success-bg border-success' : 'bg-error-bg border-error'
+        )}
       >
         <View
-          style={[
-            styles.directionIcon,
-            { backgroundColor: isPaymentIn ? Colors.light.successBg : Colors.light.errorBg },
-          ]}
+          className={cn(
+            'w-9 h-9 rounded-sm items-center justify-center',
+            isPaymentIn ? 'bg-success-bg' : 'bg-error-bg'
+          )}
         >
           {isPaymentIn ? (
-            <ArrowDownLeft size={18} color={Colors.light.success} strokeWidth={2.2} />
+            <ArrowDownLeft size={18} color={theme.success} strokeWidth={2.2} />
+          ) : isLabourAdvance ? (
+            <HardHat size={18} color={theme.error} strokeWidth={2.2} />
           ) : (
-            <ArrowUpRight size={18} color={Colors.light.error} strokeWidth={2.2} />
+            <ArrowUpRight size={18} color={theme.error} strokeWidth={2.2} />
           )}
         </View>
-        <View style={styles.directionTextWrap}>
+        <View className="flex-1 gap-0.5">
           <Text
-            style={[
-              styles.directionTitle,
-              { color: isPaymentIn ? Colors.light.success : Colors.light.error },
-            ]}
+            variant="large"
+            className={isPaymentIn ? 'text-success' : 'text-error'}
           >
             {kindLabel}
           </Text>
-          <Text style={styles.directionHint}>
+          <Text variant="muted" className="text-foreground-secondary">
             {isPaymentIn
               ? 'Increases Total In and Balance without adding expense cost.'
-              : 'Increases Total Out and decreases Balance without duplicating expenses.'}
+              : isLabourAdvance
+                ? 'Increases Total Out and auto-deducts in Weekly Salary.'
+                : 'Increases Total Out and decreases Balance without duplicating expenses.'}
           </Text>
         </View>
       </View>
 
+      {!isPaymentIn ? (
+        <View className="flex-row gap-sm mb-md">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: entryKind === 'payment_out' }}
+            className={cn(
+              'flex-1 py-2.5 px-sm rounded-md border items-center',
+              entryKind === 'payment_out'
+                ? 'border-brand bg-brand-bg'
+                : 'border-border bg-surface'
+            )}
+            onPress={() => setEntryKind('payment_out')}
+            disabled={saving}
+          >
+            <Text
+              variant="small"
+              className={cn(
+                entryKind === 'payment_out'
+                  ? 'text-brand font-bold'
+                  : 'text-foreground-secondary font-semibold'
+              )}
+            >
+              Payment Out
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: entryKind === 'labour_advance' }}
+            className={cn(
+              'flex-1 py-2.5 px-sm rounded-md border items-center',
+              entryKind === 'labour_advance'
+                ? 'border-brand bg-brand-bg'
+                : 'border-border bg-surface'
+            )}
+            onPress={() => setEntryKind('labour_advance')}
+            disabled={saving}
+          >
+            <Text
+              variant="small"
+              className={cn(
+                entryKind === 'labour_advance'
+                  ? 'text-brand font-bold'
+                  : 'text-foreground-secondary font-semibold'
+              )}
+            >
+              Labour Advance
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {/* SITE CONTEXT */}
       {showSiteBanner ? (
-        <View style={styles.siteBanner}>
-          <View style={styles.siteBannerIcon}>
-            <Building2 size={18} color={Colors.light.brand} />
+        <View className="flex-row items-center gap-smd bg-brand-bg border border-border-strong rounded-md px-md py-smd mb-md">
+          <View className="w-9 h-9 rounded-sm bg-surface items-center justify-center">
+            <Building2 size={18} color={theme.brand} />
           </View>
-          <View style={styles.siteBannerTextWrap}>
-            <Text style={styles.siteBannerLabel}>Site</Text>
-            <Text style={styles.siteBannerName} numberOfLines={1}>
+          <View className="flex-1 min-w-0">
+            <Text variant="muted" className="text-foreground-secondary">
+              Site
+            </Text>
+            <Text variant="large" className="text-heading" numberOfLines={1}>
               {displaySiteName}
             </Text>
           </View>
         </View>
       ) : (
-        <View style={styles.section}>
-          <FormField id="site" label="Site" required error={errors.site}>
+        <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
+          <FormField id="site" label="Site" required error={errors.site} className="mb-0">
             <SelectField
               value={effectiveSiteId}
               options={siteOptions}
@@ -461,7 +543,7 @@ export function SitePaymentForm({
                 if (errors.site) setErrors((prev) => ({ ...prev, site: '' }));
               }}
               placeholder={sitesLoading ? 'Loading sites...' : 'Select a site'}
-              leftIcon={<Building2 size={18} color={Colors.light.textMuted} />}
+              leftIcon={<Building2 size={18} color={theme.textMuted} />}
               error={errors.site}
             />
           </FormField>
@@ -469,7 +551,7 @@ export function SitePaymentForm({
       )}
 
       {/* CORE PAYMENT DETAILS */}
-      <View style={styles.section}>
+      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
         <FormField id="date" label="Date" required error={errors.date}>
           <DateField
             value={paymentDate}
@@ -487,7 +569,9 @@ export function SitePaymentForm({
             placeholder={
               isPaymentIn
                 ? 'e.g. Client Advance, Owner Deposit'
-                : 'e.g. Owner Transfer, Cash Withdrawal'
+                : isLabourAdvance
+                  ? 'e.g. Mason Advance, Raju Advance'
+                  : 'e.g. Owner Transfer, Cash Withdrawal'
             }
             value={description}
             suggestions={descriptionSuggestions}
@@ -509,7 +593,7 @@ export function SitePaymentForm({
           />
         </FormField>
 
-        <FormField id="amount" label="Amount" required error={errors.amount} style={styles.lastField}>
+        <FormField id="amount" label="Amount" required error={errors.amount} className="mb-0">
           <TextField
             ref={amountInputRef}
             id="amount"
@@ -520,7 +604,7 @@ export function SitePaymentForm({
               setAmount(v);
               if (errors.amount) setErrors((prev) => ({ ...prev, amount: '' }));
             }}
-            leftIcon={<IndianRupee size={18} color={Colors.light.textMuted} />}
+            leftIcon={<IndianRupee size={18} color={theme.textMuted} />}
             error={errors.amount}
             editable={!saving}
             returnKeyType="next"
@@ -530,12 +614,33 @@ export function SitePaymentForm({
       </View>
 
       {/* OPTIONAL PARTY & NOTES */}
-      <View style={styles.section}>
-        <FormField id="partyName" label="Party / Person Name (Optional)">
+      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
+        {isLabourAdvance ? (
+          <FormField id="workGroup" label="Work Group / Trade (Optional)">
+            <SelectField
+              value={workGroup}
+              options={workGroupOptions}
+              onChange={setWorkGroup}
+              placeholder="General (Auto-match / All Trades)"
+              leftIcon={<HardHat size={18} color={theme.textMuted} />}
+            />
+          </FormField>
+        ) : null}
+
+        <FormField
+          id="partyName"
+          label={isLabourAdvance ? 'Worker / Team Name (Optional)' : 'Party / Person Name (Optional)'}
+        >
           <AutocompleteField
             ref={partyInputRef}
             id="partyName"
-            placeholder={isPaymentIn ? 'e.g. Client Name, Rajesh' : 'e.g. Contractor, Rajesh'}
+            placeholder={
+              isPaymentIn
+                ? 'e.g. Client Name, Rajesh'
+                : isLabourAdvance
+                  ? 'e.g. Masonry, Raju'
+                  : 'e.g. Contractor, Rajesh'
+            }
             value={partyName}
             suggestions={partySuggestions}
             loadingSuggestions={suggestionsLoading || searchingField === 'supplier'}
@@ -547,7 +652,7 @@ export function SitePaymentForm({
             onSelectSuggestion={(selected) => {
               setPartyName(selected);
             }}
-            leftIcon={<User size={18} color={Colors.light.textMuted} />}
+            leftIcon={<User size={18} color={theme.textMuted} />}
             editable={!saving}
           />
         </FormField>
@@ -556,7 +661,7 @@ export function SitePaymentForm({
           initiallyOpen={Boolean(notes.trim())}
           title="Notes (optional)"
         >
-          <FormField id="notes" label="Notes" style={styles.lastField}>
+          <FormField id="notes" label="Notes" className="mb-0">
             <TextField
               id="notes"
               placeholder="Add any extra reference or payment details..."
@@ -596,83 +701,3 @@ export function SitePaymentForm({
     </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  directionBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.smd,
-    borderWidth: 1,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.smd,
-    marginBottom: Spacing.md,
-  },
-  directionInBanner: {
-    backgroundColor: Colors.light.successBg,
-    borderColor: Colors.light.success,
-  },
-  directionOutBanner: {
-    backgroundColor: Colors.light.errorBg,
-    borderColor: Colors.light.error,
-  },
-  directionIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: Radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  directionTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  directionTitle: {
-    ...Typography.cardTitle,
-  },
-  directionHint: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-  },
-  siteBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.smd,
-    backgroundColor: Colors.light.brandBg,
-    borderWidth: 1,
-    borderColor: Colors.light.borderStrong,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.smd,
-    marginBottom: Spacing.md,
-  },
-  siteBannerIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: Radius.sm,
-    backgroundColor: Colors.light.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  siteBannerTextWrap: {
-    flex: 1,
-  },
-  siteBannerLabel: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-  },
-  siteBannerName: {
-    ...Typography.cardTitle,
-    color: Colors.light.text,
-  },
-  section: {
-    ...UiStyles.card,
-    marginBottom: Spacing.md,
-  },
-  lastField: {
-    marginBottom: 0,
-  },
-  saveBtn: {
-    flex: 2,
-  },
-});

@@ -50,7 +50,8 @@ test('shift counts survive storage and reopening without doubling the workers', 
     assert.deepEqual(rebuilt, saved);
     assert.equal(shifts.calculateRecordLaborCount(rebuilt), 8);
     assert.equal(shifts.calculateRecordLaborCost(rebuilt), 11727.75);
-    assert.equal(shifts.calculateRecordLaborCost({ ...rebuilt, [role.rateKey]: 0 }), 0);
+    const zeroed = shifts.buildLaborPayload(draft.counts, { [role.key]: '0' }, draft.extras);
+    assert.equal(shifts.calculateRecordLaborCost(zeroed), 0);
   }
 });
 
@@ -86,9 +87,20 @@ function mockService({ connected = true, error = null, previous = null } = {}) {
       return { error: currentError, data: currentError ? null : { ...latestPayload, id: 'row-id' } };
     },
   };
+  const dateUtils = loadTs('src/lib/dateUtils.ts', {
+    'date-fns': require('date-fns'),
+    'date-fns-tz': require('date-fns-tz'),
+  });
+  const weeklyCalcs = loadTs('src/lib/weeklySalaryCalculations.ts', {
+    '@/lib/laborShifts': shifts,
+    '@/lib/finance': loadTs('src/lib/finance.ts', { '@/lib/dateUtils': dateUtils }),
+    '@/lib/dateUtils': dateUtils,
+    '@/lib/exportUtils': {},
+  });
   const service = loadTs('src/services/siteLabor.ts', {
     '@/lib/supabase': { supabase: { from: () => query } },
     '@/lib/laborShifts': shifts,
+    '@/lib/weeklySalaryCalculations': weeklyCalcs,
     './notifications': { createNotification: async () => {} },
     './offlineStorage': { offlineStorage: { get: async () => previous ? { data: previous } : null, set: async (...args) => cached.push(args) } },
     './offlineQueue': { offlineQueue: { enqueue: async item => queued.push(item) } },
@@ -152,12 +164,13 @@ test('normal attendance preserves extended roles before the shift migration is a
   }
 });
 
-test('all 10 worker roles map into the 6 client trade tabs', () => {
-  const mappedRoles = new Set(shifts.LABOR_TRADES.flatMap((t) => t.roleKeys));
+test('all 10 worker roles map into ALL_LABOR_TRADES', () => {
+  const mappedRoles = new Set(shifts.ALL_LABOR_TRADES.flatMap((t) => t.roleKeys));
   for (const role of shifts.WORKER_ROLES) {
-    assert.equal(mappedRoles.has(role.key), true, `Missing role ${role.key} in LABOR_TRADES`);
+    assert.equal(mappedRoles.has(role.key), true, `Missing role ${role.key} in ALL_LABOR_TRADES`);
   }
-  assert.equal(shifts.LABOR_TRADES.length, 6);
+  assert.equal(shifts.LABOR_TRADES.length, 2);
+  assert.equal(shifts.ALL_LABOR_TRADES.length, 6);
 });
 
 test('painting weekly calculation: 6 painters x 6 days x 900 = 32400 (not 5400)', () => {
@@ -207,4 +220,91 @@ test('getDraftRoleTotals computes 1.5 shifts, mixed shifts, cleared normal group
   const zeroRateRecord = shifts.buildLaborPayload({ mason: '3' }, { mason: '0' }, { mason: { '1.5': '2' } });
   assert.equal(shifts.calculateRecordLaborCost(zeroRateRecord), 0);
   assert.equal(shifts.calculateRecordLaborCount(zeroRateRecord), 5);
+});
+
+test('custom work entries calculate counts, shifts, and wages alongside worker roles without double counting', () => {
+  const presets = shifts.mergeCustomWorkPresets([
+    { key: 'custom:centering', name: '  Centering  ', defaultRate: 1100 },
+    { key: 'custom:centering', name: 'centering', defaultRate: 900 },
+    { key: 'custom:plastering', name: 'Plastering', defaultRate: 950 },
+  ]);
+  assert.equal(presets.length, 2);
+  assert.equal(presets[0].name, 'Centering');
+  assert.equal(presets[0].defaultRate, 1100);
+
+  const customEntries = shifts.buildCustomWorkEntriesFromDraft(
+    presets,
+    { 'custom:centering': '2', 'custom:plastering': '0' },
+    { 'custom:centering': '1100', 'custom:plastering': '950' },
+    { 'custom:centering': { '1.5': '1' } }
+  );
+  assert.equal(customEntries.length, 1);
+  assert.equal(customEntries[0].count, 3);
+
+  const payload = shifts.buildLaborPayload(
+    { mason: '2', painter: '1' },
+    { mason: '1200', painter: '1000' },
+    {},
+    undefined,
+    customEntries
+  );
+
+  // Mason: 2*1200=2400, Painter: 1*1000=1000, Centering: (2 + 1.5)*1100 = 3850 => Total 7250, Count 6
+  assert.equal(shifts.calculateRecordLaborCount(payload), 6);
+  assert.equal(shifts.calculateRecordLaborShifts(payload), 6.5);
+  assert.equal(shifts.calculateRecordLaborCost(payload), 7250);
+  assert.equal(shifts.getRecordWorkSummary(payload), 'Mason 2 · Painter 1 · Centering 3');
+
+  const draft = shifts.readCustomWorkShiftDraft(payload);
+  assert.equal(draft.counts['custom:centering'], '2');
+  assert.equal(draft.extras['custom:centering']['1.5'], '1');
+  assert.equal(draft.rates['custom:centering'], '1100');
+});
+
+test('deleteSiteLabor queues offline delete and clears local cache', async () => {
+  const queued = [];
+  const removed = [];
+  const cachedWrites = [];
+  const dateUtils = loadTs('src/lib/dateUtils.ts', {
+    'date-fns': require('date-fns'),
+    'date-fns-tz': require('date-fns-tz'),
+  });
+  const weeklyCalcs = loadTs('src/lib/weeklySalaryCalculations.ts', {
+    '@/lib/laborShifts': shifts,
+    '@/lib/finance': loadTs('src/lib/finance.ts', { '@/lib/dateUtils': dateUtils }),
+    '@/lib/dateUtils': dateUtils,
+    '@/lib/exportUtils': {},
+  });
+  const service = loadTs('src/services/siteLabor.ts', {
+    '@/lib/supabase': { supabase: { from: () => ({}) } },
+    '@/lib/laborShifts': shifts,
+    '@/lib/weeklySalaryCalculations': weeklyCalcs,
+    './notifications': { createNotification: async () => {} },
+    './offlineStorage': {
+      offlineStorage: {
+        get: async () => ({
+          data: [
+            { id: 'row-1', site_id: 'site-1', work_date: '2026-12-16' },
+            { id: 'row-2', site_id: 'site-1', work_date: '2026-12-15' },
+          ],
+        }),
+        set: async (...args) => cachedWrites.push(args),
+        remove: async (...args) => removed.push(args),
+      },
+    },
+    './offlineQueue': { offlineQueue: { enqueue: async (item) => queued.push(item) } },
+    './networkStatus': { networkStatus: { getNetworkState: () => ({ isConnected: false }) } },
+    '@/lib/dataSync': { dataSync: { notify: () => {} } },
+    '@/lib/requestCache': loadTs('src/lib/requestCache.ts'),
+  });
+
+  await service.deleteSiteLabor('row-1', 'site-1', '2026-12-16', 'user-1');
+  assert.equal(removed.length, 1);
+  assert.equal(removed[0][1], 'labor_site-1_2026-12-16');
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].operation_type, 'delete');
+  assert.equal(queued[0].entity_id, 'row-1');
+  assert.equal(cachedWrites.length, 1);
+  assert.equal(cachedWrites[0][2].length, 1);
+  assert.equal(cachedWrites[0][2][0].id, 'row-2');
 });

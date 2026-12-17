@@ -762,7 +762,7 @@ test('Fix 7: searchFilter safely escapes commas, parens, quotes, backslashes, wi
     'name.ilike."%Cement, (50kg) 100\\\\% grade\\\\_43 \\"OPC\\" \\\\\\\\ सिमेंट%",supplier.ilike."%Cement, (50kg) 100\\\\% grade\\\\_43 \\"OPC\\" \\\\\\\\ सिमेंट%"'
   );
 
-  const searchSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/search.tsx'), 'utf8');
+  const searchSrc = fs.readFileSync(path.join(ROOT, 'src/components/search/SmartSearchView.tsx'), 'utf8');
   assert.match(searchSrc, /setSearchError\(/);
   assert.match(searchSrc, /<ErrorState/);
 });

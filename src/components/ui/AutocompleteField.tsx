@@ -1,16 +1,11 @@
 import React, { ComponentRef, forwardRef, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
-import { TextField, type TextFieldProps } from '@/components/ui/TextField';
+import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
+import { Text } from '@/components/primitives/text';
 import { useFormContext } from '@/components/ui/KeyboardAwareForm';
+import { TextField, type TextFieldProps } from '@/components/ui/TextField';
+import { useTheme } from '@/hooks/use-theme';
 import type { RankedSuggestion } from '@/lib/expenseSuggestions';
+import { cn } from '@/lib/utils';
 
 export interface AutocompleteFieldProps extends TextFieldProps {
   suggestions: RankedSuggestion[];
@@ -36,8 +31,9 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
       editable = true,
       ...textFieldProps
     },
-    ref,
+    ref
   ) {
+    const theme = useTheme();
     const [isOpen, setIsOpen] = useState(false);
     const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const selectingRef = useRef(false);
@@ -117,7 +113,7 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
     }, [hasDropdownVisible, suggestions.length, fieldId, formContext]);
 
     return (
-      <View style={styles.wrapper}>
+      <View className="relative">
         <TextField
           ref={ref}
           value={value}
@@ -129,8 +125,11 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
           {...textFieldProps}
         />
 
-        {showSuggestions && (
-          <View style={styles.dropdown} accessibilityRole="list">
+        {showSuggestions ? (
+          <View
+            className="mt-xs max-h-55 bg-surface border border-border-strong rounded-md overflow-hidden shadow-md"
+            accessibilityRole="list"
+          >
             {suggestions.map((item, idx) => {
               const badgeLabel = item.isCurrentSite
                 ? 'This site'
@@ -148,26 +147,26 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
                     cancelPendingBlur();
                   }}
                   onPress={() => handleSelect(item.value)}
-                  style={({ pressed }) => [
-                    styles.row,
-                    idx > 0 && styles.rowBorder,
-                    pressed && styles.rowPressed,
-                  ]}
+                  className={cn(
+                    'flex-row items-center justify-between gap-sm px-md py-smd min-h-11 bg-surface active:bg-selected',
+                    idx > 0 && 'border-t border-border-subtle'
+                  )}
                 >
-                  <Text style={styles.rowText} numberOfLines={1}>
+                  <Text variant="default" className="flex-1 text-foreground" numberOfLines={1}>
                     {item.value}
                   </Text>
                   <View
-                    style={[
-                      styles.badge,
-                      item.isCurrentSite ? styles.badgeCurrent : styles.badgeMuted,
-                    ]}
+                    className={cn(
+                      'px-sm py-0.5 rounded-sm',
+                      item.isCurrentSite ? 'bg-brand-bg' : 'bg-surface-muted'
+                    )}
                   >
                     <Text
-                      style={[
-                        styles.badgeText,
-                        item.isCurrentSite ? styles.badgeTextCurrent : styles.badgeTextMuted,
-                      ]}
+                      variant="muted"
+                      className={cn(
+                        'font-semibold',
+                        item.isCurrentSite ? 'text-brand' : 'text-muted'
+                      )}
                     >
                       {badgeLabel}
                     </Text>
@@ -176,21 +175,23 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
               );
             })}
           </View>
-        )}
+        ) : null}
 
-        {showLoading && (
-          <View style={styles.dropdown}>
-            <View style={styles.statusRow}>
-              <ActivityIndicator size="small" color={Colors.light.brand} />
-              <Text style={styles.statusText}>Loading suggestions...</Text>
+        {showLoading ? (
+          <View className="mt-xs bg-surface border border-border-strong rounded-md overflow-hidden shadow-md">
+            <View className="flex-row items-center gap-sm px-md py-smd">
+              <ActivityIndicator size="small" color={theme.brand} />
+              <Text variant="muted" className="flex-1 text-muted">
+                Loading suggestions...
+              </Text>
             </View>
           </View>
-        )}
+        ) : null}
 
-        {showEmpty && (
-          <View style={styles.dropdown}>
-            <View style={styles.statusRow}>
-              <Text style={styles.statusText} numberOfLines={1}>
+        {showEmpty ? (
+          <View className="mt-xs bg-surface border border-border-strong rounded-md overflow-hidden shadow-md">
+            <View className="flex-row items-center gap-sm px-md py-smd">
+              <Text variant="muted" className="flex-1 text-muted" numberOfLines={1}>
                 {emptyHint ??
                   (isOffline
                     ? 'No offline match — will save as new'
@@ -198,79 +199,8 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
               </Text>
             </View>
           </View>
-        )}
+        ) : null}
       </View>
     );
-  },
+  }
 );
-
-const styles = StyleSheet.create({
-  wrapper: {
-    position: 'relative',
-  },
-  dropdown: {
-    marginTop: Spacing.xs,
-    maxHeight: 220,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.borderStrong,
-    borderRadius: Radius.md,
-    overflow: 'hidden',
-    elevation: 3,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.smd,
-    minHeight: 44,
-    backgroundColor: Colors.light.surface,
-  },
-  rowBorder: {
-    borderTopWidth: 1,
-    borderTopColor: Colors.light.borderSubtle,
-  },
-  rowPressed: {
-    backgroundColor: Colors.light.selectedBg,
-  },
-  rowText: {
-    flex: 1,
-    ...Typography.body,
-    color: Colors.light.text,
-  },
-  badge: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
-    borderRadius: Radius.sm,
-  },
-  badgeCurrent: {
-    backgroundColor: Colors.light.brandBg,
-  },
-  badgeMuted: {
-    backgroundColor: Colors.light.surfaceMuted,
-  },
-  badgeText: {
-    ...Typography.caption,
-    fontWeight: '600',
-  },
-  badgeTextCurrent: {
-    color: Colors.light.brand,
-  },
-  badgeTextMuted: {
-    color: Colors.light.textMuted,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.smd,
-  },
-  statusText: {
-    ...Typography.caption,
-    color: Colors.light.textMuted,
-    flex: 1,
-  },
-});

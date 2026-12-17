@@ -25,6 +25,7 @@ const ILLUSTRATION_MAP: Record<string, React.ComponentType<IllustrationProps>> =
   female_helper: FemaleHelperIllustration,
   painter: PainterIllustration,
   painters: PainterIllustration,
+  painter_helper: PainterIllustration,
   electrician: ElectricianIllustration,
   electrical: ElectricianIllustration,
   plumber: PlumberIllustration,

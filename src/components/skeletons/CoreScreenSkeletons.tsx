@@ -14,52 +14,57 @@ import { Colors, Radius, Spacing } from '@/constants/theme';
 export function DashboardOverviewSkeleton() {
   return (
     <View style={styles.dashContainer}>
-      {/* Title + Period Select */}
+      {/* Title + Scope Badge */}
       <View style={styles.dashTopRow}>
-        <SkeletonBlock width={118} height={26} borderRadius={Radius.sm} />
-        <SkeletonBlock width={116} height={40} borderRadius={Radius.md} />
+        <SkeletonBlock width={160} height={26} borderRadius={Radius.sm} />
+        <SkeletonBlock width={118} height={24} borderRadius={Radius.full} />
       </View>
 
-      {/* 2x2 Summary Grid */}
-      <View style={styles.dashGrid}>
-        <View style={styles.dashGridRow}>
-          {[0, 1].map((idx) => (
-            <SkeletonCard key={idx} style={styles.dashMetricCard} padding={Spacing.md} gap={6}>
-              <View style={styles.rowCenterGapSm}>
-                <SkeletonBlock width={28} height={28} borderRadius={Radius.sm} tone="muted" />
-                <SkeletonText width={64} height={13} />
-              </View>
-              <SkeletonBlock width="66%" height={22} borderRadius={Radius.xs} />
-              <SkeletonText width="82%" height={12} />
-            </SkeletonCard>
-          ))}
+      {/* Full-width Total Project Budget Card */}
+      <SkeletonCard style={styles.dashMetricCard} padding={Spacing.md} gap={10}>
+        <View style={styles.rowCenterGapSm}>
+          <SkeletonBlock width={28} height={28} borderRadius={Radius.sm} tone="muted" />
+          <View style={styles.flex1GapXs}>
+            <SkeletonText width={140} height={14} />
+            <SkeletonText width={110} height={11} />
+          </View>
         </View>
-        <View style={styles.dashGridRow}>
-          {[2, 3].map((idx) => (
-            <SkeletonCard key={idx} style={styles.dashMetricCard} padding={Spacing.md} gap={6}>
-              <View style={styles.rowCenterGapSm}>
-                <SkeletonBlock width={28} height={28} borderRadius={Radius.sm} tone="muted" />
-                <SkeletonText width={64} height={13} />
-              </View>
-              <SkeletonBlock width="66%" height={22} borderRadius={Radius.xs} />
-              <SkeletonText width="82%" height={12} />
-            </SkeletonCard>
-          ))}
+        <SkeletonBlock width="52%" height={28} borderRadius={Radius.xs} />
+        <View style={{ gap: 6 }}>
+          <View style={styles.rowBetween}>
+            <SkeletonText width={108} height={12} />
+            <SkeletonText width={36} height={12} />
+          </View>
+          <SkeletonBlock width="100%" height={7} borderRadius={Radius.full} tone="muted" />
         </View>
+      </SkeletonCard>
+
+      {/* 2-Column Financial Row */}
+      <View style={styles.dashGridRow}>
+        {[0, 1].map((idx) => (
+          <SkeletonCard key={idx} style={styles.dashMetricCard} padding={Spacing.md} gap={6}>
+            <View style={styles.rowCenterGapSm}>
+              <SkeletonBlock width={28} height={28} borderRadius={Radius.sm} tone="muted" />
+              <SkeletonText width={80} height={13} />
+            </View>
+            <SkeletonBlock width="68%" height={22} borderRadius={Radius.xs} />
+            <SkeletonText width="76%" height={12} />
+          </SkeletonCard>
+        ))}
       </View>
 
-      {/* Site-wise Overview Donut Card */}
+      {/* Project Overview Donut Card */}
       <SkeletonCard style={styles.dashOverviewCard} padding={Spacing.md} gap={Spacing.sm}>
         <View style={styles.rowBetween}>
-          <SkeletonBlock width={144} height={18} borderRadius={Radius.xs} />
+          <SkeletonBlock width={132} height={18} borderRadius={Radius.xs} />
           <SkeletonBlock width={68} height={22} borderRadius={Radius.xs} />
         </View>
         <View style={styles.donutSkeletonRow}>
           <View style={styles.donutRingOuter}>
-            <SkeletonCircle size={132} tone="muted" />
+            <SkeletonCircle size={128} tone="muted" />
             <View style={styles.donutRingInner}>
-              <SkeletonText width={56} height={14} />
-              <SkeletonText width={44} height={10} />
+              <SkeletonText width={40} height={16} />
+              <SkeletonText width={56} height={10} />
             </View>
           </View>
           <View style={styles.donutLegend}>
@@ -67,9 +72,9 @@ export function DashboardOverviewSkeleton() {
               <View key={i} style={styles.rowCenterGapSm}>
                 <SkeletonCircle size={10} />
                 <View style={styles.flex1GapXs}>
-                  <SkeletonText width="74%" height={12} />
-                  <SkeletonText width="52%" height={11} />
+                  <SkeletonText width="72%" height={12} />
                 </View>
+                <SkeletonText width={24} height={12} />
               </View>
             ))}
           </View>
@@ -347,97 +352,43 @@ export function ExpensesListSkeleton({ count = 4 }: { count?: number }) {
   );
 }
 
-/* ─── 7. Cash Book Skeleton ────────────────────────────────────────────────── */
-
-export function CashBookSkeleton({ count = 4 }: { count?: number }) {
-  return (
-    <View style={styles.listWrap}>
-      {/* CashBookSummaryCard */}
-      <SkeletonCard padding={Spacing.md} gap={14}>
-        <View style={styles.rowCenterGapMd}>
-          <SkeletonBlock width={46} height={46} borderRadius={Radius.md} tone="muted" />
-          <View style={styles.flex1GapXs}>
-            <SkeletonText width={98} height={11} />
-            <SkeletonBlock width={156} height={28} borderRadius={Radius.xs} />
-          </View>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.rowBetween}>
-          <View style={styles.rowCenterGapSm}>
-            <SkeletonBlock width={32} height={32} borderRadius={Radius.sm} tone="muted" />
-            <View style={{ gap: 4 }}>
-              <SkeletonText width={72} height={11} />
-              <SkeletonBlock width={84} height={17} borderRadius={Radius.xs} />
-            </View>
-          </View>
-          <View style={styles.verticalDivider} />
-          <View style={styles.rowCenterGapSm}>
-            <SkeletonBlock width={32} height={32} borderRadius={Radius.sm} tone="muted" />
-            <View style={{ gap: 4 }}>
-              <SkeletonText width={78} height={11} />
-              <SkeletonBlock width={84} height={17} borderRadius={Radius.xs} />
-            </View>
-          </View>
-        </View>
-      </SkeletonCard>
-
-      {/* Date filter & type tabs */}
-      <View style={styles.rowBetween}>
-        <SkeletonBlock width="44%" height={42} borderRadius={Radius.md} />
-        <SkeletonBlock width="44%" height={42} borderRadius={Radius.md} />
-      </View>
-      <View style={styles.rowBetween}>
-        <SkeletonBlock width="31%" height={36} borderRadius={Radius.sm} tone="muted" />
-        <SkeletonBlock width="31%" height={36} borderRadius={Radius.sm} tone="muted" />
-        <SkeletonBlock width="31%" height={36} borderRadius={Radius.sm} tone="muted" />
-      </View>
-
-      {/* Transaction rows */}
-      {Array.from({ length: count }).map((_, idx) => (
-        <SkeletonCard key={idx} padding={Spacing.md} gap={8}>
-          <View style={styles.rowBetween}>
-            <SkeletonBlock width={76} height={20} borderRadius={Radius.sm} tone="muted" />
-            <SkeletonText width={82} height={12} />
-          </View>
-          <SkeletonText width="74%" height={15} />
-          <View style={styles.rowBetween}>
-            <SkeletonBlock width={94} height={19} borderRadius={Radius.xs} />
-            <SkeletonBlock width={108} height={22} borderRadius={Radius.full} tone="muted" />
-          </View>
-        </SkeletonCard>
-      ))}
-    </View>
-  );
-}
-
-/* ─── 8. Reports Skeleton ──────────────────────────────────────────────────── */
+/* ─── 7. Reports Skeleton ──────────────────────────────────────────────────── */
 
 export function ReportsSkeleton({
   tab = 'site',
 }: {
-  tab?: 'site' | 'material' | 'labour' | 'expense';
+  tab?: 'site' | 'expenses' | 'labour' | 'suppliers';
 }) {
-  if (tab === 'material') {
+  if (tab === 'site') {
     return (
       <View style={styles.listWrap}>
-        <SkeletonCard padding={Spacing.md} gap={8}>
-          <SkeletonBlock width={172} height={17} borderRadius={Radius.xs} />
-          <SkeletonBlock width={142} height={28} borderRadius={Radius.xs} />
-          <SkeletonText width={196} height={12} />
+        <SkeletonCard padding={Spacing.md} gap={12}>
+          <SkeletonBlock width={164} height={17} borderRadius={Radius.xs} />
+          <View style={styles.rowBetween}>
+            <View style={styles.flex1GapXs}>
+              <SkeletonText width={96} height={12} />
+              <SkeletonBlock width={112} height={22} borderRadius={Radius.xs} />
+            </View>
+            <View style={styles.flex1GapXs}>
+              <SkeletonText width={96} height={12} />
+              <SkeletonBlock width={112} height={22} borderRadius={Radius.xs} />
+            </View>
+          </View>
+          <SkeletonBlock width="100%" height={8} borderRadius={Radius.full} tone="muted" />
         </SkeletonCard>
 
         <SkeletonCard padding={Spacing.md} gap={12}>
           <View style={styles.rowBetween}>
-            <SkeletonBlock width={164} height={17} borderRadius={Radius.xs} />
-            <SkeletonBlock width={64} height={22} borderRadius={Radius.full} tone="muted" />
+            <SkeletonBlock width={136} height={17} borderRadius={Radius.xs} />
+            <SkeletonBlock width={58} height={22} borderRadius={Radius.full} tone="muted" />
           </View>
           {[0, 1, 2, 3].map((row) => (
             <View key={row} style={styles.reportRow}>
               <View style={styles.flex1GapXs}>
-                <SkeletonText width="56%" height={14} />
+                <SkeletonText width="58%" height={14} />
                 <SkeletonText width="74%" height={12} />
               </View>
-              <SkeletonBlock width={68} height={16} borderRadius={Radius.xs} />
+              <SkeletonBlock width={82} height={17} borderRadius={Radius.xs} />
             </View>
           ))}
         </SkeletonCard>
@@ -445,97 +396,26 @@ export function ReportsSkeleton({
     );
   }
 
-  if (tab === 'labour') {
-    return (
-      <View style={styles.listWrap}>
-        <SkeletonCard padding={Spacing.md} gap={12}>
-          <SkeletonBlock width={186} height={17} borderRadius={Radius.xs} />
-          <View style={styles.rowBetween}>
-            <View style={styles.flex1GapXs}>
-              <SkeletonText width={104} height={12} />
-              <SkeletonBlock width={72} height={26} borderRadius={Radius.xs} />
-            </View>
-            <View style={[styles.flex1GapXs, { alignItems: 'flex-end' }]}>
-              <SkeletonText width={104} height={12} />
-              <SkeletonBlock width={116} height={26} borderRadius={Radius.xs} />
-            </View>
-          </View>
-          <SkeletonBlock width="100%" height={44} borderRadius={Radius.md} tone="muted" />
-        </SkeletonCard>
-
-        <SkeletonCard padding={Spacing.md} gap={Spacing.md}>
-          <SkeletonBlock width={184} height={17} borderRadius={Radius.xs} />
-          <View style={styles.donutSkeletonRow}>
-            <View style={styles.donutRingOuter}>
-              <SkeletonCircle size={136} tone="muted" />
-              <View style={styles.donutRingInner}>
-                <SkeletonText width={58} height={14} />
-                <SkeletonText width={44} height={10} />
-              </View>
-            </View>
-            <View style={styles.donutLegend}>
-              {[0, 1, 2].map((i) => (
-                <View key={i} style={styles.rowCenterGapSm}>
-                  <SkeletonCircle size={10} />
-                  <View style={styles.flex1GapXs}>
-                    <SkeletonText width="72%" height={12} />
-                    <SkeletonText width="56%" height={11} />
-                  </View>
-                </View>
-              ))}
-            </View>
-          </View>
-        </SkeletonCard>
-      </View>
-    );
-  }
-
   return (
     <View style={styles.listWrap}>
-      {/* Cost Distribution / Expense Category Donut Card */}
-      <SkeletonCard padding={Spacing.md} gap={Spacing.md}>
-        <SkeletonBlock
-          width={tab === 'site' ? 148 : 182}
-          height={18}
-          borderRadius={Radius.xs}
-        />
-        <View style={styles.donutSkeletonRow}>
-          <View style={styles.donutRingOuter}>
-            <SkeletonCircle size={tab === 'site' ? 140 : 136} tone="muted" />
-            <View style={styles.donutRingInner}>
-              <SkeletonText width={60} height={14} />
-              <SkeletonText width={48} height={10} />
-            </View>
-          </View>
-          <View style={styles.donutLegend}>
-            {[0, 1, 2].map((i) => (
-              <View key={i} style={styles.rowCenterGapSm}>
-                <SkeletonCircle size={10} />
-                <View style={styles.flex1GapXs}>
-                  <SkeletonText width="72%" height={12} />
-                  <SkeletonText width="56%" height={11} />
-                </View>
-              </View>
-            ))}
-          </View>
-        </View>
+      <SkeletonCard padding={Spacing.md} gap={8}>
+        <SkeletonBlock width={172} height={17} borderRadius={Radius.xs} />
+        <SkeletonBlock width={142} height={28} borderRadius={Radius.xs} />
+        <SkeletonText width={196} height={12} />
       </SkeletonCard>
 
-      {/* Breakdown Rows Card */}
       <SkeletonCard padding={Spacing.md} gap={12}>
         <View style={styles.rowBetween}>
-          <SkeletonBlock width={136} height={18} borderRadius={Radius.xs} />
-          {tab === 'site' && (
-            <SkeletonBlock width={58} height={22} borderRadius={Radius.full} tone="muted" />
-          )}
+          <SkeletonBlock width={164} height={17} borderRadius={Radius.xs} />
+          <SkeletonBlock width={64} height={22} borderRadius={Radius.full} tone="muted" />
         </View>
         {[0, 1, 2, 3].map((row) => (
           <View key={row} style={styles.reportRow}>
             <View style={styles.flex1GapXs}>
-              <SkeletonText width="58%" height={14} />
-              <SkeletonText width="38%" height={12} />
+              <SkeletonText width="56%" height={14} />
+              <SkeletonText width="74%" height={12} />
             </View>
-            <SkeletonBlock width={82} height={17} borderRadius={Radius.xs} />
+            <SkeletonBlock width={68} height={16} borderRadius={Radius.xs} />
           </View>
         ))}
       </SkeletonCard>

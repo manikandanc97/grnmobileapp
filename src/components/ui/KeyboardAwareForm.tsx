@@ -31,7 +31,7 @@ export interface FormContextValue {
   scrollToField: (id: string) => void;
 }
 
-const FormContext = createContext<FormContextValue | null>(null);
+export const FormContext = createContext<FormContextValue | null>(null);
 
 export function useFormContext() {
   return useContext(FormContext);

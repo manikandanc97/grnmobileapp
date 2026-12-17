@@ -1,6 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet, ViewStyle } from 'react-native';
-import { Radius , Colors } from '@/constants/theme';
+import { StyleProp, View, ViewStyle } from 'react-native';
+import { Badge } from '@/components/primitives/badge';
+import { Text } from '@/components/primitives/text';
+import { cn } from '@/lib/utils';
 
 export type BadgeStatus = 'success' | 'warning' | 'error' | 'info';
 
@@ -9,18 +11,34 @@ interface StatusBadgeProps {
   type?: BadgeStatus;
   showDot?: boolean;
   compact?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
+  className?: string;
 }
 
-export function StatusBadge({
-  status,
-  type = 'info',
-  showDot = true,
-  compact = false,
-  style,
-}: StatusBadgeProps) {
-  // Infer type from status text if not explicitly provided
-  let semanticType = type;
+const TONE_CLASSES: Record<BadgeStatus, { container: string; dot: string; text: string }> = {
+  success: {
+    container: 'bg-success-bg border-success-bg',
+    dot: 'bg-success',
+    text: 'text-success',
+  },
+  warning: {
+    container: 'bg-warning-bg border-warning-bg',
+    dot: 'bg-warning',
+    text: 'text-warning',
+  },
+  error: {
+    container: 'bg-error-bg border-error-bg',
+    dot: 'bg-error',
+    text: 'text-error',
+  },
+  info: {
+    container: 'bg-brand-bg border-brand-bg',
+    dot: 'bg-brand',
+    text: 'text-brand',
+  },
+};
+
+function resolveSemanticType(status: string, fallback: BadgeStatus): BadgeStatus {
   const statusLower = status.toLowerCase();
 
   if (
@@ -32,8 +50,10 @@ export function StatusBadge({
     statusLower.includes('present') ||
     statusLower.includes('paid')
   ) {
-    semanticType = 'success';
-  } else if (
+    return 'success';
+  }
+
+  if (
     statusLower === 'on hold' ||
     statusLower.includes('warning') ||
     statusLower.includes('in progress') ||
@@ -41,107 +61,52 @@ export function StatusBadge({
     statusLower.includes('half day') ||
     statusLower.includes('low stock')
   ) {
-    semanticType = 'warning';
-  } else if (
+    return 'warning';
+  }
+
+  if (
     statusLower === 'out of stock' ||
     statusLower.includes('error') ||
     statusLower.includes('delayed') ||
     statusLower.includes('failed') ||
     statusLower.includes('absent')
   ) {
-    semanticType = 'error';
+    return 'error';
   }
 
-  const getColors = () => {
-    switch (semanticType) {
-      case 'success':
-        return {
-          bg: Colors.light.successBg,
-          border: Colors.light.successBg,
-          text: Colors.light.success,
-          dot: Colors.light.success,
-        };
-      case 'warning':
-        return {
-          bg: Colors.light.warningBg,
-          border: Colors.light.warningBg,
-          text: Colors.light.warning,
-          dot: Colors.light.warning,
-        };
-      case 'error':
-        return {
-          bg: Colors.light.errorBg,
-          border: Colors.light.errorBg,
-          text: Colors.light.error,
-          dot: Colors.light.error,
-        };
-      case 'info':
-      default:
-        return {
-          bg: Colors.light.brandBg,
-          border: Colors.light.brandBg,
-          text: Colors.light.brand,
-          dot: Colors.light.brand,
-        };
-    }
-  };
+  return fallback;
+}
 
-  const colors = getColors();
+export function StatusBadge({
+  status,
+  type = 'info',
+  showDot = true,
+  compact = false,
+  style,
+  className,
+}: StatusBadgeProps) {
+  const semanticType = resolveSemanticType(status, type);
+  const tone = TONE_CLASSES[semanticType];
 
   return (
-    <View
-      style={[
-        styles.badge,
-        { backgroundColor: colors.bg, borderColor: colors.border },
-        compact && styles.badgeCompact,
-        style,
-      ]}
-    >
-      {showDot && (
-        <View style={[styles.dot, { backgroundColor: colors.dot }]} />
+    <Badge
+      style={style}
+      className={cn(
+        'self-start gap-1.5 px-2.5 py-xs',
+        compact && 'gap-xs px-2 py-0.5',
+        tone.container,
+        className
       )}
+    >
+      {showDot ? <View className={cn('h-1.5 w-1.5 rounded-full', tone.dot)} /> : null}
       <Text
-        style={[
-          styles.text,
-          { color: colors.text },
-          compact && styles.textCompact,
-        ]}
+        className={cn(
+          'text-label font-bold tracking-wide capitalize',
+          tone.text
+        )}
       >
         {status}
       </Text>
-    </View>
+    </Badge>
   );
 }
-
-const styles = StyleSheet.create({
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radius.full,
-    borderWidth: 1,
-    gap: 6,
-    alignSelf: 'flex-start',
-  },
-  badgeCompact: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: Radius.full,
-    gap: 4,
-  },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: Radius.full,
-  },
-  text: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.3,
-    textTransform: 'capitalize',
-  },
-  textCompact: {
-    fontSize: 11,
-  },
-});

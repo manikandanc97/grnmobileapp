@@ -1,59 +1,76 @@
 import React from 'react';
-import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
-import { ActivityIndicator, StyleSheet, TouchableOpacity, TouchableOpacityProps, View, Text } from 'react-native';
-import { ButtonTokens, Spacing, Colors, Typography } from '@/constants/theme';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { ActivityIndicator, TouchableOpacity, TouchableOpacityProps, View } from 'react-native';
 import { Image } from 'expo-image';
+import { buttonTextVariants, buttonVariants } from '@/components/primitives/button';
+import { Text } from '@/components/primitives/text';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 
 interface GoogleButtonProps extends TouchableOpacityProps {
   title?: string;
   loading?: boolean;
+  className?: string;
 }
 
 const AnimatedTouchableOpacity = Animated.createAnimatedComponent(TouchableOpacity);
 
-export function GoogleButton({ title = "Continue with Google", loading = false, disabled, style, ...props }: GoogleButtonProps) {
+export function GoogleButton({
+  title = 'Continue with Google',
+  loading = false,
+  disabled,
+  style,
+  className,
+  ...props
+}: GoogleButtonProps) {
+  const theme = useTheme();
+  const isDisabled = Boolean(disabled || loading);
+
   const scale = useSharedValue(1);
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }]
+    transform: [{ scale: scale.value }],
   }));
-  const handlePressIn = (e: any) => {
+
+  const handlePressIn: NonNullable<TouchableOpacityProps['onPressIn']> = (e) => {
     // eslint-disable-next-line react-hooks/immutability
     scale.value = withSpring(0.97, { damping: 15, stiffness: 300 });
-    if (props.onPressIn) props.onPressIn(e);
+    props.onPressIn?.(e);
   };
-  const handlePressOut = (e: any) => {
+
+  const handlePressOut: NonNullable<TouchableOpacityProps['onPressOut']> = (e) => {
     // eslint-disable-next-line react-hooks/immutability
     scale.value = withSpring(1, { damping: 15, stiffness: 300 });
-    if (props.onPressOut) props.onPressOut(e);
+    props.onPressOut?.(e);
   };
 
   return (
     <AnimatedTouchableOpacity
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityState={{ disabled: Boolean(disabled || loading), busy: loading }}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
-      style={[
-        styles.button,
-        (disabled || loading) && styles.disabled,
-        animatedStyle,
-        style,
-      ]}
-      disabled={disabled || loading}
+      className={cn(
+        buttonVariants({ variant: 'outline', size: 'default' }),
+        'w-full mb-md shadow-none',
+        isDisabled && 'opacity-disabled',
+        className
+      )}
+      style={[animatedStyle, style]}
+      disabled={isDisabled}
       activeOpacity={0.85}
       {...props}
     >
       {loading ? (
-        <ActivityIndicator color={Colors.light.text} />
+        <ActivityIndicator color={theme.text} />
       ) : (
-        <View style={styles.contentContainer}>
+        <View className="flex-row items-center justify-center gap-sm">
           <Image
             source={require('../../../assets/images/google-icon.png')}
-            style={styles.icon}
+            style={{ width: 22, height: 22 }}
             contentFit="contain"
           />
-          <Text style={styles.text}>
+          <Text className={buttonTextVariants({ variant: 'outline', size: 'default' })}>
             {title}
           </Text>
         </View>
@@ -61,36 +78,3 @@ export function GoogleButton({ title = "Continue with Google", loading = false, 
     </AnimatedTouchableOpacity>
   );
 }
-
-const styles = StyleSheet.create({
-  button: {
-    minHeight: ButtonTokens.standardHeight,
-    paddingVertical: 12,
-    paddingHorizontal: ButtonTokens.paddingHorizontal,
-    borderRadius: ButtonTokens.borderRadius,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-    width: '100%',
-    marginBottom: Spacing.md,
-  },
-  disabled: {
-    opacity: ButtonTokens.disabledOpacity,
-  },
-  contentContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  icon: {
-    width: 22,
-    height: 22,
-    marginRight: 10,
-  },
-  text: {
-    ...Typography.button,
-    color: Colors.light.text,
-  },
-});

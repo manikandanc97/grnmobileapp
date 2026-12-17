@@ -1,14 +1,17 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { Colors, Typography, Spacing, Radius, Shadows } from '@/constants/theme';
+import { StyleProp, View, ViewStyle } from 'react-native';
+import { Card } from '@/components/primitives/card';
+import { Text } from '@/components/primitives/text';
 import { Button } from '@/components/ui/Button';
+import { cn } from '@/lib/utils';
 
 export interface ErrorStateProps {
   title?: string;
   message: string;
   onRetry?: () => void;
   retryLabel?: string;
-  style?: any;
+  style?: StyleProp<ViewStyle>;
+  className?: string;
 }
 
 export function ErrorState({
@@ -17,41 +20,22 @@ export function ErrorState({
   onRetry,
   retryLabel = 'Retry',
   style,
+  className,
 }: ErrorStateProps) {
   return (
-    <View style={[styles.container, style]}>
-      <Text style={styles.title}>{title}</Text>
-      <Text style={styles.message}>{message}</Text>
-      {onRetry && (
-        <View style={styles.buttonContainer}>
+    <Card
+      style={style}
+      className={cn('bg-error-bg border-error p-xl gap-0', className)}
+    >
+      <Text className="text-body font-bold text-error mb-xs">{title}</Text>
+      <Text variant="muted" className="text-error mb-md">
+        {message}
+      </Text>
+      {onRetry ? (
+        <View className="mt-sm">
           <Button title={retryLabel} onPress={onRetry} variant="secondary" />
         </View>
-      )}
-    </View>
+      ) : null}
+    </Card>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    backgroundColor: Colors.light.errorBg,
-    borderWidth: 1,
-    borderColor: Colors.light.error,
-    borderRadius: Radius.lg,
-    padding: Spacing.xl,
-    ...Shadows.sm,
-  },
-  title: {
-    ...Typography.body,
-    fontWeight: '700',
-    color: Colors.light.error,
-    marginBottom: Spacing.xs,
-  },
-  message: {
-    ...Typography.caption,
-    color: Colors.light.error,
-    marginBottom: Spacing.md,
-  },
-  buttonContainer: {
-    marginTop: Spacing.sm,
-  },
-});

@@ -337,17 +337,17 @@ test('Phase 2: legacy compatibility preserves historical records without assumin
     ],
   });
 
-  // Other site and soft-deleted records excluded
+  // Other site and soft-deleted records excluded (1 material + 1 daily labour summary + 1 expense + 1 cash = 4)
   assert.equal(entries.length, 4);
   assert.ok(entries.every((item) => item.siteId === SITE_ID));
 
   // Historical material & labour never silently assumed paid or converted to cash out
   const matItem = entries.find((i) => i.source === 'materials');
-  const labItem = entries.find((i) => i.source === 'site_labor_daily');
+  const labItems = entries.filter((i) => i.source === 'site_labor_daily');
+  assert.equal(labItems.length, 1);
   assert.equal(matItem.cashImpact, 'none');
   assert.equal(matItem.cashAmount, 0);
-  assert.equal(labItem.cashImpact, 'none');
-  assert.equal(labItem.cashAmount, 0);
+  assert.ok(labItems.every((l) => l.cashImpact === 'none' && l.cashAmount === 0));
 
   // Deterministic date descending order
   assert.deepEqual(

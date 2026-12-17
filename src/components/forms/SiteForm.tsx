@@ -1,23 +1,15 @@
-import { Radius, Spacing, Colors } from '@/constants/theme';
-
-import { UiStyles } from '@/constants/uiStyles';
-import React, { ComponentRef, useState, useEffect, useMemo, useRef } from 'react';
-import {
-  StyleSheet,
-  Pressable,
-  TextInput,
-  Keyboard,
-  ActivityIndicator,
-  View,
-  Text,
-} from 'react-native';
-import { router, usePathname, useNavigation } from 'expo-router';
+import React, { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Keyboard, Pressable, TextInput, View } from 'react-native';
+import { router, useNavigation, usePathname } from 'expo-router';
+import { Building2, Check, MapPin } from 'lucide-react-native';
+import dayjs from 'dayjs';
+import customParseFormat from 'dayjs/plugin/customParseFormat';
+import { Text } from '@/components/primitives/text';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 import { safeGoBack, type StackNavigationLike } from '@/lib/navigationHistory';
 import { appDialog } from '@/lib/appDialog';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
-import { MapPin, Check, Building2 } from 'lucide-react-native';
-import dayjs from 'dayjs';
-import customParseFormat from 'dayjs/plugin/customParseFormat';
 import { SiteType } from '@/types/dashboard';
 import { SiteRow } from '@/types/database';
 import {
@@ -83,6 +75,7 @@ export function SiteForm({
   initialData,
   onSuccess,
 }: SiteFormProps) {
+  const theme = useTheme();
   const isEdit = mode === 'edit';
   const { isOffline } = useNetworkStatus();
 
@@ -448,51 +441,61 @@ export function SiteForm({
           <Button
             title={isEdit ? 'Save Changes' : 'Create Site'}
             variant="primary"
-            icon={<Check size={18} color={Colors.light.surface} />}
+            icon={<Check size={18} color={theme.onPrimary} />}
             onPress={handleSubmit}
             loading={isSubmitting}
             disabled={!isFormValid || !hasChanges || isSubmitting || (!isEdit && showSuccess)}
-            style={styles.actionBtn}
+            className="flex-2"
           />
         </BottomActionBar>
       }
     >
       {/* Optional Site Photo */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>SITE PHOTO (OPTIONAL)</Text>
+      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-lg">
+        <Text variant="h4" className="text-heading mb-md">
+          SITE PHOTO (OPTIONAL)
+        </Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Select or change site cover photo"
           disabled={isSubmitting}
           onPress={() => setPhotoSheetVisible(true)}
-          style={({ pressed }) => [styles.photoCard, pressed && { opacity: 0.85 }]}
+          className="rounded-lg border border-border overflow-hidden bg-brand-bg relative active:opacity-pressed"
         >
           <SiteCoverImage
             coverImagePath={removeRequested ? null : existingCoverPath}
             localUri={pendingLocalUri}
-            containerStyle={styles.photoPreviewBox}
+            containerStyle={{ width: '100%', aspectRatio: 16 / 9 }}
             fallback={
-              <View style={styles.photoEmpty}>
-                <View style={styles.photoEmptyIcon}>
-                  <Building2 size={28} color={Colors.light.brand} />
+              <View className="flex-1 items-center justify-center p-md gap-xs">
+                <View className="w-13 h-13 rounded-lg bg-surface items-center justify-center border border-border">
+                  <Building2 size={28} color={theme.brand} />
                 </View>
-                <Text style={styles.photoEmptyTitle}>Add Site Cover Photo</Text>
-                <Text style={styles.photoEmptySub}>Tap to take photo or choose from gallery</Text>
+                <Text variant="default" className="text-button text-brand">
+                  Add Site Cover Photo
+                </Text>
+                <Text variant="muted" className="text-foreground-secondary">
+                  Tap to take photo or choose from gallery
+                </Text>
               </View>
             }
           />
-          {uploadingPhoto && (
-            <View style={styles.photoUploadingOverlay}>
-              <ActivityIndicator size="small" color={Colors.light.onPrimary} />
-              <Text style={styles.photoUploadingText}>Uploading photo...</Text>
+          {uploadingPhoto ? (
+            <View className="absolute inset-0 bg-backdrop items-center justify-center gap-sm">
+              <ActivityIndicator size="small" color={theme.onPrimary} />
+              <Text variant="small" className="text-on-primary font-semibold">
+                Uploading photo...
+              </Text>
             </View>
-          )}
+          ) : null}
         </Pressable>
       </View>
 
       {/* Site details */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>PROJECT DETAILS</Text>
+      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-lg">
+        <Text variant="h4" className="text-heading mb-md">
+          PROJECT DETAILS
+        </Text>
 
         <FormField id="name" label="Site Name" required error={errors.name}>
           <TextField
@@ -510,25 +513,28 @@ export function SiteForm({
           />
         </FormField>
 
-        <FormField label="Project Type">
-          <View style={styles.typeSelector}>
+        <FormField label="Project Type" className="mb-0">
+          <View className="flex-row gap-sm">
             {PROJECT_TYPES.map((type) => {
               const isActive = type === projectType;
               return (
                 <Pressable
                   key={type}
-                  style={[
-                    styles.typeOption,
-                    isActive && styles.typeOptionActive,
-                  ]}
+                  className={cn(
+                    'flex-1 h-input-height items-center justify-center rounded-md border',
+                    isActive
+                      ? 'border-brand bg-brand-bg'
+                      : 'border-surface-muted bg-surface'
+                  )}
                   onPress={() => setProjectType(type)}
                   disabled={isSubmitting}
                 >
                   <Text
-                    style={[
-                      styles.typeOptionText,
-                      isActive && styles.typeOptionTextActive,
-                    ]}
+                    variant="default"
+                    className={cn(
+                      'text-button',
+                      isActive ? 'text-brand font-bold' : 'text-muted font-semibold'
+                    )}
                   >
                     {type}
                   </Text>
@@ -540,14 +546,17 @@ export function SiteForm({
       </View>
 
       {/* LOCATION */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Location</Text>
+      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-lg">
+        <Text variant="h4" className="text-heading mb-md">
+          Location
+        </Text>
 
         <FormField
           id="location"
           label="Location"
           required
           error={errors.location}
+          className="mb-0"
         >
           <TextField
             ref={locationInputRef}
@@ -558,7 +567,7 @@ export function SiteForm({
               setLocation(v);
               if (errors.location) setErrors((e) => ({ ...e, location: '' }));
             }}
-            leftIcon={<MapPin size={18} color={Colors.light.textMuted} />}
+            leftIcon={<MapPin size={18} color={theme.textMuted} />}
             editable={!isSubmitting}
             error={errors.location}
           />
@@ -566,11 +575,13 @@ export function SiteForm({
       </View>
 
       {/* TIMELINE & BUDGET */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Budget and dates</Text>
+      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-lg">
+        <Text variant="h4" className="text-heading mb-md">
+          Budget and dates
+        </Text>
 
-        <View style={styles.row}>
-          <View style={styles.col}>
+        <View className="flex-row gap-md">
+          <View className="flex-1">
             <FormField
               id="startDate"
               label="Start Date"
@@ -598,7 +609,7 @@ export function SiteForm({
             </FormField>
           </View>
 
-          <View style={styles.col}>
+          <View className="flex-1">
             <FormField id="expectedCompletion" label="Expected End">
               <DateField
                 value={expectedCompletion}
@@ -612,7 +623,13 @@ export function SiteForm({
           </View>
         </View>
 
-        <FormField id="budget" label="Project Budget (₹)" required error={errors.budget}>
+        <FormField
+          id="budget"
+          label="Project Budget (₹)"
+          required
+          error={errors.budget}
+          className="mb-0"
+        >
           <TextField
             ref={budgetInputRef}
             id="budget"
@@ -706,105 +723,3 @@ export function SiteForm({
     </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  section: {
-    ...UiStyles.card,
-    marginBottom: Spacing.lg,
-  },
-  sectionTitle: {
-    ...UiStyles.sectionTitle,
-    marginBottom: Spacing.md,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-  },
-  col: {
-    flex: 1,
-  },
-  typeSelector: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  typeOption: {
-    flex: 1,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.light.surfaceMuted,
-    backgroundColor: Colors.light.surface,
-  },
-  typeOptionActive: {
-    borderColor: Colors.light.brand,
-    backgroundColor: Colors.light.brandBg,
-  },
-  typeOptionText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Colors.light.textMuted,
-  },
-  typeOptionTextActive: {
-    color: Colors.light.brand,
-    fontWeight: '700',
-  },
-  actionBtn: {
-    flex: 2,
-  },
-  photoCard: {
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    overflow: 'hidden',
-    backgroundColor: Colors.light.brandBg,
-    position: 'relative',
-  },
-  photoPreviewBox: {
-    width: '100%',
-    aspectRatio: 16 / 9,
-  },
-  photoEmpty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.md,
-    gap: 6,
-  },
-  photoEmptyIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: Radius.lg,
-    backgroundColor: Colors.light.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  photoEmptyTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.light.brand,
-  },
-  photoEmptySub: {
-    fontSize: 12,
-    color: Colors.light.textSecondary,
-  },
-  photoUploadingOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: Colors.light.backdrop,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  photoUploadingText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.light.onPrimary,
-  },
-});

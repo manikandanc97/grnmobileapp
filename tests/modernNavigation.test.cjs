@@ -27,32 +27,26 @@ function loadTs(relPath, dependencies = {}) {
   return mod.exports;
 }
 
-test('Bottom navigation exposes exactly 4 primary tabs (Home, Sites, Reports, More) and keeps module routes hidden', () => {
-  const layoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/_layout.tsx'), 'utf8');
+test('Bottom navigation exposes exactly 4 primary tabs (Home, Sites, Reports, Search) and keeps module routes in Stack', () => {
+  const tabsLayoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/(tabs)/_layout.tsx'), 'utf8');
+  const appLayoutSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/_layout.tsx'), 'utf8');
 
-  const tabScreens = [...layoutSrc.matchAll(/<Tabs\.Screen[\s\S]*?\/>/g)].map((m) => m[0]);
-  const visibleTabs = tabScreens.filter((block) => !block.includes('href: null'));
-  const hiddenTabs = tabScreens.filter((block) => block.includes('href: null'));
+  const tabScreens = [...tabsLayoutSrc.matchAll(/<Tabs\.Screen[\s\S]*?\/>/g)].map((m) => m[0]);
+  assert.equal(tabScreens.length, 4, 'Expected exactly 4 visible bottom tabs');
+  assert.ok(tabScreens[0].includes('name="index"') && tabScreens[0].includes("title: 'Home'"));
+  assert.ok(tabScreens[1].includes('name="sites"') && tabScreens[1].includes("title: 'Sites'"));
+  assert.ok(tabScreens[2].includes('name="reports"') && tabScreens[2].includes("title: 'Reports'"));
+  assert.ok(tabScreens[3].includes('name="search"') && tabScreens[3].includes("title: 'Search'"));
 
-  assert.equal(visibleTabs.length, 4, 'Expected exactly 4 visible bottom tabs');
-  assert.ok(visibleTabs[0].includes('name="index"') && visibleTabs[0].includes("title: 'Home'"));
-  assert.ok(visibleTabs[1].includes('name="sites"') && visibleTabs[1].includes("title: 'Sites'"));
-  assert.ok(visibleTabs[2].includes('name="reports"') && visibleTabs[2].includes("title: 'Reports'"));
-  assert.ok(visibleTabs[3].includes('name="more"') && visibleTabs[3].includes("title: 'More'"));
-
-  const hiddenNames = hiddenTabs.map((b) => {
-    const match = b.match(/name="([^"]+)"/);
-    return match ? match[1] : '';
-  });
-  for (const requiredHidden of ['settings', 'materials', 'labor', 'expenses', 'cash-book', 'search']) {
-    assert.ok(hiddenNames.includes(requiredHidden), `Expected hidden route ${requiredHidden}`);
+  for (const stackRoute of ['(tabs)', 'sites/[id]', 'materials', 'labor', 'expenses', 'more/notifications', 'search']) {
+    assert.ok(appLayoutSrc.includes(`name="${stackRoute}"`), `Expected Stack route ${stackRoute}`);
   }
 
-  assert.match(layoutSrc, /size=\{24\}/);
-  assert.match(layoutSrc, /strokeWidth=\{2\}/);
-  assert.match(layoutSrc, /Colors\.light\.selectedBg/);
-  assert.match(layoutSrc, /AccountSheetProvider/);
-  assert.doesNotMatch(layoutSrc, /DrawerProvider/);
+  assert.match(tabsLayoutSrc, /size=\{24\}/);
+  assert.match(tabsLayoutSrc, /strokeWidth=\{2\}/);
+  assert.match(tabsLayoutSrc, /Colors\.light\.selectedBg/);
+  assert.match(appLayoutSrc, /AccountSheetProvider/);
+  assert.doesNotMatch(appLayoutSrc, /DrawerProvider/);
 });
 
 test('Top header shows BrandMark, Notification Bell, and ProfileAvatarButton without hamburger menu', () => {
@@ -60,7 +54,7 @@ test('Top header shows BrandMark, Notification Bell, and ProfileAvatarButton wit
   assert.match(headerSrc, /BrandMark/);
   assert.match(headerSrc, /Bell/);
   assert.match(headerSrc, /ProfileAvatarButton/);
-  assert.match(headerSrc, /TouchTargets\.min/);
+  assert.match(headerSrc, /w-touch-min|TouchTargets\.min/);
   assert.doesNotMatch(headerSrc, /Menu|useDrawer|openDrawer/);
 
   const avatarBtnSrc = fs.readFileSync(path.join(ROOT, 'src/components/ui/ProfileAvatarButton.tsx'), 'utf8');
@@ -69,39 +63,32 @@ test('Top header shows BrandMark, Notification Bell, and ProfileAvatarButton wit
   assert.match(avatarBtnSrc, /TouchTargets\.min/);
 });
 
-test('AccountBottomSheet consolidates My Profile, About GRN, Sign Out, and version without App Lock or Settings page link', () => {
+test('AccountBottomSheet consolidates Edit Profile, Data Synchronization, About App, Sign Out, and version without App Lock or Settings page link', () => {
   const sheetSrc = fs.readFileSync(path.join(ROOT, 'src/components/account/AccountBottomSheet.tsx'), 'utf8');
   assert.match(sheetSrc, /BottomSheetModal/);
-  assert.match(sheetSrc, /title="My Account"/);
   assert.match(sheetSrc, /getUserDisplayProfile/);
-  assert.match(sheetSrc, /title="My Profile"/);
-  assert.match(sheetSrc, /\/\(app\)\/more\/profile/);
+  assert.match(sheetSrc, /title="Edit Profile"/);
+  assert.match(sheetSrc, /title="Data Synchronization"/);
+  assert.match(sheetSrc, /title="About App"/);
+  assert.match(sheetSrc, /title="Sign Out"/);
 
   assert.doesNotMatch(sheetSrc, /useAppLock|title="App Lock"|title="Biometric Authentication"|title="Auto Lock"/);
   assert.doesNotMatch(sheetSrc, /\/\(app\)\/settings/);
   assert.doesNotMatch(sheetSrc, /title="Settings"/);
-
-  assert.match(sheetSrc, /title="About GRN"/);
-  assert.match(sheetSrc, /\/\(app\)\/more\/about/);
-  assert.match(sheetSrc, /title="Sign Out"/);
   assert.match(sheetSrc, /Constants\.expoConfig\?\.version/);
-
-  // Must close sheet before navigating
-  assert.match(sheetSrc, /onClose\(\);\s*if \(normalizedCurrent && normalizedCurrent === normalizedTarget\) \{\s*return;\s*\}\s*(router\.push|safePush)/);
 
   // BottomSheetModal handles hardware back via onRequestClose
   const modalSrc = fs.readFileSync(path.join(ROOT, 'src/components/ui/BottomSheetModal.tsx'), 'utf8');
   assert.match(modalSrc, /onRequestClose=\{onClose\}/);
 });
 
-test('Legacy Settings route is a minimal compatibility redirect without duplicate Settings UI', () => {
-  const settingsSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/settings.tsx'), 'utf8');
-  assert.match(settingsSrc, /Redirect href="\/\(app\)"/);
-  assert.match(settingsSrc, /openAccountSheet/);
-  assert.doesNotMatch(settingsSrc, /SettingsGroup|SettingsRow|Switch|SignOutConfirmDialog/);
-
-  const moreSettingsSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/more/settings.tsx'), 'utf8');
-  assert.match(moreSettingsSrc, /Redirect/);
+test('Legacy More and Settings routes are removed in favor of AccountBottomSheet and Search tab', () => {
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/app/(app)/settings.tsx')), false);
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/app/(app)/more/settings.tsx')), false);
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/app/(app)/more/index.tsx')), false);
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/app/(app)/more/profile.tsx')), false);
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/app/(app)/more/about.tsx')), false);
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/app/(app)/more/reports.tsx')), false);
 });
 
 test('AccountSheetProvider guards duplicate sign-out requests and passes pending offline count to SignOutConfirmDialog', () => {
@@ -113,30 +100,6 @@ test('AccountSheetProvider guards duplicate sign-out requests and passes pending
   const dialogSrc = fs.readFileSync(path.join(ROOT, 'src/components/auth/SignOutConfirmDialog.tsx'), 'utf8');
   assert.match(dialogSrc, /pendingOfflineCount > 0/);
   assert.match(dialogSrc, /unsynchronized offline change/);
-});
-
-test('More screen restores complete old-sidebar business parity (Labour Attendance, Weekly Salary, Materials, Expenses, Accounts, Smart Search, Data Sync)', () => {
-  const moreSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/more/index.tsx'), 'utf8');
-  assert.match(moreSrc, /title="More"/);
-  assert.match(moreSrc, /subtitle="Manage your construction operations"/);
-  assert.match(moreSrc, /title="Business Operations"/);
-  assert.match(moreSrc, /title="Labour Attendance"/);
-  assert.match(moreSrc, /\/\(app\)\/labor/);
-  assert.match(moreSrc, /title="Weekly Salary"/);
-  assert.match(moreSrc, /\/\(app\)\/labor\/weekly/);
-  assert.match(moreSrc, /title="Materials"/);
-  assert.match(moreSrc, /\/\(app\)\/materials/);
-  assert.match(moreSrc, /title="Expenses"/);
-  assert.match(moreSrc, /\/\(app\)\/expenses/);
-  assert.match(moreSrc, /title="Finance"/);
-  assert.match(moreSrc, /title="Accounts"/);
-  assert.match(moreSrc, /subtitle="Ledger & Cash Book"/);
-  assert.match(moreSrc, /\/\(app\)\/cash-book/);
-  assert.match(moreSrc, /title="Tools"/);
-  assert.match(moreSrc, /title="Smart Search"/);
-  assert.match(moreSrc, /\/\(app\)\/search/);
-  assert.match(moreSrc, /title="Data Synchronization"/);
-  assert.doesNotMatch(moreSrc, /Sign Out|title="Settings"|title="Dashboard"|title="Sites"|title="Reports"/);
 });
 
 test('getUserDisplayProfile extracts profile details and falls back cleanly without hardcoded sample names', () => {
@@ -236,8 +199,7 @@ test('navigationHistory preserves route params, purges deleted records, and rese
     '/(app)',
     stackNav,
   );
-  assert.deepEqual(dispatched, [{ type: 'POP_TO_TOP' }]);
-  assert.deepEqual(navCalls2, ['/(app)']);
+  assert.deepEqual(navCalls2, ['back']);
 
   // Deleted record route is purged from history
   nav.clearNavigationHistory();

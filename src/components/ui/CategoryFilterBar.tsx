@@ -1,6 +1,8 @@
 import React from 'react';
-import { View, Text, Pressable, FlatList, StyleSheet, StyleProp, ViewStyle } from 'react-native';
-import { Colors, LayoutTokens, Radius, Spacing, TouchTargets, Typography } from '@/constants/theme';
+import { FlatList, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { Text } from '@/components/primitives/text';
+import { LayoutTokens, Spacing } from '@/constants/theme';
+import { cn } from '@/lib/utils';
 
 export interface CategoryFilterBarProps<T extends string = string> {
   categories: readonly T[];
@@ -9,6 +11,7 @@ export interface CategoryFilterBarProps<T extends string = string> {
   accessibilityPrefix?: string;
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
+  className?: string;
 }
 
 /**
@@ -21,6 +24,7 @@ export function CategoryFilterBar<T extends string = string>({
   accessibilityPrefix = 'Filter category',
   style,
   contentContainerStyle,
+  className,
 }: CategoryFilterBarProps<T>) {
   return (
     <FlatList
@@ -28,6 +32,7 @@ export function CategoryFilterBar<T extends string = string>({
       data={categories}
       keyExtractor={(item) => item}
       showsHorizontalScrollIndicator={false}
+      className={className}
       style={style}
       contentContainerStyle={[styles.catList, contentContainerStyle]}
       renderItem={({ item }) => {
@@ -38,10 +43,20 @@ export function CategoryFilterBar<T extends string = string>({
             accessibilityState={{ selected: active }}
             accessibilityLabel={`${accessibilityPrefix} ${item}`}
             onPress={() => onSelectCategory(item)}
-            style={({ pressed }) => [styles.catChipTouch, pressed && styles.pressed]}
+            className="min-h-touch-min justify-center active:opacity-pressed"
           >
-            <View style={[styles.catChip, active && styles.catChipActive]}>
-              <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
+            <View
+              className={cn(
+                'min-h-touch-compact px-md py-1.5 rounded-full border items-center justify-center',
+                active ? 'bg-selected border-brand' : 'bg-surface border-border'
+              )}
+            >
+              <Text
+                className={cn(
+                  'text-caption font-semibold',
+                  active ? 'text-brand font-bold' : 'text-foreground-secondary'
+                )}
+              >
                 {item}
               </Text>
             </View>
@@ -56,36 +71,5 @@ const styles = StyleSheet.create({
   catList: {
     paddingHorizontal: LayoutTokens.screenHorizontal,
     gap: Spacing.sm,
-  },
-  catChipTouch: {
-    minHeight: TouchTargets.min,
-    justifyContent: 'center',
-  },
-  catChip: {
-    minHeight: TouchTargets.compactVisual,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs + 2,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  catChipActive: {
-    backgroundColor: Colors.light.selectedBg,
-    borderColor: Colors.light.brand,
-  },
-  catChipText: {
-    ...Typography.caption,
-    fontWeight: '600',
-    color: Colors.light.textSecondary,
-  },
-  catChipTextActive: {
-    color: Colors.light.brand,
-    fontWeight: '700',
-  },
-  pressed: {
-    opacity: 0.78,
   },
 });

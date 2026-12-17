@@ -493,7 +493,7 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
       )}
 
       {!isSiteReadOnly && (
-        <BottomActionBar aboveTabBar>
+        <BottomActionBar>
           <AppButton
             title="Add Expense"
             onPress={() =>

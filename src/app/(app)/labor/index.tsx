@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { View, Text, StyleSheet, Pressable, TextInput, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
 import { router, useLocalSearchParams, usePathname, useNavigation } from 'expo-router';
-import { BarChart3, Check } from 'lucide-react-native';
+import { BarChart3, Check, Plus } from 'lucide-react-native';
 import { navigateBack, safePush, safeNavigate, type StackNavigationLike } from '@/lib/navigationHistory';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -32,6 +32,9 @@ export default function LabourAttendanceScreen() {
 
   const activeSites = useMemo(() => sites.filter((s) => s.status !== 'Completed'), [sites]);
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [newWorkName, setNewWorkName] = useState('');
+  const [newWorkRate, setNewWorkRate] = useState('900');
+  const [customWorkError, setCustomWorkError] = useState<string | null>(null);
 
   const form = useLabourAttendanceForm({
     sites: activeSites,
@@ -53,8 +56,45 @@ export default function LabourAttendanceScreen() {
   }, [confirmDiscard, pathname, params.siteId, navigation]);
 
   const activeRateRole = form.rateEditorRoleKey
-    ? WORKER_ROLES.find((r) => r.key === form.rateEditorRoleKey)
+    ? WORKER_ROLES.find((r) => r.key === form.rateEditorRoleKey) ||
+      (() => {
+        const cp = form.customWorkPresets.find((p) => p.key === form.rateEditorRoleKey);
+        return cp ? { key: cp.key, label: cp.name, defaultRate: cp.defaultRate } : null;
+      })()
     : null;
+
+  const isCustomTrade = form.activeTrade === 'custom';
+  const gridItems = isCustomTrade
+    ? form.customWorkPresets.map((preset) => {
+        const rawRate = form.customWorkRates[preset.key];
+        const parsedRate = rawRate !== undefined && rawRate.trim() !== '' ? Number(rawRate) : preset.defaultRate;
+        return {
+          key: preset.key,
+          label: preset.name,
+          count: form.getRoleShiftCount(preset.key, form.selectedShift),
+          rate: Number.isFinite(parsedRate) ? parsedRate : 0,
+        };
+      })
+    : form.currentTradeRoles.map((role) => {
+        const rawRate = form.rates[role.key];
+        const parsedRate = rawRate !== undefined && rawRate.trim() !== '' ? Number(rawRate) : NaN;
+        return {
+          key: role.key,
+          label: role.label,
+          count: form.getRoleShiftCount(role.key, form.selectedShift),
+          rate: Number.isFinite(parsedRate) ? parsedRate : 0,
+        };
+      });
+
+  const handleCreateCustomWork = async () => {
+    const res = await form.addCustomWork(newWorkName, newWorkRate);
+    if (!res.ok) {
+      setCustomWorkError(res.error || 'Unable to add work name');
+      return;
+    }
+    setCustomWorkError(null);
+    setNewWorkName('');
+  };
 
   return (
     <ScreenWrapper>
@@ -144,28 +184,61 @@ export default function LabourAttendanceScreen() {
             />
           ) : (
             <>
-              <LabourAttendanceGrid
-                items={form.currentTradeRoles.map((role) => {
-                  const rawRate = form.rates[role.key];
-                  const parsedRate = rawRate !== undefined && rawRate.trim() !== '' ? Number(rawRate) : NaN;
-                  return {
-                    key: role.key,
-                    label: role.label,
-                    count: form.getRoleShiftCount(role.key, form.selectedShift),
-                    rate: Number.isFinite(parsedRate) ? parsedRate : 0,
-                  };
-                })}
-                shiftLabel={
-                  SHIFT_OPTIONS.find((s) => s.value === form.selectedShift)?.label || '1 Shift'
-                }
-                disabled={form.saving}
-                onChangeCount={(roleKey, nextCount) =>
-                  form.updateRoleShiftCount(roleKey, form.selectedShift, nextCount)
-                }
-                onPressRate={(roleKey) =>
-                  form.setRateEditorRoleKey((prev) => (prev === roleKey ? null : roleKey))
-                }
-              />
+              {gridItems.length > 0 && (
+                <LabourAttendanceGrid
+                  items={gridItems}
+                  shiftLabel={
+                    SHIFT_OPTIONS.find((s) => s.value === form.selectedShift)?.label || '1 Shift'
+                  }
+                  disabled={form.saving}
+                  onChangeCount={(roleKey, nextCount) =>
+                    form.updateRoleShiftCount(roleKey, form.selectedShift, nextCount)
+                  }
+                  onPressRate={(roleKey) =>
+                    form.setRateEditorRoleKey((prev) => (prev === roleKey ? null : roleKey))
+                  }
+                />
+              )}
+
+              {isCustomTrade && (
+                <View style={styles.customWorkCard}>
+                  <Text style={styles.customWorkTitle}>Add Reusable Work Name</Text>
+                  <View style={styles.customWorkRow}>
+                    <TextInput
+                      style={[styles.compactRateInput, styles.customWorkNameInput]}
+                      placeholder="e.g. Centering, Plastering"
+                      placeholderTextColor={Colors.light.textMuted}
+                      value={newWorkName}
+                      onChangeText={(txt) => {
+                        setNewWorkName(txt);
+                        if (customWorkError) setCustomWorkError(null);
+                      }}
+                      maxLength={40}
+                      editable={!form.saving}
+                    />
+                    <TextInput
+                      style={[styles.compactRateInput, { width: 76 }]}
+                      placeholder="₹/day"
+                      placeholderTextColor={Colors.light.textMuted}
+                      keyboardType="decimal-pad"
+                      value={newWorkRate}
+                      onChangeText={(txt) => setNewWorkRate(txt.replace(/[^0-9.]/g, ''))}
+                      editable={!form.saving}
+                    />
+                    <Pressable
+                      onPress={() => void handleCreateCustomWork()}
+                      disabled={form.saving}
+                      accessibilityLabel="Add custom work"
+                      style={styles.compactRateDone}
+                    >
+                      <Plus size={16} color={Colors.light.onPrimary} />
+                    </Pressable>
+                  </View>
+                  {customWorkError ? (
+                    <Text style={styles.customWorkError}>{customWorkError}</Text>
+                  ) : null}
+                </View>
+              )}
 
               {activeRateRole && (
                 <View style={styles.compactRateEditor}>
@@ -175,7 +248,11 @@ export default function LabourAttendanceScreen() {
                   <TextInput
                     style={styles.compactRateInput}
                     keyboardType="decimal-pad"
-                    value={form.rates[activeRateRole.key]}
+                    value={
+                      activeRateRole.key.startsWith('custom:')
+                        ? (form.customWorkRates[activeRateRole.key] ?? String(activeRateRole.defaultRate))
+                        : form.rates[activeRateRole.key]
+                    }
                     onChangeText={(txt) => {
                       const cleaned = txt.replace(/[^0-9.]/g, '');
                       const dotIdx = cleaned.indexOf('.');
@@ -183,10 +260,17 @@ export default function LabourAttendanceScreen() {
                         dotIdx === -1
                           ? cleaned
                           : cleaned.slice(0, dotIdx + 1) + cleaned.slice(dotIdx + 1).replace(/\./g, '');
-                      form.setRates((prev) => ({
-                        ...prev,
-                        [activeRateRole.key]: sanitized,
-                      }));
+                      if (activeRateRole.key.startsWith('custom:')) {
+                        form.setCustomWorkRates((prev) => ({
+                          ...prev,
+                          [activeRateRole.key]: sanitized,
+                        }));
+                      } else {
+                        form.setRates((prev) => ({
+                          ...prev,
+                          [activeRateRole.key]: sanitized,
+                        }));
+                      }
                     }}
                     selectTextOnFocus
                     autoFocus
@@ -283,23 +367,58 @@ const styles = StyleSheet.create({
     color: Colors.light.text,
   },
   compactRateInput: {
-    width: 72,
-    height: 34,
+    width: 78,
+    height: 40,
+    paddingVertical: 0,
+    paddingHorizontal: 8,
     borderRadius: Radius.sm,
     borderWidth: 1,
     borderColor: Colors.light.border,
     backgroundColor: Colors.light.surfaceMuted,
     textAlign: 'center',
+    textAlignVertical: 'center',
+    includeFontPadding: false,
     fontSize: 14,
     fontWeight: '700',
     color: Colors.light.text,
   },
   compactRateDone: {
-    width: 34,
-    height: 34,
+    width: 40,
+    height: 40,
     borderRadius: Radius.sm,
     backgroundColor: Colors.light.brand,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  customWorkCard: {
+    backgroundColor: Colors.light.surface,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    padding: Spacing.sm,
+    gap: 6,
+  },
+  customWorkTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  customWorkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  customWorkNameInput: {
+    flex: 1,
+    width: undefined,
+    textAlign: 'left',
+    paddingHorizontal: 10,
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  customWorkError: {
+    fontSize: 11,
+    color: Colors.light.error,
+    fontWeight: '600',
   },
 });

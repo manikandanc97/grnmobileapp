@@ -2,11 +2,12 @@ import { SiteItem, MaterialItem } from '@/types/dashboard';
 import { SiteLaborDailyRow } from '@/types/database';
 import { ExpenseWithSite } from '@/services/expenses';
 import {
-  LABOR_TRADES,
+  ALL_LABOR_TRADES,
   calculateRecordLaborCost,
   calculateTradeCost,
 } from '@/lib/laborShifts';
 import { formatCurrency, fromPaise, toPaise } from '@/lib/finance';
+import { mapExpenseToLedgerItem } from '@/lib/siteAccounts';
 import { formatLocalDateStr, normalizeExpenseDateStr } from '@/lib/dateUtils';
 import { escapeHtml } from '@/lib/exportUtils';
 
@@ -132,8 +133,14 @@ export function aggregateSiteCostSummary(params: {
   expenses.forEach((e) => {
     const entry = map.get(e.site_id);
     if (entry) {
-      const ep = toPaise(e.amount);
-      entry.expense = fromPaise(toPaise(entry.expense) + ep);
+      const ledgerItem = mapExpenseToLedgerItem(e);
+      if (ledgerItem.costImpact <= 0) return;
+      const ep = toPaise(ledgerItem.costImpact);
+      if (ledgerItem.entryKind === 'material_purchase') {
+        entry.material = fromPaise(toPaise(entry.material) + ep);
+      } else {
+        entry.expense = fromPaise(toPaise(entry.expense) + ep);
+      }
       entry.total = fromPaise(toPaise(entry.total) + ep);
     }
   });
@@ -142,7 +149,7 @@ export function aggregateSiteCostSummary(params: {
 }
 
 export function aggregateLabourByTrade(laborRows: SiteLaborDailyRow[]) {
-  return LABOR_TRADES.map((t, idx) => {
+  return ALL_LABOR_TRADES.map((t, idx) => {
     const cost = laborRows.reduce((sum, r) => sum + calculateTradeCost(r, t.key), 0);
     return {
       key: t.key,
@@ -157,9 +164,11 @@ export function aggregateLabourByTrade(laborRows: SiteLaborDailyRow[]) {
 export function aggregateExpensesByCategory(expenses: ExpenseWithSite[]) {
   const map = new Map<string, { label: string; value: number; paid: number; pending: number }>();
   expenses.forEach((e) => {
-    const cat = e.category || 'Other';
+    const ledgerItem = mapExpenseToLedgerItem(e);
+    if (ledgerItem.costImpact <= 0) return;
+    const cat = e.category || (ledgerItem.entryKind === 'material_purchase' ? 'Materials' : 'Other');
     const cur = map.get(cat) || { label: cat, value: 0, paid: 0, pending: 0 };
-    const amtPaise = toPaise(e.amount);
+    const amtPaise = toPaise(ledgerItem.costImpact);
     cur.value = fromPaise(toPaise(cur.value) + amtPaise);
     if (e.payment_status === 'Pending') cur.pending = fromPaise(toPaise(cur.pending) + amtPaise);
     else cur.paid = fromPaise(toPaise(cur.paid) + amtPaise);

@@ -1,12 +1,13 @@
 import React from 'react';
-import { View, StyleSheet, Pressable } from 'react-native';
+import { View, Pressable } from 'react-native';
 import { Bell } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { safePush } from '@/lib/navigationHistory';
 import { useNotifications } from '@/hooks/useNotifications';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { ProfileAvatarButton } from '@/components/ui/ProfileAvatarButton';
-import { Colors, HeaderTokens, Spacing, Radius, TouchTargets } from '@/constants/theme';
+import { HeaderTokens } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 interface Props {
   onNotificationPress?: () => void;
@@ -14,24 +15,27 @@ interface Props {
 
 export function HomeHeader({ onNotificationPress }: Props) {
   const router = useRouter();
+  const theme = useTheme();
   const { unreadCount } = useNotifications();
 
   return (
-    <View style={styles.header}>
-      <View style={styles.brandWrap}>
+    <View className="flex-row justify-between items-center px-header-px py-header-py gap-sm bg-background border-b border-border">
+      <View className="flex-1 flex-row items-center min-w-0">
         <BrandMark size={30} />
       </View>
 
-      <View style={styles.actions}>
+      <View className="flex-row gap-sm">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Notifications, ${unreadCount} unread`}
           hitSlop={4}
           onPress={onNotificationPress ?? (() => safePush(router, '/(app)/more/notifications'))}
-          style={({ pressed }) => [styles.control, pressed && styles.pressed]}
+          className="w-touch-min h-touch-min rounded-md bg-surface border border-border items-center justify-center active:opacity-70"
         >
-          <Bell size={HeaderTokens.iconSize} color={Colors.light.brand} strokeWidth={HeaderTokens.strokeWidth} />
-          {unreadCount > 0 && <View style={styles.dot} />}
+          <Bell size={HeaderTokens.iconSize} color={theme.brand} strokeWidth={HeaderTokens.strokeWidth} />
+          {unreadCount > 0 && (
+            <View className="absolute right-2.5 top-2.5 w-1.5 h-1.5 rounded-full bg-accent" />
+          )}
         </Pressable>
 
         <ProfileAvatarButton size={40} />
@@ -39,49 +43,3 @@ export function HomeHeader({ onNotificationPress }: Props) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: HeaderTokens.paddingHorizontal,
-    paddingVertical: HeaderTokens.paddingVertical,
-    gap: Spacing.sm,
-    backgroundColor: Colors.light.background,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.border,
-  },
-  brandWrap: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    minWidth: 0,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  control: {
-    width: TouchTargets.min,
-    height: TouchTargets.min,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dot: {
-    position: 'absolute',
-    right: 10,
-    top: 9,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.light.accent,
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-});

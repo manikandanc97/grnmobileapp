@@ -1,7 +1,9 @@
-import React, { ComponentRef, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, ViewStyle, StyleProp } from 'react-native';
-import { Colors, Typography, Spacing } from '@/constants/theme';
+import React, { ComponentRef, useEffect, useRef } from 'react';
+import { StyleProp, View, ViewStyle } from 'react-native';
+import { Label } from '@/components/primitives/label';
+import { Text } from '@/components/primitives/text';
 import { useFormContext } from '@/components/ui/KeyboardAwareForm';
+import { cn } from '@/lib/utils';
 
 export interface FormFieldProps {
   id?: string;
@@ -11,6 +13,7 @@ export interface FormFieldProps {
   helperText?: string;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
+  className?: string;
 }
 
 export function FormField({
@@ -21,6 +24,7 @@ export function FormField({
   helperText,
   children,
   style,
+  className,
 }: FormFieldProps) {
   const containerRef = useRef<ComponentRef<typeof View>>(null);
   const formContext = useFormContext();
@@ -35,44 +39,28 @@ export function FormField({
   }, [id, formContext]);
 
   return (
-    <View ref={containerRef} style={[styles.container, style]} collapsable={false}>
-      {label && (
-        <Text style={styles.label}>
+    <View
+      ref={containerRef}
+      style={style}
+      className={cn('mb-md', className)}
+      collapsable={false}
+    >
+      {label ? (
+        <Label nativeID={id ? `${id}-label` : undefined} className="mb-sm">
           {label}
-          {required && <Text style={styles.required}> *</Text>}
-        </Text>
-      )}
+          {required ? <Text className="text-primary font-bold"> *</Text> : null}
+        </Label>
+      ) : null}
       {children}
       {error ? (
-        <Text style={styles.errorText}>{error}</Text>
+        <Text variant="muted" className="text-error mt-xs">
+          {error}
+        </Text>
       ) : helperText ? (
-        <Text style={styles.helperText}>{helperText}</Text>
+        <Text variant="muted" className="text-foreground-secondary mt-xs">
+          {helperText}
+        </Text>
       ) : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    marginBottom: Spacing.md,
-  },
-  label: {
-    ...Typography.formLabel,
-    color: Colors.light.text,
-    marginBottom: Spacing.sm,
-  },
-  required: {
-    color: Colors.light.primary,
-    fontWeight: '700',
-  },
-  errorText: {
-    ...Typography.caption,
-    color: Colors.light.error,
-    marginTop: Spacing.xs,
-  },
-  helperText: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    marginTop: Spacing.xs,
-  },
-});

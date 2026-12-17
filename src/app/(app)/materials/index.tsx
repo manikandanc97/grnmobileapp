@@ -243,7 +243,7 @@ export default function MaterialsScreen() {
       />
 
       {Boolean(selectedSiteId) && !isSiteReadOnly && (
-        <BottomActionBar aboveTabBar>
+        <BottomActionBar>
           <Button
             title="Add Purchase"
             onPress={() =>

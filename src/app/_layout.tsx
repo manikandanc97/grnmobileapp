@@ -1,3 +1,4 @@
+import '@/global.css';
 import { DefaultTheme, ThemeProvider, Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { View, Platform, StyleSheet, LogBox, Text, Pressable } from 'react-native';

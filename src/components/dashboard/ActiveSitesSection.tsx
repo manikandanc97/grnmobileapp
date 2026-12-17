@@ -1,10 +1,10 @@
-import { UiStyles } from '@/constants/uiStyles';
 import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { View } from 'react-native';
+import { Card } from '@/components/primitives/card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SectionHeader } from '@/components/ui/SectionHeader';
 import { SiteItem } from '@/types/dashboard';
 import { SiteCard } from './SiteCard';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { Colors, LayoutTokens, Typography, Spacing, Radius, Shadows, TouchTargets } from '@/constants/theme';
 
 interface ActiveSitesSectionProps {
   sites?: SiteItem[];
@@ -20,33 +20,24 @@ export function ActiveSitesSection({
   onOpenSitesPress,
 }: ActiveSitesSectionProps) {
   return (
-    <View style={styles.container}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Active Sites</Text>
+    <View className="px-screen-x mt-section-gap">
+      <SectionHeader
+        title="Active Sites"
+        actionLabel="View All"
+        actionAccessibilityLabel="View all sites"
+        onActionPress={onViewAllPress}
+      />
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="View all sites"
-          style={({ pressed }) => [
-            styles.viewAllButton,
-            pressed && styles.viewAllButtonPressed,
-          ]}
-          onPress={onViewAllPress}
-        >
-          <Text style={styles.viewAllText}>View All</Text>
-        </Pressable>
-      </View>
-
-      <View style={styles.list}>
+      <View className="gap-0.5">
         {sites.length === 0 ? (
-          <View style={styles.emptyStateContainer}>
+          <Card className="p-0 gap-0">
             <EmptyState
               title="No active sites yet"
               description="Open Sites to choose a project or create a new one."
               actionLabel="Open Sites"
               onAction={onOpenSitesPress}
             />
-          </View>
+          </Card>
         ) : (
           sites.map((site) => (
             <SiteCard key={site.id} site={site} onPress={onSitePress} />
@@ -56,44 +47,3 @@ export function ActiveSitesSection({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    paddingHorizontal: LayoutTokens.screenHorizontal,
-    marginTop: LayoutTokens.sectionGap,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.md,
-  },
-  sectionTitle: {
-    ...UiStyles.sectionTitle,
-  },
-  viewAllButton: {
-    paddingVertical: Spacing.xs,
-    paddingHorizontal: Spacing.sm,
-    borderRadius: Radius.sm,
-    minHeight: TouchTargets.min,
-    justifyContent: 'center',
-  },
-  viewAllButtonPressed: {
-    backgroundColor: Colors.light.surfaceMuted,
-  },
-  viewAllText: {
-    ...Typography.caption,
-    fontWeight: '700',
-    color: Colors.light.brand,
-  },
-  list: {
-    gap: 2,
-  },
-  emptyStateContainer: {
-    backgroundColor: Colors.light.surface,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    ...Shadows.sm,
-  },
-});

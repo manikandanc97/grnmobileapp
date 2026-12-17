@@ -8,7 +8,9 @@ export type EntityType =
   | 'expenses'
   | 'site_labor'
   | 'site_cash'
-  | 'notifications';
+  | 'notifications'
+  | 'site_salary_settings'
+  | 'weekly_labour_settlements';
 export type OperationType = 'create' | 'update' | 'delete';
 export type OperationStatus = 'pending' | 'syncing' | 'failed';
 
@@ -83,6 +85,8 @@ const VALID_ENTITY_TYPES = new Set<string>([
   'site_labor',
   'site_cash',
   'notifications',
+  'site_salary_settings',
+  'weekly_labour_settlements',
 ]);
 const VALID_OP_TYPES = new Set<string>(['create', 'update', 'delete']);
 const VALID_STATUSES = new Set<string>(['pending', 'syncing', 'failed']);

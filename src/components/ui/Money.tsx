@@ -1,15 +1,18 @@
 import React from 'react';
-import { Text, TextProps } from 'react-native';
+import { Text as PrimitiveText } from '@/components/primitives/text';
 import { formatCurrency } from '@/lib/finance';
+import { cn } from '@/lib/utils';
 
-interface MoneyProps extends TextProps {
+type PrimitiveTextProps = React.ComponentProps<typeof PrimitiveText>;
+
+export interface MoneyProps extends PrimitiveTextProps {
   amount: number | null | undefined;
 }
 
-export function Money({ amount, style, ...props }: MoneyProps) {
+export function Money({ amount, className, style, ...props }: MoneyProps) {
   return (
-    <Text style={style} {...props}>
+    <PrimitiveText className={cn('tabular-nums', className)} style={style} {...props}>
       {formatCurrency(amount)}
-    </Text>
+    </PrimitiveText>
   );
 }

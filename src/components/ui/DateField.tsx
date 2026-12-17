@@ -1,12 +1,15 @@
-import React, { useState, useMemo } from 'react';
-import { View, Text, StyleSheet, Pressable, Platform, Modal, Keyboard } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React, { useMemo, useState } from 'react';
+import { Keyboard, Pressable, View } from 'react-native';
 import DateTimePicker from 'react-native-ui-datepicker';
 import dayjs from 'dayjs';
-import { Calendar, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
-import { Colors, InputTokens, ModalTokens, Typography, Spacing, Radius, TouchTargets, IconSizes } from '@/constants/theme';
+import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { Text } from '@/components/primitives/text';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { AppButton } from '@/components/ui/Button';
 import { datePickerStyles } from '@/constants/datePickerTheme';
+import { IconSizes } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 
 export interface DateFieldProps {
   value?: Date | string | null;
@@ -27,9 +30,8 @@ export function DateField({
   error,
   format = 'DD/MM/YYYY',
 }: DateFieldProps) {
-  const insets = useSafeAreaInsets();
+  const theme = useTheme();
   const [show, setShow] = useState(false);
-  const bottomInset = Math.max(insets.bottom, Platform.OS === 'ios' ? 36 : Spacing.lg);
 
   const parsedDate = useMemo(() => {
     if (!value) return undefined;
@@ -48,161 +50,72 @@ export function DateField({
     return null;
   }, [value, format]);
 
+  const hasError = Boolean(error);
+
   const handleOpen = () => {
     Keyboard.dismiss();
     setShow(true);
   };
-
-  const hasError = Boolean(error);
 
   return (
     <>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={displayText ? `Selected date: ${displayText}` : placeholder}
-        style={[
-          styles.input,
-          hasError && styles.inputError,
-        ]}
+        className={cn(
+          'flex-row items-center rounded-input border px-input-px min-h-input-height',
+          hasError
+            ? 'bg-error-bg border-error'
+            : 'bg-surface border-border-strong'
+        )}
         onPress={handleOpen}
       >
-        <Calendar size={IconSizes.md - 2} color={Colors.light.textSecondary} style={styles.calendarIcon} />
-        <Text style={[styles.text, !displayText && styles.placeholderText]} numberOfLines={1}>
+        <View className="mr-sm">
+          <Calendar size={IconSizes.md - 2} color={theme.textSecondary} />
+        </View>
+        <Text
+          variant="default"
+          className={cn('flex-1', displayText ? 'text-foreground' : 'text-muted')}
+          numberOfLines={1}
+        >
           {displayText || placeholder}
         </Text>
       </Pressable>
 
-      <Modal
-        transparent
-        animationType="slide"
-        statusBarTranslucent
+      <BottomSheetModal
         visible={show}
-        onRequestClose={() => setShow(false)}
+        title="Select Date"
+        onClose={() => setShow(false)}
+        closeAccessibilityLabel="Close date picker"
+        maxHeight="85%"
+        keyboardAware={false}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setShow(false)}>
-          <Pressable style={[styles.modalContent, { paddingBottom: bottomInset }]} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.bottomSheetHandle} />
-            <View style={styles.modalHeader}>
-              <View style={styles.spacer} />
-              <Text style={styles.modalTitle}>Select Date</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close date picker"
-                style={styles.closeBtn}
-                onPress={() => setShow(false)}
-              >
-                <X size={IconSizes.lg} color={Colors.light.textSecondary} />
-              </Pressable>
-            </View>
+        <View className="py-sm">
+          <DateTimePicker
+            mode="single"
+            date={parsedDate || new Date()}
+            minDate={minDate}
+            maxDate={maxDate}
+            styles={datePickerStyles}
+            components={{
+              IconNext: <ChevronRight size={IconSizes.lg} color={theme.text} />,
+              IconPrev: <ChevronLeft size={IconSizes.lg} color={theme.text} />,
+            }}
+            onChange={(params: any) => {
+              if (params.date) {
+                const selected = dayjs(params.date).toDate();
+                const formatted = dayjs(params.date).format(format);
+                onChange(selected, formatted);
+                setShow(false);
+              }
+            }}
+          />
+        </View>
 
-            <View style={styles.pickerContainer}>
-              <DateTimePicker
-                mode="single"
-                date={parsedDate || new Date()}
-                minDate={minDate}
-                maxDate={maxDate}
-                styles={datePickerStyles}
-                components={{
-                  IconNext: <ChevronRight size={IconSizes.lg} color={Colors.light.text} />,
-                  IconPrev: <ChevronLeft size={IconSizes.lg} color={Colors.light.text} />,
-                }}
-                onChange={(params: any) => {
-                  if (params.date) {
-                    const selected = dayjs(params.date).toDate();
-                    const formatted = dayjs(params.date).format(format);
-                    onChange(selected, formatted);
-                    setShow(false);
-                  }
-                }}
-              />
-            </View>
-
-            <View style={styles.doneButtonWrap}>
-              <AppButton title="Done" onPress={() => setShow(false)} fullWidth />
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+        <View className="pt-sm">
+          <AppButton title="Done" onPress={() => setShow(false)} fullWidth />
+        </View>
+      </BottomSheetModal>
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  input: {
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.borderStrong,
-    borderRadius: InputTokens.borderRadius,
-    paddingHorizontal: InputTokens.paddingHorizontal,
-    minHeight: InputTokens.minHeight,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  inputError: {
-    borderColor: Colors.light.error,
-    backgroundColor: Colors.light.errorBg,
-  },
-  calendarIcon: {
-    marginRight: Spacing.sm,
-  },
-  text: {
-    flex: 1,
-    ...Typography.body,
-    color: Colors.light.text,
-  },
-  placeholderText: {
-    color: Colors.light.textMuted,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: Colors.light.backdrop,
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-  },
-  modalContent: {
-    width: '100%',
-    maxWidth: Platform.OS === 'web' ? ModalTokens.maxWidthSheetWeb : '100%',
-    backgroundColor: Colors.light.surface,
-    borderTopLeftRadius: ModalTokens.sheetRadius,
-    borderTopRightRadius: ModalTokens.sheetRadius,
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.sm,
-    paddingBottom: Platform.OS === 'ios' ? 36 : Spacing.lg,
-    maxHeight: '85%',
-  },
-  bottomSheetHandle: {
-    width: 48,
-    height: 5,
-    backgroundColor: Colors.light.borderStrong,
-    borderRadius: Radius.full,
-    alignSelf: 'center',
-    marginBottom: Spacing.sm,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingBottom: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.borderSubtle,
-  },
-  spacer: {
-    width: TouchTargets.min,
-  },
-  modalTitle: {
-    ...Typography.sectionTitle,
-    color: Colors.light.text,
-  },
-  closeBtn: {
-    minHeight: TouchTargets.min,
-    minWidth: TouchTargets.min,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pickerContainer: {
-    paddingVertical: Spacing.sm,
-  },
-  doneButtonWrap: {
-    marginTop: Spacing.sm,
-  },
-});

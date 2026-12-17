@@ -340,7 +340,6 @@ test('Stage 7.3.6 [DEF-735-001]: All create forms and services accept stable cli
     'src/components/forms/SiteForm.tsx',
     'src/components/forms/MaterialForm.tsx',
     'src/components/forms/ExpenseForm.tsx',
-    'src/components/forms/CashTransactionForm.tsx',
   ]) {
     const src = readSrc(formPath);
     assert.match(src, /pendingCreateIdRef/, `${formPath} must track pendingCreateIdRef`);

@@ -14,8 +14,8 @@ interface LabourTopControlsProps {
   selectedDate: string;
   onChangeDate: (days: number) => void;
   onOpenDatePicker: () => void;
-  activeTrade: TradeKey;
-  onSelectTrade: (trade: TradeKey) => void;
+  activeTrade: TradeKey | 'custom';
+  onSelectTrade: (trade: TradeKey | 'custom') => void;
 }
 
 export function LabourTopControls({
@@ -45,10 +45,13 @@ export function LabourTopControls({
       </View>
 
       <AppTabs
-        tabs={LABOR_TRADES.map((trade) => ({ key: trade.key, label: trade.label }))}
+        tabs={[
+          ...LABOR_TRADES.map((trade) => ({ key: trade.key as TradeKey | 'custom', label: trade.label })),
+          { key: 'custom' as const, label: 'Custom' },
+        ]}
         activeKey={activeTrade}
         onSelect={onSelectTrade}
-        variant="scrollable"
+        variant="equal"
         style={styles.tradeTabsWrap}
       />
     </>

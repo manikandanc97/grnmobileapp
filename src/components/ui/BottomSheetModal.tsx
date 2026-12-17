@@ -1,52 +1,130 @@
 import React, { useEffect } from 'react';
-import { resetExitAttempt } from '@/lib/doubleBackExit';
 import {
+  KeyboardAvoidingView,
   Modal,
-  View,
-  Text,
-  Pressable,
-  StyleSheet,
   Platform,
+  Pressable,
   StyleProp,
+  View,
   ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X } from 'lucide-react-native';
-import {
-  Colors,
-  IconSizes,
-  ModalTokens,
-  Radius,
-  Spacing,
-  TouchTargets,
-  Typography,
-} from '@/constants/theme';
+import { ArrowLeft, X } from 'lucide-react-native';
+import { Text } from '@/components/primitives/text';
+import { IconSizes, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { resetExitAttempt } from '@/lib/doubleBackExit';
+import { cn } from '@/lib/utils';
 
 export interface BottomSheetModalProps {
   visible: boolean;
   title: string;
+  subtitle?: string;
   onClose: () => void;
+  onBack?: () => void;
+  backAccessibilityLabel?: string;
   children: React.ReactNode;
   closeAccessibilityLabel?: string;
   contentStyle?: StyleProp<ViewStyle>;
+  contentClassName?: string;
   maxHeight?: `${number}%` | number;
+  showHeader?: boolean;
+  keyboardAware?: boolean;
+  dismissOnBackdropPress?: boolean;
+  testID?: string;
 }
 
 export function BottomSheetModal({
   visible,
   title,
+  subtitle,
   onClose,
+  onBack,
+  backAccessibilityLabel = 'Go back',
   children,
   closeAccessibilityLabel = 'Close modal',
   contentStyle,
+  contentClassName,
   maxHeight = '80%',
+  showHeader = true,
+  keyboardAware = true,
+  dismissOnBackdropPress = true,
+  testID,
 }: BottomSheetModalProps) {
+  const theme = useTheme();
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, Spacing.md);
 
   useEffect(() => {
     resetExitAttempt({ dismissToast: true });
   }, [visible]);
+
+  const sheetTree = (
+    <View
+      className="flex-1 bg-backdrop justify-end items-center"
+      accessibilityViewIsModal
+      aria-modal={true}
+    >
+      <Pressable
+        className="flex-1 w-full"
+        onPress={dismissOnBackdropPress ? onClose : undefined}
+        accessible={false}
+        importantForAccessibility="no"
+      />
+      <View
+        className={cn(
+          'w-full bg-surface rounded-t-sheet px-modal pt-sm',
+          Platform.OS === 'web' && 'max-w-sheet-web',
+          contentClassName
+        )}
+        style={[{ paddingBottom: bottomInset, maxHeight }, contentStyle]}
+      >
+        <View className="w-11 h-1 rounded-full bg-border-strong self-center mb-sm" />
+        {showHeader ? (
+          <View className="flex-row items-center justify-between pb-smd border-b border-border-subtle mb-sm">
+            {onBack ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={backAccessibilityLabel}
+                onPress={onBack}
+                className="w-touch-min h-touch-min items-center justify-center -ml-sm mr-xs active:opacity-pressed"
+              >
+                <ArrowLeft size={IconSizes.md} color={theme.brand} strokeWidth={2} />
+              </Pressable>
+            ) : null}
+            <View className="flex-1 min-w-0">
+              <Text
+                variant="h4"
+                className="text-heading"
+                accessibilityRole="header"
+                numberOfLines={1}
+              >
+                {title}
+              </Text>
+              {subtitle ? (
+                <Text
+                  variant="muted"
+                  className="text-foreground-secondary mt-xs"
+                  numberOfLines={1}
+                >
+                  {subtitle}
+                </Text>
+              ) : null}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={closeAccessibilityLabel}
+              onPress={onClose}
+              className="w-touch-min h-touch-min items-center justify-center -mr-sm active:opacity-pressed"
+            >
+              <X size={IconSizes.md} color={theme.textSecondary} strokeWidth={2} />
+            </Pressable>
+          </View>
+        ) : null}
+        {children}
+      </View>
+    </View>
+  );
 
   return (
     <Modal
@@ -55,93 +133,18 @@ export function BottomSheetModal({
       animationType="slide"
       statusBarTranslucent
       onRequestClose={onClose}
+      testID={testID}
     >
-      <View style={styles.backdrop} accessibilityViewIsModal aria-modal={true}>
-        <Pressable
-          style={styles.dismissArea}
-          onPress={onClose}
-          accessible={false}
-          importantForAccessibility="no"
-        />
-        <View
-          style={[
-            styles.sheet,
-            { paddingBottom: bottomInset, maxHeight },
-            contentStyle,
-          ]}
+      {keyboardAware ? (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          className="flex-1"
         >
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
-              {title}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={closeAccessibilityLabel}
-              onPress={onClose}
-              style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
-            >
-              <X size={IconSizes.md} color={Colors.light.textSecondary} strokeWidth={2} />
-            </Pressable>
-          </View>
-          {children}
-        </View>
-      </View>
+          {sheetTree}
+        </KeyboardAvoidingView>
+      ) : (
+        sheetTree
+      )}
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: Colors.light.backdrop,
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-  },
-  dismissArea: {
-    flex: 1,
-    width: '100%',
-  },
-  sheet: {
-    width: '100%',
-    maxWidth: Platform.OS === 'web' ? ModalTokens.maxWidthSheetWeb : '100%',
-    backgroundColor: Colors.light.surface,
-    borderTopLeftRadius: ModalTokens.sheetRadius,
-    borderTopRightRadius: ModalTokens.sheetRadius,
-    paddingHorizontal: ModalTokens.padding,
-    paddingTop: Spacing.sm,
-  },
-  handle: {
-    width: 44,
-    height: 4,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.light.borderStrong,
-    alignSelf: 'center',
-    marginBottom: Spacing.sm,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: Spacing.smd,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.borderSubtle,
-    marginBottom: Spacing.sm,
-  },
-  title: {
-    ...Typography.sectionTitle,
-    color: Colors.light.text,
-    flex: 1,
-    minWidth: 0,
-  },
-  closeBtn: {
-    width: TouchTargets.min,
-    height: TouchTargets.min,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: -Spacing.sm,
-  },
-  pressed: {
-    opacity: 0.75,
-  },
-});

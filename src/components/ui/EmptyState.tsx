@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { Colors, Typography, Spacing } from '@/constants/theme';
+import { StyleProp, View, ViewStyle } from 'react-native';
+import { Text } from '@/components/primitives/text';
 import { Button } from '@/components/ui/Button';
+import { cn } from '@/lib/utils';
 
 export interface EmptyStateProps {
   icon?: React.ReactNode;
@@ -9,7 +10,8 @@ export interface EmptyStateProps {
   description?: string;
   actionLabel?: string;
   onAction?: () => void;
-  style?: any;
+  style?: StyleProp<ViewStyle>;
+  className?: string;
 }
 
 export function EmptyState({
@@ -19,48 +21,29 @@ export function EmptyState({
   actionLabel,
   onAction,
   style,
+  className,
 }: EmptyStateProps) {
   return (
-    <View style={[styles.container, style]}>
-      {icon && <View style={styles.iconContainer}>{icon}</View>}
-      <Text style={styles.title}>{title}</Text>
-      {description && <Text style={styles.description}>{description}</Text>}
-      {actionLabel && onAction && (
-        <View style={styles.actionContainer}>
+    <View
+      style={style}
+      className={cn('py-2xl px-xl items-center justify-center', className)}
+    >
+      {icon ? (
+        <View className="mb-md items-center justify-center">{icon}</View>
+      ) : null}
+      <Text className="text-body font-semibold text-foreground mb-xs text-center">
+        {title}
+      </Text>
+      {description ? (
+        <Text variant="muted" className="text-foreground-secondary text-center">
+          {description}
+        </Text>
+      ) : null}
+      {actionLabel && onAction ? (
+        <View className="mt-lg w-full max-w-50">
           <Button title={actionLabel} onPress={onAction} variant="secondary" />
         </View>
-      )}
+      ) : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    paddingVertical: Spacing['2xl'],
-    paddingHorizontal: Spacing.xl,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  iconContainer: {
-    marginBottom: Spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  title: {
-    ...Typography.body,
-    fontWeight: '600',
-    color: Colors.light.text,
-    marginBottom: Spacing.xs,
-    textAlign: 'center',
-  },
-  description: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    textAlign: 'center',
-  },
-  actionContainer: {
-    marginTop: Spacing.lg,
-    width: '100%',
-    maxWidth: 200,
-  },
-});

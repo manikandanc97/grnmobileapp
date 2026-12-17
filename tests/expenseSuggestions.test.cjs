@@ -345,9 +345,9 @@ test('Phase 5: enforces cross-owner isolation, cross-site reuse, bounded queries
   assert.ok(offlineA.index.descriptions.some((d) => d.value === 'Owner A Site 1 JCB'));
 });
 
-test('Phase 5: QuickExpenseForm integrates AutocompleteField and selection populates only the target field', () => {
+test('Phase 5: SiteQuickExpenseModal integrates AutocompleteField and selection populates only the target field', () => {
   const formSrc = fs.readFileSync(
-    path.join(ROOT, 'src/components/forms/QuickExpenseForm.tsx'),
+    path.join(ROOT, 'src/components/sites/details/SiteQuickExpenseModal.tsx'),
     'utf8',
   );
   const autocompleteSrc = fs.readFileSync(

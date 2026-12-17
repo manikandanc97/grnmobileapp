@@ -1,12 +1,19 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable, Modal } from 'react-native';
+import { Modal, Pressable, View } from 'react-native';
 import DateTimePicker from 'react-native-ui-datepicker';
 import dayjs from 'dayjs';
 import { CheckCircle2, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
+import { Text } from '@/components/primitives/text';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { Button } from '@/components/ui/Button';
+import { DialogModal } from '@/components/ui/DialogModal';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 import { SiteItem, MaterialItem } from '@/types/dashboard';
 import { ExpenseWithSite } from '@/services/expenses';
 import { CashTransactionRow } from '@/services/cashBook';
 import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
+import type { SiteLaborDailyRow } from '@/types/database';
 import { formatCurrency } from '@/lib/finance';
 import {
   getTodayLocalDateStr,
@@ -20,8 +27,7 @@ import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
 import { SiteImageActionSheet } from '@/components/sites/SiteImageActionSheet';
 import { datePickerStyles } from '@/constants/datePickerTheme';
-import { UiStyles } from '@/constants/uiStyles';
-import { Colors, Spacing, Radius, Shadows } from '@/constants/theme';
+import { IconSizes } from '@/constants/theme';
 
 interface SiteDetailsDialogsProps {
   site: SiteItem;
@@ -52,6 +58,11 @@ interface SiteDetailsDialogsProps {
   isDeletingRole: boolean;
   onConfirmDeleteRole: () => void;
   onCancelDeleteRole: () => void;
+  // Delete daily labor attendance record
+  laborToDelete?: SiteLaborDailyRow | null;
+  isDeletingLabor?: boolean;
+  onConfirmDeleteLabor?: () => void;
+  onCancelDeleteLabor?: () => void;
   // Delete site
   showConfirmDelete: boolean;
   isDeletingSite: boolean;
@@ -111,6 +122,10 @@ export function SiteDetailsDialogs({
   isDeletingRole,
   onConfirmDeleteRole,
   onCancelDeleteRole,
+  laborToDelete,
+  isDeletingLabor = false,
+  onConfirmDeleteLabor,
+  onCancelDeleteLabor,
   showConfirmDelete,
   isDeletingSite,
   onConfirmDeleteSite,
@@ -140,6 +155,7 @@ export function SiteDetailsDialogs({
   photoPreviewVisible,
   onClosePhotoPreview,
 }: SiteDetailsDialogsProps) {
+  const theme = useTheme();
   const todayStr = getTodayLocalDateStr();
   const yesterdayStr = getYesterdayLocalDateStr();
 
@@ -207,6 +223,22 @@ export function SiteDetailsDialogs({
         onCancel={onCancelDeleteRole}
       />
 
+      {onConfirmDeleteLabor && onCancelDeleteLabor && (
+        <ConfirmDeleteDialog
+          visible={Boolean(laborToDelete)}
+          title="Delete Attendance?"
+          message={
+            laborToDelete
+              ? `Are you sure you want to delete all labour attendance recorded for ${formatDateHuman(laborToDelete.work_date)}?`
+              : ''
+          }
+          confirmText="Delete Attendance"
+          loading={isDeletingLabor}
+          onConfirm={onConfirmDeleteLabor}
+          onCancel={onCancelDeleteLabor}
+        />
+      )}
+
       <ConfirmDeleteDialog
         visible={showRemovePhotoConfirm}
         title="Remove Site Photo?"
@@ -250,130 +282,124 @@ export function SiteDetailsDialogs({
         onRetry={onConfirmDeleteSite}
       />
 
-      <Modal
+      <DialogModal
         visible={showCompleteConfirm}
-        transparent
-        animationType="fade"
-        onRequestClose={onCloseCompleteConfirm}
+        onDismiss={onCloseCompleteConfirm}
+        dismissable={!isUpdatingStatus}
       >
-        <Pressable style={styles.modalOverlay} onPress={onCloseCompleteConfirm}>
-          <Pressable style={styles.completeConfirmCard} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.completeConfirmIconWrap}>
-              <CheckCircle2 size={32} color={Colors.light.success} />
-            </View>
-            <Text style={styles.completeConfirmTitle}>Mark Site as Completed?</Text>
-            <Text style={styles.completeConfirmMessage}>
-              {`Are you sure you want to mark "${site.name}" as completed?\n\nThis site will be archived from Active Sites on your dashboard. You can view all records under the Completed filter or reopen it at any time.`}
-            </Text>
+        <View className="w-15 h-15 rounded-full bg-success-bg items-center justify-center self-center mb-md">
+          <CheckCircle2 size={IconSizes.xl} color={theme.success} />
+        </View>
+        <Text variant="h4" className="text-heading text-center mb-sm" accessibilityRole="header">
+          Mark Site as Completed?
+        </Text>
+        <Text variant="default" className="text-foreground-secondary text-center mb-lg">
+          {`Are you sure you want to mark "${site.name}" as completed?\n\nThis site will be archived from Active Sites on your dashboard. You can view all records under the Completed filter or reopen it at any time.`}
+        </Text>
 
-            <View style={styles.completeConfirmBtnRow}>
-              <Pressable
-                style={styles.completeConfirmCancelBtn}
-                onPress={onCloseCompleteConfirm}
-                disabled={isUpdatingStatus}
-              >
-                <Text style={styles.completeConfirmCancelText}>Cancel</Text>
-              </Pressable>
+        <View className="flex-row gap-smd">
+          <Button
+            title="Cancel"
+            variant="secondary"
+            onPress={onCloseCompleteConfirm}
+            disabled={isUpdatingStatus}
+            className="flex-1"
+          />
+          <Button
+            title="Mark as Completed"
+            loading={isUpdatingStatus}
+            loadingText="Updating..."
+            onPress={onConfirmCompleteSite}
+            disabled={isUpdatingStatus}
+            className="flex-1 bg-success"
+          />
+        </View>
+      </DialogModal>
 
-              <Pressable
-                style={styles.completeConfirmActionBtn}
-                onPress={onConfirmCompleteSite}
-                disabled={isUpdatingStatus}
-              >
-                <Text style={styles.completeConfirmActionText}>
-                  {isUpdatingStatus ? 'Updating...' : 'Mark as Completed'}
-                </Text>
-              </Pressable>
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      <Modal
+      <BottomSheetModal
         visible={showDatePickerModal}
-        transparent
-        animationType="fade"
-        onRequestClose={onCloseDatePicker}
+        title="Select Site Date"
+        subtitle={formatDateDisplay(selectedDate)}
+        onClose={onCloseDatePicker}
+        closeAccessibilityLabel="Close date picker"
+        maxHeight="85%"
+        keyboardAware={false}
       >
-        <Pressable style={styles.modalOverlay} onPress={onCloseDatePicker}>
-          <Pressable style={styles.datePickerCard} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>Select Site Date</Text>
-                <Text style={styles.modalDateSubtitle}>{formatDateDisplay(selectedDate)}</Text>
-              </View>
-              <Pressable onPress={onCloseDatePicker} hitSlop={8} style={styles.modalCloseBtn}>
-                <X size={18} color={Colors.light.textSecondary} />
-              </Pressable>
-            </View>
-            <View style={{ marginTop: 10 }}>
-              <DateTimePicker
-                mode="single"
-                date={dayjs(selectedDate).toDate()}
-                maxDate={dayjs().toDate()}
-                styles={datePickerStyles}
-                components={{
-                  IconNext: <ChevronRight size={18} color={Colors.light.text} />,
-                  IconPrev: <ChevronLeft size={18} color={Colors.light.text} />,
-                }}
-                onChange={(params: any) => {
-                  if (params.date) {
-                    const chosen = dayjs(params.date).format('YYYY-MM-DD');
-                    onSelectDate(chosen > todayStr ? todayStr : chosen);
-                    onCloseDatePicker();
-                  }
-                }}
-              />
-            </View>
+        <View className="py-sm">
+          <DateTimePicker
+            mode="single"
+            date={dayjs(selectedDate).toDate()}
+            maxDate={dayjs().toDate()}
+            styles={datePickerStyles}
+            components={{
+              IconNext: <ChevronRight size={18} color={theme.text} />,
+              IconPrev: <ChevronLeft size={18} color={theme.text} />,
+            }}
+            onChange={(params: any) => {
+              if (params.date) {
+                const chosen = dayjs(params.date).format('YYYY-MM-DD');
+                onSelectDate(chosen > todayStr ? todayStr : chosen);
+                onCloseDatePicker();
+              }
+            }}
+          />
+        </View>
 
-            <View style={styles.modalDateFooter}>
-              <Pressable
-                style={[
-                  styles.modalQuickDateChip,
-                  selectedDate === todayStr && styles.modalQuickDateChipActive,
-                ]}
-                onPress={() => {
-                  onSelectDate(todayStr);
-                  onCloseDatePicker();
-                }}
-              >
-                <Text
-                  style={[
-                    styles.modalQuickDateChipText,
-                    selectedDate === todayStr && styles.modalQuickDateChipTextActive,
-                  ]}
-                >
-                  Today
-                </Text>
-              </Pressable>
-
-              <Pressable
-                style={[
-                  styles.modalQuickDateChip,
-                  selectedDate === yesterdayStr && styles.modalQuickDateChipActive,
-                ]}
-                onPress={() => {
-                  onSelectDate(yesterdayStr);
-                  onCloseDatePicker();
-                }}
-              >
-                <Text
-                  style={[
-                    styles.modalQuickDateChipText,
-                    selectedDate === yesterdayStr && styles.modalQuickDateChipTextActive,
-                  ]}
-                >
-                  Yesterday
-                </Text>
-              </Pressable>
-
-              <Pressable style={styles.modalCancelDateBtn} onPress={onCloseDatePicker}>
-                <Text style={styles.modalCancelDateBtnText}>Cancel</Text>
-              </Pressable>
-            </View>
+        <View className="flex-row items-center justify-end gap-sm pt-sm border-t border-border-subtle">
+          <Pressable
+            className={cn(
+              'px-smd py-1.5 rounded-full border',
+              selectedDate === todayStr
+                ? 'bg-brand-bg border-brand'
+                : 'bg-surface-muted border-border'
+            )}
+            onPress={() => {
+              onSelectDate(todayStr);
+              onCloseDatePicker();
+            }}
+          >
+            <Text
+              variant="muted"
+              className={cn(
+                'font-semibold',
+                selectedDate === todayStr ? 'text-brand font-bold' : 'text-foreground-secondary'
+              )}
+            >
+              Today
+            </Text>
           </Pressable>
-        </Pressable>
-      </Modal>
+
+          <Pressable
+            className={cn(
+              'px-smd py-1.5 rounded-full border',
+              selectedDate === yesterdayStr
+                ? 'bg-brand-bg border-brand'
+                : 'bg-surface-muted border-border'
+            )}
+            onPress={() => {
+              onSelectDate(yesterdayStr);
+              onCloseDatePicker();
+            }}
+          >
+            <Text
+              variant="muted"
+              className={cn(
+                'font-semibold',
+                selectedDate === yesterdayStr ? 'text-brand font-bold' : 'text-foreground-secondary'
+              )}
+            >
+              Yesterday
+            </Text>
+          </Pressable>
+
+          <Button
+            title="Cancel"
+            variant="ghost"
+            size="compact"
+            onPress={onCloseDatePicker}
+          />
+        </View>
+      </BottomSheetModal>
 
       <SiteImageActionSheet
         visible={photoSheetVisible}
@@ -390,200 +416,23 @@ export function SiteDetailsDialogs({
         animationType="fade"
         onRequestClose={onClosePhotoPreview}
       >
-        <View style={styles.fullPreviewBackdrop}>
+        <View className="flex-1 bg-black/90 justify-center items-center p-md">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Close full screen preview"
             onPress={onClosePhotoPreview}
-            style={styles.fullPreviewClose}
+            className="absolute top-12 right-5 w-11 h-11 rounded-full bg-white/15 items-center justify-center z-10"
           >
-            <X size={24} color={Colors.light.onPrimary} />
+            <X size={24} color={theme.onPrimary} />
           </Pressable>
           <SiteCoverImage
             coverImagePath={site.coverImagePath}
             fallbackUrl={site.imageUrl}
             contentFit="contain"
-            containerStyle={styles.fullPreviewImg}
+            containerStyle={{ width: '100%', height: '75%' }}
           />
         </View>
       </Modal>
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: Colors.light.backdrop,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.lg,
-  },
-  completeConfirmCard: {
-    ...UiStyles.card,
-    width: '90%',
-    maxWidth: 400,
-    padding: Spacing.xl,
-    alignItems: 'center',
-    ...Shadows.lg,
-  },
-  completeConfirmIconWrap: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: Colors.light.successBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.md,
-  },
-  completeConfirmTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: Colors.light.text,
-    textAlign: 'center',
-    marginBottom: Spacing.sm,
-  },
-  completeConfirmMessage: {
-    fontSize: 13,
-    color: Colors.light.textSecondary,
-    textAlign: 'center',
-    lineHeight: 18,
-    marginBottom: Spacing.lg,
-  },
-  completeConfirmBtnRow: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    width: '100%',
-  },
-  completeConfirmCancelBtn: {
-    flexGrow: 1,
-    flexShrink: 1,
-    minHeight: 46,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  completeConfirmCancelText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Colors.light.textSecondary,
-    textAlign: 'center',
-  },
-  completeConfirmActionBtn: {
-    flexGrow: 1,
-    flexShrink: 1,
-    minHeight: 46,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.success,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  completeConfirmActionText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Colors.light.onPrimary,
-    textAlign: 'center',
-  },
-  datePickerCard: {
-    ...UiStyles.card,
-    width: '100%',
-    maxWidth: 380,
-    padding: Spacing.lg,
-    ...Shadows.lg,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  modalTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Colors.light.text,
-  },
-  modalDateSubtitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.light.brand,
-    marginTop: 2,
-  },
-  modalCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: Radius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.light.surfaceMuted,
-  },
-  modalDateFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: Spacing.sm,
-    marginTop: Spacing.md,
-    paddingTop: Spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: Colors.light.borderSubtle,
-  },
-  modalQuickDateChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.light.surfaceMuted,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  modalQuickDateChipActive: {
-    backgroundColor: `${Colors.light.brand}15`,
-    borderColor: Colors.light.brand,
-  },
-  modalQuickDateChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.light.textSecondary,
-  },
-  modalQuickDateChipTextActive: {
-    color: Colors.light.brand,
-    fontWeight: '700',
-  },
-  modalCancelDateBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
-  },
-  modalCancelDateBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.light.textMuted,
-  },
-  fullPreviewBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.92)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.md,
-  },
-  fullPreviewClose: {
-    position: 'absolute',
-    top: 48,
-    right: 20,
-    width: 44,
-    height: 44,
-    borderRadius: Radius.full,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 10,
-  },
-  fullPreviewImg: {
-    width: '100%',
-    height: '75%',
-  },
-});

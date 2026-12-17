@@ -242,10 +242,31 @@ function buildFixtureDataset(siteAccounts) {
     },
   ];
 
+  const laborRows = [
+    {
+      id: 'labor-day-1',
+      owner_id: OWNER_A,
+      site_id: SITE_A,
+      work_date: '2026-12-16',
+      mason_count: 2,
+      mason_rate: 900,
+      helper_count: 3,
+      helper_rate: 600,
+      mason_shifts: 1,
+      helper_shifts: 1,
+      lump_sum_entries: [],
+      custom_work_entries: [],
+      created_at: '2026-12-16T18:00:00Z',
+      updated_at: '2026-12-16T18:00:00Z',
+      deleted_at: null,
+    },
+  ];
+
   const allEntries = siteAccounts.buildUnifiedLedgerEntries({
     siteId: SITE_A,
     expenses,
     materials,
+    laborRows,
     cashTransactions,
   });
 
@@ -253,6 +274,7 @@ function buildFixtureDataset(siteAccounts) {
     siteId: SITE_A,
     expenses,
     materials,
+    laborRows,
     cashTransactions,
   });
 
@@ -289,45 +311,58 @@ test('Phase 8: case-insensitive partial search across description, material name
   assert.ok(supplierMatches.every((e) => e.siteId === SITE_A));
 });
 
-test('Phase 8: transaction type and date filters (Today, This Week, This Month, Custom Range) combine cleanly', () => {
+test('Phase 8: expense type and date filters (Today, This Week, This Month, Custom Range) combine cleanly', () => {
   const { siteAccounts, siteAccountsLedger } = loadLedgerModules();
   const { allEntries } = buildFixtureDataset(siteAccounts);
   const ledger = siteAccountsLedger.filterAccountsLedgerEntries(allEntries);
   const refDate = new Date(2026, 11, 17, 12, 0, 0); // 2026-12-17 (Thursday)
 
-  // Expenses only
-  const expensesOnly = siteAccountsLedger.filterSiteAccountLedgerEntries(
+  // All Expenses (default) preserves all entries including historical payment records
+  const allDefault = siteAccountsLedger.filterSiteAccountLedgerEntries(
     ledger,
     {
       ...siteAccountsLedger.DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS,
-      transactionType: 'expenses',
+      transactionType: 'all',
     },
     refDate,
   );
-  assert.equal(expensesOnly.length, 4);
+  assert.equal(allDefault.length, 8);
+  assert.ok(allDefault.some((e) => e.entryKind === 'payment_in'));
+  assert.ok(allDefault.some((e) => e.entryKind === 'supplier_payment'));
 
-  // Payment In only
-  const payInOnly = siteAccountsLedger.filterSiteAccountLedgerEntries(
+  // Labour only (aggregated daily labour_wages)
+  const labourOnly = siteAccountsLedger.filterSiteAccountLedgerEntries(
     ledger,
     {
       ...siteAccountsLedger.DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS,
-      transactionType: 'payment_in',
+      transactionType: 'labour',
     },
     refDate,
   );
-  assert.equal(payInOnly.length, 1);
-  assert.equal(payInOnly[0].amount, 150000);
+  assert.equal(labourOnly.length, 1); // Aggregated daily labour_wages row
+  assert.ok(labourOnly.every((e) => e.entryKind === 'labour_wages'));
 
-  // Payment Out only (supplier_payment + cash_out)
-  const payOutOnly = siteAccountsLedger.filterSiteAccountLedgerEntries(
+  // Other Expenses only (all non-labour construction expenses, including material purchases)
+  const otherOnly = siteAccountsLedger.filterSiteAccountLedgerEntries(
     ledger,
     {
       ...siteAccountsLedger.DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS,
-      transactionType: 'payment_out',
+      transactionType: 'other',
     },
     refDate,
   );
-  assert.equal(payOutOnly.length, 2);
+  assert.equal(otherOnly.length, 4);
+  assert.ok(
+    otherOnly.every(
+      (e) =>
+        e.entryKind === 'expense' ||
+        e.entryKind === 'material_purchase' ||
+        e.entryKind === 'material_legacy',
+    ),
+  );
+  assert.ok(otherOnly.some((e) => e.description === 'Earth Work JCB Excavation'));
+  assert.ok(otherOnly.some((e) => e.description === 'OPC 53 Cement'));
+  assert.ok(otherOnly.some((e) => e.description === 'PPC Cement'));
 
   // Today (2026-12-17)
   const todayMatches = siteAccountsLedger.filterSiteAccountLedgerEntries(
@@ -349,7 +384,7 @@ test('Phase 8: transaction type and date filters (Today, This Week, This Month, 
     },
     refDate,
   );
-  assert.equal(weekMatches.length, 5);
+  assert.equal(weekMatches.length, 6);
 
   // This Month (2026-12-*)
   const monthMatches = siteAccountsLedger.filterSiteAccountLedgerEntries(
@@ -360,14 +395,14 @@ test('Phase 8: transaction type and date filters (Today, This Week, This Month, 
     },
     refDate,
   );
-  assert.equal(monthMatches.length, 6);
+  assert.equal(monthMatches.length, 7);
 
-  // Combined: search "balaji" + Expenses + This Month
+  // Combined: search "balaji" + Other Expenses + This Month
   const combined = siteAccountsLedger.filterSiteAccountLedgerEntries(
     ledger,
     {
       query: 'balaji',
-      transactionType: 'expenses',
+      transactionType: 'other',
       dateRange: 'this_month',
       customStartDate: null,
       customEndDate: null,
@@ -388,7 +423,7 @@ test('Phase 8: transaction type and date filters (Today, This Week, This Month, 
     },
     refDate,
   );
-  assert.equal(customMatches.length, 3); // 15th PPC Cement, 16th JCB, 16th JCB Diesel
+  assert.equal(customMatches.length, 4); // 15th PPC Cement, 16th JCB, 16th JCB Diesel, 16th daily labour
 });
 
 test('Phase 8: filtered totals group compatible units without combining different units and leave full-site summary unchanged', () => {
@@ -426,7 +461,7 @@ test('Phase 8: filtered totals group compatible units without combining differen
 
   // Full-site summary remains untouched
   assert.equal(fullSummary.paymentIn, 150000);
-  assert.equal(fullSummary.projectCost.total, 108500);
+  assert.equal(fullSummary.projectCost.total, 110300); // 108500 + 1800 daily labour wages
 });
 
 test('Phase 8: searches complete ledger beyond first 25 entries, paginates after filtering, and handles empty results', () => {
@@ -511,20 +546,26 @@ test('Phase 8: UI and hook integration preserve theme, smooth keyboard, and excl
   assert.match(tabSource, /SiteAccountsFilterSheet/);
   assert.match(tabSource, /Overall Site Summary/);
   assert.match(tabSource, /Filtered Results/);
+  assert.match(tabSource, /Filtered Total/);
   assert.match(tabSource, /Reset Filters/);
   assert.match(tabSource, /keyboardShouldPersistTaps="handled"/);
 
-  assert.match(sheetSource, /All Transactions/);
-  assert.match(sheetSource, /Expenses/);
-  assert.match(sheetSource, /Payment In/);
-  assert.match(sheetSource, /Payment Out/);
+  assert.match(sheetSource, /Expense Type/);
+  assert.match(sheetSource, /All Expenses/);
+  assert.match(sheetSource, /Labour/);
+  assert.match(sheetSource, /Other Expenses/);
   assert.match(sheetSource, /All Dates/);
   assert.match(sheetSource, /Today/);
   assert.match(sheetSource, /This Week/);
   assert.match(sheetSource, /This Month/);
   assert.match(sheetSource, /Custom Date Range/);
 
-  // Prohibited filters must not exist
+  // Removed options and prohibited filters must not exist in filter sheet
+  assert.doesNotMatch(sheetSource, /Materials/);
+  assert.doesNotMatch(sheetSource, /Transaction Type/);
+  assert.doesNotMatch(sheetSource, /All Transactions/);
+  assert.doesNotMatch(sheetSource, /Payment In/);
+  assert.doesNotMatch(sheetSource, /Payment Out/);
   assert.doesNotMatch(sheetSource, /\b(Paid|Unpaid|Pending|Outstanding|Cost Code|Category)\b/i);
 
   // Hook filters before pagination and debounces locally without DB requests on keystroke

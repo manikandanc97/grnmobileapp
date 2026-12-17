@@ -1,18 +1,11 @@
-import { Radius, Spacing, Colors } from '@/constants/theme';
-import { UiStyles } from '@/constants/uiStyles';
-
-import React, { ComponentRef, useState, useEffect, useRef, useMemo } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-  TextInput,
-  Keyboard,
-} from 'react-native';
-import { router, usePathname, useNavigation } from 'expo-router';
+import React, { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { Keyboard, Pressable, TextInput, View } from 'react-native';
+import { router, useNavigation, usePathname } from 'expo-router';
 import { safeGoBack, safePush, type StackNavigationLike } from '@/lib/navigationHistory';
-import { Check, Building2 } from 'lucide-react-native';
+import { Building2, Check } from 'lucide-react-native';
+import { Text } from '@/components/primitives/text';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 import { useSites } from '@/hooks/useSites';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { generateUUID, offlineQueue } from '@/services/offlineQueue';
@@ -76,6 +69,7 @@ export function MaterialForm({
   initialData,
   onSuccess,
 }: MaterialFormProps) {
+  const theme = useTheme();
   const isEdit = mode === 'edit';
 
   const { sites, loading: sitesLoading } = useSites();
@@ -539,17 +533,17 @@ export function MaterialForm({
           <Button
             title={isEdit ? 'Save Changes' : 'Save Material'}
             variant="primary"
-            icon={<Check size={18} color={Colors.light.surface} />}
+            icon={<Check size={18} color={theme.onPrimary} />}
             onPress={handleSave}
             loading={isSaving}
             disabled={!isFormValid || !hasChanges || isSaving || (!isEdit && showSuccess)}
-            style={styles.saveBtn}
+            className="flex-2"
           />
         </BottomActionBar>
       }
     >
       {/* MATERIAL DETAILS */}
-      <View style={styles.section}>
+      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
         <FormField id="name" label="Material Name" required error={errors.name}>
           <TextField
             id="name"
@@ -565,9 +559,9 @@ export function MaterialForm({
           />
         </FormField>
 
-        <View style={styles.row}>
-          <View style={styles.flex1}>
-            <FormField id="category" label="Category" required error={errors.category}>
+        <View className="flex-row gap-md">
+          <View className="flex-1">
+            <FormField id="category" label="Category" required error={errors.category} className="mb-0">
               <SelectField
                 value={category}
                 options={categoryOptions}
@@ -584,8 +578,8 @@ export function MaterialForm({
             </FormField>
           </View>
 
-          <View style={styles.flex1}>
-            <FormField id="unit" label="Unit" required error={errors.unit}>
+          <View className="flex-1">
+            <FormField id="unit" label="Unit" required error={errors.unit} className="mb-0">
               <SelectField
                 value={unit}
                 options={unitOptions}
@@ -602,15 +596,15 @@ export function MaterialForm({
       </View>
 
       {/* PROJECT */}
-      <View style={styles.section}>
-        <FormField id="siteId" label="Site" required error={errors.siteId}>
+      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
+        <FormField id="siteId" label="Site" required error={errors.siteId} className="mb-0">
           {((!isEdit && initialData?.site_id) || lockSite) ? <TextField
             value={siteOptions.find(option => option.value === effectiveSiteId)?.label || (sitesLoading ? 'Loading site...' : 'Selected site')}
             editable={false}
-            leftIcon={<Building2 size={18} color={Colors.light.textMuted} />}
+            leftIcon={<Building2 size={18} color={theme.textMuted} />}
           /> : !sitesLoading && siteOptions.length === 0 ? (
-            <View style={{ gap: 8 }}>
-              <Text style={{ color: Colors.light.textSecondary, fontSize: 13 }}>
+            <View className="gap-sm">
+              <Text variant="small" className="text-foreground-secondary">
                 No active sites available. Create an active site before adding materials.
               </Text>
               <Button
@@ -627,34 +621,36 @@ export function MaterialForm({
               if (errors.siteId) setErrors((e) => ({ ...e, siteId: '' }));
             }}
             placeholder={sitesLoading ? 'Loading sites...' : 'Select Site'}
-            leftIcon={<Building2 size={18} color={Colors.light.textMuted} />}
+            leftIcon={<Building2 size={18} color={theme.textMuted} />}
             error={errors.siteId}
           />}
         </FormField>
       </View>
 
       {/* STATUS CHIPS (Edit Mode) */}
-      {isEdit && (
-        <View style={styles.section}>
-          <FormField label="Inventory Status">
-            <View style={styles.statusChipsContainer}>
+      {isEdit ? (
+        <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
+          <FormField label="Inventory Status" className="mb-0">
+            <View className="flex-row flex-wrap gap-sm mt-xs">
               {MATERIAL_STATUSES.map((st) => {
                 const isActive = st === status;
                 return (
                   <Pressable
                     key={st}
-                    style={[
-                      styles.statusChip,
-                      isActive && styles.statusChipActive,
-                    ]}
+                    className={cn(
+                      'px-smd py-2 rounded-xl border',
+                      isActive
+                        ? 'bg-foreground border-foreground'
+                        : 'bg-surface border-surface-muted'
+                    )}
                     onPress={() => setStatus(st)}
                     disabled={isSaving}
                   >
                     <Text
-                      style={[
-                        styles.statusChipText,
-                        isActive && styles.statusChipTextActive,
-                      ]}
+                      variant="small"
+                      className={cn(
+                        isActive ? 'text-on-primary font-bold' : 'text-foreground-secondary font-medium'
+                      )}
                     >
                       {st}
                     </Text>
@@ -664,10 +660,10 @@ export function MaterialForm({
             </View>
           </FormField>
         </View>
-      )}
+      ) : null}
 
       {/* QUANTITY & PROCUREMENT */}
-      <View style={styles.section}>
+      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
         <FormField id="quantity" label="Total Stock / Quantity" required error={errors.quantity}>
           <TextField
             ref={quantityInputRef}
@@ -679,7 +675,7 @@ export function MaterialForm({
               setQuantity(v);
               if (errors.quantity) setErrors((e) => ({ ...e, quantity: '' }));
             }}
-            returnKeyType={isEdit ? 'next' : 'next'}
+            returnKeyType="next"
             nextFieldRef={isEdit ? usedInputRef : undefined}
             error={errors.quantity}
             editable={!isSaving}
@@ -696,19 +692,21 @@ export function MaterialForm({
               setUnitPrice(v);
               if (errors.unitPrice) setErrors((e) => ({ ...e, unitPrice: '' }));
             }}
-            returnKeyType={isEdit ? 'next' : 'next'}
+            returnKeyType="next"
             nextFieldRef={isEdit ? usedInputRef : supplierInputRef}
             error={errors.unitPrice}
             editable={!isSaving}
           />
         </FormField>
 
-        <View style={styles.totalCostContainer}>
-          <Text style={styles.totalCostLabel}>Total Cost</Text>
-          <Money amount={totalCost} style={styles.totalCostValue} />
+        <View className="flex-row justify-between items-center bg-surface-muted p-md rounded-sm mb-md">
+          <Text variant="default" className="text-foreground-secondary font-medium">
+            Total Cost
+          </Text>
+          <Money amount={totalCost} className="text-financial-large text-heading font-bold" />
         </View>
 
-        {isEdit && (
+        {isEdit ? (
           <FormField id="used" label="Used Quantity" error={errors.used}>
             <TextField
               ref={usedInputRef}
@@ -725,16 +723,14 @@ export function MaterialForm({
               editable={!isSaving}
             />
           </FormField>
-        )}
+        ) : null}
 
-        <FormField id="purchaseDate" label="Purchase Date">
+        <FormField id="purchaseDate" label="Purchase Date" className="mb-0">
           <DateField
             value={purchaseDate}
             onChange={(d) => setPurchaseDate(d)}
           />
         </FormField>
-
-
       </View>
 
       <OptionalDetails initiallyOpen={isEdit || Boolean(supplier || notes)}>
@@ -750,23 +746,21 @@ export function MaterialForm({
             editable={!isSaving}
           />
         </FormField>
-      {/* ADDITIONAL INFO */}
-      <View style={styles.section}>
-        <FormField id="notes" label="Notes">
-          <TextField
-            ref={notesInputRef}
-            id="notes"
-            placeholder="Any additional notes or specifications..."
-            multiline
-            numberOfLines={4}
-            value={notes}
-            onChangeText={setNotes}
-            editable={!isSaving}
-          />
-        </FormField>
-      </View>
-
-
+        {/* ADDITIONAL INFO */}
+        <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
+          <FormField id="notes" label="Notes" className="mb-0">
+            <TextField
+              ref={notesInputRef}
+              id="notes"
+              placeholder="Any additional notes or specifications..."
+              multiline
+              numberOfLines={4}
+              value={notes}
+              onChangeText={setNotes}
+              editable={!isSaving}
+            />
+          </FormField>
+        </View>
       </OptionalDetails>
 
       {/* Success Dialog */}
@@ -812,66 +806,3 @@ export function MaterialForm({
     </FormScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  section: {
-    ...UiStyles.card,
-    marginBottom: Spacing.md,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-  },
-  flex1: {
-    flex: 1,
-  },
-  statusChipsContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 4,
-  },
-  statusChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: Radius.xl,
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.surfaceMuted,
-  },
-  statusChipActive: {
-    backgroundColor: Colors.light.text,
-    borderColor: Colors.light.text,
-  },
-  statusChipText: {
-    fontSize: 13,
-    color: Colors.light.textSecondary,
-    fontWeight: '500',
-  },
-  statusChipTextActive: {
-    color: Colors.light.onPrimary,
-    fontWeight: '700',
-  },
-  saveBtn: {
-    flex: 2,
-  },
-  totalCostContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: Colors.light.surfaceMuted,
-    padding: 16,
-    borderRadius: 8,
-    marginBottom: Spacing.md,
-  },
-  totalCostLabel: {
-    fontSize: 14,
-    color: Colors.light.textSecondary,
-    fontWeight: '500',
-  },
-  totalCostValue: {
-    fontSize: 18,
-    color: Colors.light.text,
-    fontWeight: '700',
-  },
-});

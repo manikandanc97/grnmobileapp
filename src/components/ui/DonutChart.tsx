@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Pressable } from 'react-native';
 import Svg, { Circle, G } from 'react-native-svg';
-import { Spacing, Radius , Colors } from '@/constants/theme';
+import { Text } from '@/components/primitives/text';
+import { useTheme } from '@/hooks/use-theme';
 
 export interface DonutChartSlice {
   label: string;
@@ -20,6 +21,7 @@ interface DonutChartProps {
   strokeWidth?: number;
   emptyColor?: string;
   showLegend?: boolean;
+  onSlicePress?: (slice: DonutChartSlice) => void;
 }
 
 export function DonutChart({
@@ -29,9 +31,12 @@ export function DonutChart({
   centerLabel,
   size = 140,
   strokeWidth = 18,
-  emptyColor = Colors.light.surfaceMuted,
+  emptyColor,
   showLegend = true,
+  onSlicePress,
 }: DonutChartProps) {
+  const theme = useTheme();
+  const resolvedEmptyColor = emptyColor ?? theme.surfaceMuted;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
 
@@ -73,16 +78,16 @@ export function DonutChart({
   }, [positiveSlices, computedTotal, circumference]);
 
   return (
-    <View style={styles.wrapper}>
+    <View className="flex-row items-center justify-between">
       {/* Donut Graphic */}
-      <View style={[styles.chartContainer, { width: size, height: size }]}>
+      <View className="relative justify-center items-center" style={{ width: size, height: size }}>
         <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
           {/* Background track circle */}
           <Circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
-            stroke={emptyColor}
+            stroke={resolvedEmptyColor}
             strokeWidth={strokeWidth}
             fill="transparent"
           />
@@ -118,14 +123,21 @@ export function DonutChart({
         </Svg>
 
         {/* Center Content */}
-        <View style={styles.centerTextContainer} pointerEvents="none">
+        <View className="absolute inset-0 items-center justify-center px-sm" pointerEvents="none">
           {centerValue ? (
-            <Text style={styles.centerValue} numberOfLines={1} adjustsFontSizeToFit>
+            <Text
+              className="text-financial-medium text-foreground text-center tracking-tight"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
               {centerValue}
             </Text>
           ) : null}
           {centerLabel ? (
-            <Text style={styles.centerLabel} numberOfLines={1}>
+            <Text
+              className="text-label text-foreground-secondary text-center mt-0.5"
+              numberOfLines={1}
+            >
               {centerLabel}
             </Text>
           ) : null}
@@ -134,31 +146,51 @@ export function DonutChart({
 
       {/* Legend */}
       {showLegend && (
-        <View style={styles.legendContainer}>
+        <View className="flex-1 ml-lg justify-center gap-2.5">
           {data.map((item, index) => {
             const pct =
               computedTotal > 0
                 ? Math.round(((item.value || 0) / computedTotal) * 100)
                 : 0;
-            return (
-              <View key={index} style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: item.color }]} />
-                <View style={styles.legendTextWrap}>
-                  <Text style={styles.legendLabel} numberOfLines={1}>
+            const content = (
+              <>
+                <View className="w-2.5 h-2.5 rounded-full mr-sm" style={{ backgroundColor: item.color }} />
+                <View className="flex-1">
+                  <Text className="text-secondary font-semibold text-foreground-secondary" numberOfLines={1}>
                     {item.label}
                   </Text>
                   {item.sublabel ? (
-                    <Text style={styles.legendSublabel} numberOfLines={1}>
+                    <Text className="text-caption text-muted" numberOfLines={1}>
                       {item.sublabel}
                     </Text>
                   ) : null}
                 </View>
-                <View style={styles.legendValueWrap}>
-                  <Text style={styles.legendValue}>
+                <View className="items-end ml-1.5">
+                  <Text className="text-secondary font-bold text-foreground tabular-nums">
                     {item.formattedValue ?? `₹${(item.value || 0).toLocaleString('en-IN')}`}
                   </Text>
-                  <Text style={styles.legendPercent}>{pct}%</Text>
+                  <Text className="text-label font-medium text-foreground-secondary tabular-nums">
+                    {pct}%
+                  </Text>
                 </View>
+              </>
+            );
+            if (onSlicePress) {
+              return (
+                <Pressable
+                  key={item.label || index}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Filter sites by ${item.label}, ${item.formattedValue ?? item.value}`}
+                  onPress={() => onSlicePress(item)}
+                  className="flex-row items-center py-xs px-1.5 -mx-1.5 rounded-sm active:bg-surface-muted"
+                >
+                  {content}
+                </Pressable>
+              );
+            }
+            return (
+              <View key={item.label || index} className="flex-row items-center">
+                {content}
               </View>
             );
           })}
@@ -167,82 +199,3 @@ export function DonutChart({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  wrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  chartContainer: {
-    position: 'relative',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  centerTextContainer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 8,
-  },
-  centerValue: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: Colors.light.text,
-    textAlign: 'center',
-    letterSpacing: -0.3,
-  },
-  centerLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.light.textSecondary,
-    textAlign: 'center',
-    marginTop: 2,
-  },
-  legendContainer: {
-    flex: 1,
-    marginLeft: Spacing.lg,
-    justifyContent: 'center',
-    gap: 10,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  legendDot: {
-    width: 10,
-    height: 10,
-    borderRadius: Radius.full,
-    marginRight: 8,
-  },
-  legendTextWrap: {
-    flex: 1,
-  },
-  legendLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.light.textSecondary,
-  },
-  legendSublabel: {
-    fontSize: 10,
-    color: Colors.light.textMuted,
-  },
-  legendValueWrap: {
-    alignItems: 'flex-end',
-    marginLeft: 6,
-  },
-  legendValue: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.light.text,
-  },
-  legendPercent: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: Colors.light.textSecondary,
-  },
-});

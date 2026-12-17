@@ -115,6 +115,8 @@ export function isPermanentSyncError(err: any): boolean {
     msg.includes('ownership verification failed') ||
     msg.includes('cross-account offline sync blocked') ||
     msg.includes('unsupported entity type') ||
+    msg.includes('duplicate_settlement') ||
+    msg.includes('settled_week_locked') ||
     msg.includes('0 rows')
   );
 }
@@ -133,7 +135,9 @@ function getOperationPriority(op: QueuedOperation): number {
     op.entity_type === 'materials' ||
     op.entity_type === 'expenses' ||
     op.entity_type === 'site_labor' ||
-    op.entity_type === 'site_cash'
+    op.entity_type === 'site_cash' ||
+    op.entity_type === 'site_salary_settings' ||
+    op.entity_type === 'weekly_labour_settlements'
   ) {
     return 2;
   }
@@ -864,6 +868,16 @@ class OfflineSyncEngine {
       }
 
       case 'site_labor': {
+        if (operation_type === 'delete') {
+          const { error } = await supabase
+            .from('site_labor_daily')
+            .delete()
+            .eq('id', entity_id)
+            .eq('owner_id', userId);
+          if (error) throw error;
+          dataSync.notify({ entity: 'site_labor', action: 'delete', payload: { id: entity_id, ...payload } });
+          break;
+        }
         // Upsert by site_id + work_date
         const insertPayload = {
           owner_id: userId,
@@ -875,6 +889,36 @@ class OfflineSyncEngine {
           .select()
           .single();
         if (error) throw error;
+        dataSync.notify({ entity: 'site_labor', action: 'update', payload: data });
+        break;
+      }
+
+      case 'site_salary_settings': {
+        const upsertPayload = {
+          ...payload,
+          site_id: payload?.site_id || entity_id,
+          owner_id: userId,
+        };
+        const { error } = await supabase
+          .from('site_salary_settings')
+          .upsert(upsertPayload, { onConflict: 'site_id' });
+        if (error) throw error;
+        break;
+      }
+
+      case 'weekly_labour_settlements': {
+        const { data, error } = await supabase.rpc('record_weekly_labour_settlement', payload);
+        if (error) throw error;
+        if (data?.expense_id) {
+          const { data: expRow } = await supabase
+            .from('expenses')
+            .select('*, sites(name)')
+            .eq('id', data.expense_id)
+            .maybeSingle();
+          if (expRow) {
+            dataSync.notify({ entity: 'expenses', action: 'create', payload: expRow as any });
+          }
+        }
         dataSync.notify({ entity: 'site_labor', action: 'update', payload: data });
         break;
       }

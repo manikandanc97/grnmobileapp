@@ -1,17 +1,20 @@
 import React from 'react';
 import {
-  Pressable,
-  Text,
-  StyleSheet,
-  View,
   ActivityIndicator,
-  StyleProp,
-  ViewStyle,
-  TextStyle,
   Insets,
+  StyleProp,
+  TextStyle,
+  View,
+  ViewStyle,
 } from 'react-native';
-import { Colors, Typography, ButtonTokens, Radius } from '@/constants/theme';
+import {
+  Button as PrimitiveButton,
+  type ButtonProps as PrimitiveButtonProps,
+} from '@/components/primitives/button';
+import { Text as PrimitiveText } from '@/components/primitives/text';
+import { Colors, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 
 export type AppButtonVariant =
   | 'primary'
@@ -37,12 +40,31 @@ export interface AppButtonProps {
   fullWidth?: boolean;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
+  className?: string;
+  textClassName?: string;
   accessibilityLabel?: string;
   hitSlop?: Insets | number;
   testID?: string;
 }
 
 const COMPACT_HIT_SLOP: Insets = { top: 6, bottom: 6, left: 6, right: 6 };
+
+const VARIANT_MAP: Record<AppButtonVariant, NonNullable<PrimitiveButtonProps['variant']>> = {
+  primary: 'default',
+  secondary: 'secondary',
+  outline: 'outline',
+  destructive: 'destructive',
+  danger: 'destructive',
+  text: 'ghost',
+  ghost: 'ghost',
+  icon: 'outline',
+};
+
+const VARIANT_CLASS_MAP: Partial<Record<AppButtonVariant, string>> = {
+  secondary: 'border border-border shadow-none',
+  outline: 'border-border-strong bg-surface shadow-none',
+  icon: 'border-border bg-surface px-0 shadow-none',
+};
 
 export function AppButton({
   title = '',
@@ -56,138 +78,77 @@ export function AppButton({
   fullWidth = false,
   style,
   textStyle,
+  className,
+  textClassName,
   accessibilityLabel,
   hitSlop,
   testID,
 }: AppButtonProps) {
   const theme = useTheme();
-  const normalizedVariant =
-    variant === 'danger' ? 'destructive' : variant === 'ghost' ? 'text' : variant;
-
-  const isLightText = normalizedVariant === 'primary' || normalizedVariant === 'destructive';
-  const isDestructiveOutline = false;
   const isCompact = size === 'compact';
-  const isIconOnly = normalizedVariant === 'icon';
+  const isIconOnly = variant === 'icon';
+  const isDisabled = Boolean(disabled || loading);
+  const primitiveVariant = VARIANT_MAP[variant];
+  const primitiveSize: PrimitiveButtonProps['size'] = isIconOnly
+    ? 'icon'
+    : isCompact
+      ? 'sm'
+      : 'default';
 
-  const resolvedHitSlop = hitSlop ?? (isCompact ? COMPACT_HIT_SLOP : undefined);
-
-  const labelColor = isLightText
-    ? theme.onPrimary
-    : normalizedVariant === 'secondary'
-      ? theme.text
-      : isDestructiveOutline
-        ? theme.error
+  const spinnerColor =
+    primitiveVariant === 'default' || primitiveVariant === 'destructive'
+      ? theme.onPrimary
+      : primitiveVariant === 'secondary'
+        ? theme.text
         : theme.brand;
 
-  const variantStyle: ViewStyle =
-    normalizedVariant === 'primary'
-      ? { backgroundColor: theme.brand }
-      : normalizedVariant === 'destructive'
-        ? { backgroundColor: theme.error }
-        : normalizedVariant === 'secondary'
-          ? { backgroundColor: theme.surfaceMuted, borderWidth: 1, borderColor: theme.border }
-          : normalizedVariant === 'outline'
-            ? { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.borderStrong }
-            : normalizedVariant === 'icon'
-              ? { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }
-              : { backgroundColor: 'transparent' };
+  const textToneClass =
+    primitiveVariant === 'outline' && !isIconOnly
+      ? 'text-brand'
+      : primitiveVariant === 'ghost'
+        ? 'text-brand'
+        : undefined;
 
+  const resolvedHitSlop = hitSlop ?? (isCompact ? COMPACT_HIT_SLOP : undefined);
   const displayTitle = loading ? (loadingText ?? (title || 'Saving…')) : title;
 
   return (
-    <Pressable
+    <PrimitiveButton
       testID={testID}
-      accessibilityRole="button"
+      variant={primitiveVariant}
+      size={primitiveSize}
       accessibilityLabel={accessibilityLabel ?? title}
-      accessibilityState={{ disabled: Boolean(disabled || loading), busy: loading }}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       onPress={onPress}
-      disabled={disabled || loading}
+      disabled={isDisabled}
       hitSlop={resolvedHitSlop}
-      style={({ pressed }) => [
-        styles.button,
-        isCompact ? styles.compact : styles.standard,
-        isIconOnly && (isCompact ? styles.iconOnlyCompact : styles.iconOnlyStandard),
-        fullWidth && styles.fullWidth,
-        variantStyle,
-        style,
-        pressed && !disabled && !loading && styles.pressed,
-        (disabled || loading) && styles.disabled,
-      ]}
+      style={style}
+      className={cn(
+        'active:opacity-pressed',
+        VARIANT_CLASS_MAP[variant],
+        isIconOnly && isCompact && 'h-btn-compact-height w-btn-compact-height rounded-button-compact',
+        fullWidth && 'w-full',
+        className
+      )}
     >
       {loading ? (
-        <ActivityIndicator size="small" color={labelColor} />
+        <ActivityIndicator size="small" color={spinnerColor} />
       ) : icon ? (
-        <View style={styles.iconWrap}>{icon}</View>
+        <View className="items-center justify-center">{icon}</View>
       ) : null}
       {!isIconOnly && Boolean(displayTitle) ? (
-        <Text
+        <PrimitiveText
           numberOfLines={2}
-          style={[
-            isCompact ? styles.textCompact : styles.textStandard,
-            { color: labelColor },
-            textStyle,
-          ]}
+          style={textStyle}
+          className={cn('shrink text-center', textToneClass, textClassName)}
         >
           {displayTitle}
-        </Text>
+        </PrimitiveText>
       ) : null}
-    </Pressable>
+    </PrimitiveButton>
   );
 }
 
 export const Button = AppButton;
-
-const styles = StyleSheet.create({
-  button: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  standard: {
-    minHeight: ButtonTokens.standardHeight,
-    paddingHorizontal: ButtonTokens.paddingHorizontal,
-    paddingVertical: 12,
-    borderRadius: ButtonTokens.borderRadius,
-    gap: ButtonTokens.iconGap,
-  },
-  compact: {
-    minHeight: ButtonTokens.compactHeight,
-    paddingHorizontal: ButtonTokens.compactPaddingHorizontal,
-    paddingVertical: 6,
-    borderRadius: ButtonTokens.compactBorderRadius,
-    gap: ButtonTokens.compactIconGap,
-  },
-  iconOnlyStandard: {
-    width: ButtonTokens.standardHeight,
-    paddingHorizontal: 0,
-  },
-  iconOnlyCompact: {
-    width: ButtonTokens.compactHeight,
-    paddingHorizontal: 0,
-  },
-  fullWidth: {
-    width: '100%',
-  },
-  iconWrap: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  textStandard: {
-    ...Typography.button,
-    flexShrink: 1,
-    textAlign: 'center',
-  },
-  textCompact: {
-    ...Typography.buttonCompact,
-    flexShrink: 1,
-    textAlign: 'center',
-  },
-  pressed: {
-    opacity: 0.8,
-  },
-  disabled: {
-    opacity: ButtonTokens.disabledOpacity,
-  },
-});
 
 export { Colors, Radius };

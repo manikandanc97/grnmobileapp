@@ -168,54 +168,16 @@ export function SiteMaterialsTabSkeleton({
   );
 }
 
-export function SiteRatesTabSkeleton() {
-  return (
-    <View style={styles.tabContent}>
-      <SkeletonCard padding={Spacing.md} gap={12}>
-        <View style={styles.rowBetween}>
-          <View style={styles.flex1GapXs}>
-            <SkeletonBlock width="54%" height={17} borderRadius={Radius.xs} />
-            <SkeletonText width="72%" height={12} />
-          </View>
-          <SkeletonBlock width={108} height={38} borderRadius={Radius.md} tone="muted" />
-        </View>
-        <View style={styles.rateGrid}>
-          {[0, 1, 2, 3, 4, 5].map((idx) => (
-            <View key={idx} style={styles.rateTile}>
-              <SkeletonText width="64%" height={12} />
-              <SkeletonBlock width="52%" height={18} borderRadius={Radius.xs} />
-              <SkeletonText width="48%" height={10} />
-            </View>
-          ))}
-        </View>
-      </SkeletonCard>
-      <SkeletonCard padding={Spacing.md} gap={12}>
-        <SkeletonBlock width="58%" height={17} borderRadius={Radius.xs} />
-        {[0, 1, 2].map((row) => (
-          <View key={row} style={styles.rowBetween}>
-            <View style={styles.flex1GapXs}>
-              <SkeletonText width="52%" height={14} />
-              <SkeletonText width="32%" height={11} />
-            </View>
-            <SkeletonBlock width={72} height={16} borderRadius={Radius.xs} />
-          </View>
-        ))}
-      </SkeletonCard>
-    </View>
-  );
-}
-
 export function SiteDetailsSkeleton({
   activeTab,
   materialSubTab = 'stock',
 }: {
-  activeTab: 'overview' | 'materials' | 'labor' | 'rates' | 'accounts';
+  activeTab: 'overview' | 'materials' | 'labor' | 'accounts';
   materialSubTab?: 'stock' | 'history';
 }) {
   if (activeTab === 'overview') return <SiteOverviewTabSkeleton />;
   if (activeTab === 'labor') return <SiteLabourTabSkeleton />;
   if (activeTab === 'materials') return <SiteMaterialsTabSkeleton subTab={materialSubTab} />;
-  if (activeTab === 'rates') return <SiteRatesTabSkeleton />;
   return <SiteCostCashTabSkeleton />;
 }
 
@@ -421,33 +383,7 @@ export function NotificationsSkeleton({ count = 5 }: { count?: number }) {
   );
 }
 
-/* ─── 6. Profile Skeleton (only when auth/profile is loading) ───────────────── */
-
-export function ProfileSkeleton() {
-  return (
-    <View style={styles.detailContent}>
-      <View style={styles.profileHeader}>
-        <SkeletonCircle size={76} tone="muted" />
-        <SkeletonBlock width={148} height={20} borderRadius={Radius.xs} />
-        <SkeletonText width={186} height={13} />
-        <SkeletonBlock width={132} height={26} borderRadius={Radius.full} tone="muted" />
-      </View>
-      <SkeletonCard padding={Spacing.md} gap={14}>
-        <View style={styles.rowBetween}>
-          <SkeletonText width="32%" height={14} />
-          <SkeletonText width="44%" height={14} />
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.rowBetween}>
-          <SkeletonText width="26%" height={14} />
-          <SkeletonText width="52%" height={14} />
-        </View>
-      </SkeletonCard>
-    </View>
-  );
-}
-
-/* ─── 7. Form Skeletons (Edit & Deferred Add) ───────────────────────────────── */
+/* ─── 6. Form Skeletons (Edit & Deferred Add) ───────────────────────────────── */
 
 function FormFieldSkeleton({ height = 48, labelWidth = 104 }: { height?: number; labelWidth?: number }) {
   return (
@@ -539,23 +475,6 @@ export function ExpenseFormSkeleton() {
       </View>
       <FormFieldSkeleton labelWidth={96} />
       <FormFieldSkeleton height={84} labelWidth={68} />
-    </View>
-  );
-}
-
-export function CashBookFormSkeleton() {
-  return (
-    <View style={styles.formContent}>
-      <View style={{ gap: 8 }}>
-        <SkeletonText width={118} height={13} />
-        <View style={styles.rowBetween}>
-          <SkeletonBlock width="48%" height={78} borderRadius={Radius.md} tone="muted" />
-          <SkeletonBlock width="48%" height={78} borderRadius={Radius.md} tone="muted" />
-        </View>
-      </View>
-      <FormFieldSkeleton labelWidth={64} />
-      <FormFieldSkeleton height={84} labelWidth={92} />
-      <FormFieldSkeleton labelWidth={76} />
     </View>
   );
 }

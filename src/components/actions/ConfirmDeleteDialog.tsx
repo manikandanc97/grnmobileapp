@@ -1,39 +1,21 @@
-import { UiStyles } from '@/constants/uiStyles';
-import React, { useState, useEffect, useCallback } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-  Modal,
-  Animated,
-  Platform,
-  Easing,
-  ActivityIndicator,
-  Keyboard,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React from 'react';
+import { View } from 'react-native';
 import { Trash2 } from 'lucide-react-native';
-import { Colors, Typography, Spacing, Radius, Shadows, TouchTargets, IconSizes } from '@/constants/theme';
+import { Text } from '@/components/primitives/text';
+import { AppButton } from '@/components/ui/Button';
+import { DialogModal } from '@/components/ui/DialogModal';
+import { IconSizes } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 export interface ConfirmDeleteDialogProps {
-  /** Controls modal visibility */
   visible: boolean;
-  /** Dialog title e.g. "Delete Site?" */
   title: string;
-  /** Detailed warning message explaining the impact */
   message: string;
-  /** Label for the destructive confirm button e.g. "Delete Site" or "Remove Worker" */
   confirmText?: string;
-  /** Label for the cancel button. Defaults to "Cancel" */
   cancelText?: string;
-  /** Loading state while delete mutation is executing */
   loading?: boolean;
-  /** Callback fired when user taps confirm button */
   onConfirm: () => void;
-  /** Callback fired when user taps cancel or backdrop */
   onCancel: () => void;
-  /** Optional testID */
   testID?: string;
 }
 
@@ -48,244 +30,54 @@ export function ConfirmDeleteDialog({
   onCancel,
   testID = 'confirm-delete-dialog',
 }: ConfirmDeleteDialogProps) {
-  const insets = useSafeAreaInsets();
-  const isWeb = Platform.OS === 'web';
-  const [backdropAnim] = useState(() => new Animated.Value(isWeb ? 1 : 0));
-  const [cardScaleAnim] = useState(() => new Animated.Value(1));
-  const [cardFadeAnim] = useState(() => new Animated.Value(isWeb ? 1 : 0));
-
-  const startEnterAnimation = useCallback(() => {
-    if (isWeb) return;
-    backdropAnim.setValue(0);
-    cardScaleAnim.setValue(0.95);
-    cardFadeAnim.setValue(0);
-
-    Animated.parallel([
-      Animated.timing(backdropAnim, {
-        toValue: 1,
-        duration: 180,
-        easing: Easing.out(Easing.ease),
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      Animated.timing(cardFadeAnim, {
-        toValue: 1,
-        duration: 160,
-        easing: Easing.out(Easing.ease),
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-      Animated.timing(cardScaleAnim, {
-        toValue: 1,
-        duration: 200,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: Platform.OS !== 'web',
-      }),
-    ]).start();
-  }, [isWeb, backdropAnim, cardFadeAnim, cardScaleAnim]);
-
-  useEffect(() => {
-    if (visible) {
-      Keyboard.dismiss();
-      startEnterAnimation();
-    }
-  }, [visible, startEnterAnimation]);
-
-  const handleDismiss = useCallback(() => {
-    if (loading) return;
-    onCancel();
-  }, [loading, onCancel]);
-
-  if (!visible) return null;
+  const theme = useTheme();
 
   return (
-    <Modal
-      transparent
+    <DialogModal
       visible={visible}
-      animationType="none"
-      onRequestClose={handleDismiss}
-      statusBarTranslucent
+      onDismiss={onCancel}
+      dismissable={!loading}
       testID={testID}
     >
-      <View
-        style={[
-          styles.container,
-          {
-            paddingTop: Math.max(insets.top, 16),
-            paddingBottom: Math.max(insets.bottom, 16),
-            paddingLeft: Math.max(insets.left, 20),
-            paddingRight: Math.max(insets.right, 20),
-          },
-        ]}
-        accessibilityViewIsModal
-        aria-modal={true}
-        accessibilityRole="alert"
-      >
-        <Animated.View
-          style={[
-            styles.backdrop,
-            {
-              opacity: backdropAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, 0.45],
-              }),
-            },
-          ]}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={handleDismiss}
-            accessible={false}
-            importantForAccessibility="no"
-          />
-        </Animated.View>
-
-        <Animated.View
-          style={[
-            styles.dialogCard,
-            {
-              opacity: cardFadeAnim,
-              transform: [{ scale: cardScaleAnim }],
-            },
-          ]}
-        >
-          <View style={styles.iconWrapper}>
-            <Trash2 size={IconSizes.xl} color={Colors.light.error} strokeWidth={2.2} />
-          </View>
-
-          <Text style={styles.title} accessibilityRole="header">
-            {title}
-          </Text>
-
-          <Text style={styles.message} accessibilityRole="text">
-            {message}
-          </Text>
-
-          <View style={styles.buttonRow}>
-            <Pressable
-              testID={`${testID}-cancel`}
-              style={({ pressed }) => [
-                styles.cancelButton,
-                pressed && styles.cancelButtonPressed,
-                loading && styles.buttonDisabled,
-              ]}
-              onPress={handleDismiss}
-              disabled={loading}
-              accessibilityRole="button"
-              accessibilityLabel={cancelText}
-            >
-              <Text style={styles.cancelButtonText}>{cancelText}</Text>
-            </Pressable>
-
-            <Pressable
-              testID={`${testID}-confirm`}
-              style={({ pressed }) => [
-                styles.confirmButton,
-                pressed && styles.confirmButtonPressed,
-                loading && styles.buttonDisabled,
-              ]}
-              onPress={onConfirm}
-              disabled={loading}
-              accessibilityRole="button"
-              accessibilityLabel={confirmText}
-            >
-              {loading ? (
-                <ActivityIndicator size="small" color={Colors.light.surface} />
-              ) : (
-                <Text style={styles.confirmButtonText}>{confirmText}</Text>
-              )}
-            </Pressable>
-          </View>
-        </Animated.View>
+      <View className="w-15 h-15 rounded-full bg-error-bg items-center justify-center self-center mb-md">
+        <Trash2 size={IconSizes.xl} color={theme.error} strokeWidth={2.2} />
       </View>
-    </Modal>
+
+      <Text
+        variant="h4"
+        className="text-heading text-center mb-xs"
+        accessibilityRole="header"
+      >
+        {title}
+      </Text>
+
+      <Text
+        variant="default"
+        className="text-foreground-secondary text-center mb-lg"
+        accessibilityRole="text"
+      >
+        {message}
+      </Text>
+
+      <View className="flex-row gap-smd">
+        <AppButton
+          testID={`${testID}-cancel-button`}
+          title={cancelText}
+          variant="secondary"
+          onPress={onCancel}
+          disabled={loading}
+          className="flex-1"
+        />
+        <AppButton
+          testID={`${testID}-confirm-button`}
+          title={confirmText}
+          variant="destructive"
+          onPress={onConfirm}
+          loading={loading}
+          disabled={loading}
+          className="flex-1"
+        />
+      </View>
+    </DialogModal>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: Colors.light.text,
-  },
-  dialogCard: {
-    ...UiStyles.card,
-    width: '100%',
-    maxWidth: 340,
-    paddingTop: Spacing.xl,
-    paddingBottom: Spacing.lg,
-    paddingHorizontal: Spacing.lg,
-    alignItems: 'center',
-    ...Shadows.lg,
-  },
-  iconWrapper: {
-    width: 54,
-    height: 54,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.light.errorBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.md,
-  },
-  title: {
-    ...Typography.sectionTitle,
-    color: Colors.light.text,
-    textAlign: 'center',
-    marginBottom: Spacing.sm,
-  },
-  message: {
-    ...Typography.body,
-    color: Colors.light.textSecondary,
-    textAlign: 'center',
-    marginBottom: Spacing.xl,
-    paddingHorizontal: Spacing.xs,
-  },
-  buttonRow: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    width: '100%',
-  },
-  cancelButton: {
-    flexGrow: 1,
-    flexShrink: 1,
-    minHeight: TouchTargets.min,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  cancelButtonPressed: {
-    opacity: 0.8,
-  },
-  cancelButtonText: {
-    ...Typography.button,
-    color: Colors.light.text,
-  },
-  confirmButton: {
-    flexGrow: 1,
-    flexShrink: 1,
-    minHeight: TouchTargets.min,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.light.error,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  confirmButtonPressed: {
-    opacity: 0.9,
-  },
-  confirmButtonText: {
-    ...Typography.button,
-    color: Colors.light.surface,
-  },
-  buttonDisabled: {
-    opacity: 0.65,
-  },
-});

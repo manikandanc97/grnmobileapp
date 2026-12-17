@@ -291,8 +291,12 @@ test('Phase 6: bounded pagination keeps financial summary over all site records 
   assert.ok(elapsed < 500, `Expected grouping 520 rows in <500ms, took ${elapsed}ms`);
 });
 
-test('Phase 6: Site Details integrates unified Accounts tab, QuickExpenseForm, and ConfirmDeleteDialog without mandatory stock/petty-cash steps', () => {
+test('Phase 6: Site Details integrates unified Accounts tab, SiteQuickExpenseModal, and ConfirmDeleteDialog without mandatory stock/petty-cash steps', () => {
   const siteDetails = fs.readFileSync(path.join(ROOT, 'src/app/(app)/sites/[id].tsx'), 'utf8');
+  const quickExpenseModal = fs.readFileSync(
+    path.join(ROOT, 'src/components/sites/details/SiteQuickExpenseModal.tsx'),
+    'utf8',
+  );
   const accountsTab = fs.readFileSync(
     path.join(ROOT, 'src/components/sites/details/SiteAccountsTab.tsx'),
     'utf8',
@@ -304,15 +308,22 @@ test('Phase 6: Site Details integrates unified Accounts tab, QuickExpenseForm, a
 
   assert.match(siteDetails, /key:\s*'accounts',\s*label:\s*'Accounts'/);
   assert.match(siteDetails, /<SiteAccountsTab/);
-  assert.match(siteDetails, /pathname:\s*'\/\(app\)\/sites\/quick-expense'/);
+  assert.match(siteDetails, /<SiteQuickExpenseModal/);
+  assert.match(siteDetails, /setExpenseModalState\(\{\s*visible:\s*true,\s*mode:\s*'create'\s*\}\)/);
+  assert.match(siteDetails, /setExpenseModalState\(\{[^}]*mode:\s*'edit'[^}]*entryId:\s*entry\.sourceId/s);
+  assert.doesNotMatch(siteDetails, /pathname:\s*'\/\(app\)\/sites\/quick-expense'/);
   assert.doesNotMatch(siteDetails, /SiteCostCashTab/);
+
+  assert.match(quickExpenseModal, /buildQuickExpenseInput/);
+  assert.match(quickExpenseModal, /createSiteAccountEntry/);
+  assert.match(quickExpenseModal, /updateSiteAccountEntry/);
 
   assert.match(accountsTab, /<FlatList/);
   assert.match(accountsTab, /RefreshControl/);
-  assert.match(accountsTab, /Balance/);
-  assert.match(accountsTab, /Total In/);
-  assert.match(accountsTab, /Total Out/);
+  assert.match(accountsTab, /Project Budget/);
   assert.match(accountsTab, /Total Expense/);
+  assert.match(accountsTab, /Remaining Budget/);
+  assert.match(accountsTab, /Over Budget By/);
   assert.doesNotMatch(accountsTab, /StockMovementModal|Petty Cash/);
 
   assert.match(dialogs, /accountEntryToDelete/);

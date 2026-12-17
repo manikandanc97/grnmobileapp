@@ -1,0 +1,256 @@
+/* GENERATED FILE — DO NOT EDIT DIRECTLY.
+ * Source of truth: src/constants/tokens.ts
+ * Regenerate with: npm run tokens:generate
+ */
+
+@theme {
+  /* Semantic Colors (light defaults; overridden per theme in @layer theme) */
+  --color-background: #F8F7F4;
+  --color-surface: #FFFFFF;
+  --color-surface-muted: #F0F4F1;
+  --color-selected: #E7F0F2;
+  --color-foreground: #173C43;
+  --color-heading: #173C43;
+  --color-foreground-secondary: #607376;
+  --color-muted: #67797B;
+  --color-primary: #0F5D71;
+  --color-primary-pressed: #0B4757;
+  --color-primary-bg: #E7F0F2;
+  --color-on-primary: #FFFFFF;
+  --color-brand: #0F5D71;
+  --color-brand-bg: #E7F0F2;
+  --color-accent: #CB863F;
+  --color-accent-ink: #865320;
+  --color-accent-bg: #FBF1E4;
+  --color-success: #247252;
+  --color-success-bg: #EDF6EF;
+  --color-warning: #94601E;
+  --color-warning-bg: #FBF1E4;
+  --color-error: #B8413D;
+  --color-error-bg: #FCF0EE;
+  --color-info: #0F5D71;
+  --color-info-bg: #E7F0F2;
+  --color-border: #DFE7E3;
+  --color-border-subtle: #EDF1EE;
+  --color-border-strong: #BBCDC8;
+  --color-backdrop: rgba(23, 60, 67, 0.45);
+
+  /* Typography */
+  --text-display: 32px;
+  --text-display--line-height: 40px;
+  --text-display--font-weight: 700;
+  --text-page-title: 22px;
+  --text-page-title--line-height: 28px;
+  --text-page-title--font-weight: 700;
+  --text-screen-heading: 20px;
+  --text-screen-heading--line-height: 26px;
+  --text-screen-heading--font-weight: 600;
+  --text-section-title: 17px;
+  --text-section-title--line-height: 24px;
+  --text-section-title--font-weight: 600;
+  --text-card-title: 15px;
+  --text-card-title--line-height: 21px;
+  --text-card-title--font-weight: 600;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-body--font-weight: 400;
+  --text-secondary: 13px;
+  --text-secondary--line-height: 18px;
+  --text-secondary--font-weight: 500;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-caption--font-weight: 500;
+  --text-form-label: 13px;
+  --text-form-label--line-height: 18px;
+  --text-form-label--font-weight: 600;
+  --text-label: 12px;
+  --text-label--line-height: 16px;
+  --text-label--font-weight: 600;
+  --text-button: 14px;
+  --text-button--line-height: 20px;
+  --text-button--font-weight: 600;
+  --text-button-compact: 13px;
+  --text-button-compact--line-height: 18px;
+  --text-button-compact--font-weight: 600;
+  --text-tab: 13px;
+  --text-tab--line-height: 18px;
+  --text-tab--font-weight: 600;
+  --text-tab-active: 13px;
+  --text-tab-active--line-height: 18px;
+  --text-tab-active--font-weight: 700;
+  --text-financial-large: 20px;
+  --text-financial-large--line-height: 26px;
+  --text-financial-large--font-weight: 700;
+  --text-financial-medium: 16px;
+  --text-financial-medium--line-height: 22px;
+  --text-financial-medium--font-weight: 700;
+  --text-financial-small: 14px;
+  --text-financial-small--line-height: 20px;
+  --text-financial-small--font-weight: 600;
+
+  /* Spacing & Component Sizing */
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-smd: 12px;
+  --spacing-md: 16px;
+  --spacing-mdl: 20px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+  --spacing-xxl: 40px;
+  --spacing-2xl: 48px;
+  --spacing-3xl: 64px;
+  --spacing-screen-x: 16px;
+  --spacing-section-gap: 24px;
+  --spacing-card-gap: 12px;
+  --spacing-element-gap: 8px;
+  --spacing-touch-min: 48px;
+  --spacing-touch-compact: 36px;
+  --spacing-icon-sm: 16px;
+  --spacing-icon-md: 20px;
+  --spacing-icon-lg: 24px;
+  --spacing-icon-xl: 32px;
+  --spacing-btn-height: 48px;
+  --spacing-btn-compact-height: 36px;
+  --spacing-btn-px: 16px;
+  --spacing-btn-compact-px: 12px;
+  --spacing-btn-icon-gap: 8px;
+  --spacing-btn-compact-icon-gap: 6px;
+  --spacing-input-height: 48px;
+  --spacing-input-multiline-height: 100px;
+  --spacing-input-px: 16px;
+  --spacing-card: 16px;
+  --spacing-modal: 20px;
+  --spacing-tab-height: 48px;
+  --spacing-tab-px: 12px;
+  --spacing-tab-py: 12px;
+  --spacing-tab-indicator: 2px;
+  --spacing-tab-icon-gap: 6px;
+  --spacing-header-px: 16px;
+  --spacing-header-py: 12px;
+  --spacing-header-action: 48px;
+  --spacing-auth-rule-w: 32px;
+  --spacing-auth-rule-h: 3px;
+  --spacing-auth-rule-mb: 18px;
+
+  /* Border Radius */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  --radius-full: 9999px;
+  --radius-card: 16px;
+  --radius-input: 12px;
+  --radius-button: 12px;
+  --radius-button-compact: 10px;
+  --radius-sheet: 20px;
+  --radius-dialog: 16px;
+  --radius-auth-rule: 2px;
+
+  /* Container Max Widths */
+  --container-dialog: 360px;
+  --container-sheet-web: 480px;
+  --container-content: 800px;
+  --container-auth-subtitle: 300px;
+
+  /* Shadows */
+  --shadow-none: none;
+  --shadow-sm: 0px 2px 4px rgba(15, 93, 113, 0.025);
+  --shadow-md: 0px 4px 8px rgba(15, 93, 113, 0.035);
+  --shadow-lg: 0px 8px 18px rgba(15, 93, 113, 0.06);
+  --shadow-glow: 0px 4px 12px rgba(15, 93, 113, 0.04);
+}
+
+@layer theme {
+  :root {
+    @variant light {
+      --color-background: #F8F7F4;
+      --color-surface: #FFFFFF;
+      --color-surface-muted: #F0F4F1;
+      --color-selected: #E7F0F2;
+      --color-foreground: #173C43;
+      --color-heading: #173C43;
+      --color-foreground-secondary: #607376;
+      --color-muted: #67797B;
+      --color-primary: #0F5D71;
+      --color-primary-pressed: #0B4757;
+      --color-primary-bg: #E7F0F2;
+      --color-on-primary: #FFFFFF;
+      --color-brand: #0F5D71;
+      --color-brand-bg: #E7F0F2;
+      --color-accent: #CB863F;
+      --color-accent-ink: #865320;
+      --color-accent-bg: #FBF1E4;
+      --color-success: #247252;
+      --color-success-bg: #EDF6EF;
+      --color-warning: #94601E;
+      --color-warning-bg: #FBF1E4;
+      --color-error: #B8413D;
+      --color-error-bg: #FCF0EE;
+      --color-info: #0F5D71;
+      --color-info-bg: #E7F0F2;
+      --color-border: #DFE7E3;
+      --color-border-subtle: #EDF1EE;
+      --color-border-strong: #BBCDC8;
+      --color-backdrop: rgba(23, 60, 67, 0.45);
+    }
+
+    @variant dark {
+      --color-background: #121212;
+      --color-surface: #1E1E1E;
+      --color-surface-muted: #2C2C2C;
+      --color-selected: rgba(15, 93, 113, 0.24);
+      --color-foreground: #F7F9FA;
+      --color-heading: #F7F9FA;
+      --color-foreground-secondary: #A7C4CC;
+      --color-muted: #71808A;
+      --color-primary: #0F5D71;
+      --color-primary-pressed: #0B4757;
+      --color-primary-bg: rgba(15, 93, 113, 0.2);
+      --color-on-primary: #FFFFFF;
+      --color-brand: #0F5D71;
+      --color-brand-bg: rgba(15, 93, 113, 0.2);
+      --color-accent: #CB863F;
+      --color-accent-ink: #F2C797;
+      --color-accent-bg: #3C3024;
+      --color-success: #247252;
+      --color-success-bg: rgba(36, 114, 82, 0.2);
+      --color-warning: #94601E;
+      --color-warning-bg: rgba(148, 96, 30, 0.2);
+      --color-error: #B8413D;
+      --color-error-bg: rgba(184, 65, 61, 0.2);
+      --color-info: #0F5D71;
+      --color-info-bg: rgba(15, 93, 113, 0.2);
+      --color-border: #333333;
+      --color-border-subtle: #262626;
+      --color-border-strong: #444444;
+      --color-backdrop: rgba(0, 0, 0, 0.65);
+    }
+  }
+}
+
+/* Border Width & Opacity Utilities */
+@utility border-hairline {
+  border-width: 1px;
+}
+
+@utility border-medium {
+  border-width: 1.5px;
+}
+
+@utility border-strong {
+  border-width: 2px;
+}
+
+@utility border-b-tab {
+  border-bottom-width: 1px;
+}
+
+@utility opacity-disabled {
+  opacity: 0.45;
+}
+
+@utility opacity-pressed {
+  opacity: 0.8;
+}

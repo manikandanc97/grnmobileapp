@@ -125,9 +125,10 @@ export interface SitesPageResult {
   items: SiteRow[];
   nextCursor: { createdAt: string; id: string } | null;
   hasMore: boolean;
+  totalCount?: number;
 }
 
-export type SiteStatusFilter = 'All' | 'Active' | 'In Progress' | 'On Hold' | 'Completed';
+export type SiteStatusFilter = 'All' | 'Active' | 'In Progress' | 'On Hold' | 'Completed' | (string & {});
 
 /**
  * Fetch a deterministic cursor-paginated page of active sites.
@@ -140,22 +141,19 @@ export async function getSitesPage(params?: {
   searchQuery?: string;
 }): Promise<SitesPageResult> {
   const pageSize = Math.max(1, Math.min(params?.limit ?? 20, 100));
+  const isFirstPage = !(params?.cursorCreatedAt && params?.cursorId);
   let query = supabase
     .from('sites')
-    .select(SITE_COLUMNS)
+    .select(SITE_COLUMNS, isFirstPage ? { count: 'exact' } : undefined)
     .is('deleted_at', null)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .limit(pageSize + 1);
 
-  if (params?.statusFilter === 'In Progress') {
-    query = query.eq('status', 'In Progress');
-  } else if (params?.statusFilter === 'On Hold') {
-    query = query.eq('status', 'On Hold');
-  } else if (params?.statusFilter === 'Completed') {
-    query = query.eq('status', 'Completed');
-  } else if (params?.statusFilter === 'Active') {
+  if (params?.statusFilter === 'Active') {
     query = query.not('status', 'in', '("Completed","On Hold")');
+  } else if (params?.statusFilter && params.statusFilter !== 'All') {
+    query = query.eq('status', params.statusFilter as SiteStatus);
   }
 
   const orSearch = buildIlikeOr(['name', 'location', 'type', 'status'], params?.searchQuery ?? '');
@@ -169,7 +167,7 @@ export async function getSitesPage(params?: {
     );
   }
 
-  const { data, error } = await query;
+  const { data, error, count } = await query;
   if (error) {
     throw new Error(formatDatabaseError(error, 'Failed to fetch sites page.'));
   }
@@ -182,6 +180,7 @@ export async function getSitesPage(params?: {
     items,
     hasMore,
     nextCursor: hasMore && last ? { createdAt: last.created_at, id: last.id } : null,
+    totalCount: typeof count === 'number' ? count : undefined,
   };
 }
 

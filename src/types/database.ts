@@ -17,6 +17,8 @@ export type ExpenseEntryKind =
 
 export type ExpenseEntryMode = 'lump_sum' | 'quantity_rate';
 
+export type SalaryWeekPreset = 'sunday_saturday' | 'monday_saturday' | 'custom';
+
 export type Database = {
   public: {
     Tables: {
@@ -501,9 +503,169 @@ export type Database = {
           }
         ];
       };
+      site_salary_settings: {
+        Row: {
+          site_id: string;
+          owner_id: string;
+          week_preset: SalaryWeekPreset;
+          start_weekday: number;
+          end_weekday: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          site_id: string;
+          owner_id?: string;
+          week_preset: SalaryWeekPreset;
+          start_weekday: number;
+          end_weekday: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          site_id?: string;
+          owner_id?: string;
+          week_preset?: SalaryWeekPreset;
+          start_weekday?: number;
+          end_weekday?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'site_salary_settings_site_id_fkey';
+            columns: ['site_id'];
+            isOneToOne: true;
+            referencedRelation: 'sites';
+            referencedColumns: ['id'];
+          }
+        ];
+      };
+      weekly_labour_settlements: {
+        Row: {
+          id: string;
+          owner_id: string;
+          site_id: string;
+          week_start: string;
+          week_end: string;
+          week_preset: SalaryWeekPreset;
+          start_weekday: number;
+          end_weekday: number;
+          work_group: string;
+          gross_wages: number;
+          advances_deducted: number;
+          net_paid: number;
+          excess_advance: number;
+          settlement_date: string;
+          payment_method: string;
+          notes: string | null;
+          expense_id: string | null;
+          advance_deductions: Json;
+          work_breakdown: Json;
+          daily_snapshot: Json;
+          idempotency_key: string;
+          created_at: string;
+          updated_at: string;
+          deleted_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          owner_id?: string;
+          site_id: string;
+          week_start: string;
+          week_end: string;
+          week_preset: SalaryWeekPreset;
+          start_weekday: number;
+          end_weekday: number;
+          work_group?: string;
+          gross_wages: number;
+          advances_deducted?: number;
+          net_paid?: number;
+          excess_advance?: number;
+          settlement_date: string;
+          payment_method?: string;
+          notes?: string | null;
+          expense_id?: string | null;
+          advance_deductions?: Json;
+          work_breakdown?: Json;
+          daily_snapshot?: Json;
+          idempotency_key: string;
+          created_at?: string;
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          owner_id?: string;
+          site_id?: string;
+          week_start?: string;
+          week_end?: string;
+          week_preset?: SalaryWeekPreset;
+          start_weekday?: number;
+          end_weekday?: number;
+          work_group?: string;
+          gross_wages?: number;
+          advances_deducted?: number;
+          net_paid?: number;
+          excess_advance?: number;
+          settlement_date?: string;
+          payment_method?: string;
+          notes?: string | null;
+          expense_id?: string | null;
+          advance_deductions?: Json;
+          work_breakdown?: Json;
+          daily_snapshot?: Json;
+          idempotency_key?: string;
+          created_at?: string;
+          updated_at?: string;
+          deleted_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'weekly_labour_settlements_site_id_fkey';
+            columns: ['site_id'];
+            isOneToOne: false;
+            referencedRelation: 'sites';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'weekly_labour_settlements_expense_id_fkey';
+            columns: ['expense_id'];
+            isOneToOne: false;
+            referencedRelation: 'expenses';
+            referencedColumns: ['id'];
+          }
+        ];
+      };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      record_weekly_labour_settlement: {
+        Args: {
+          p_settlement_id: string;
+          p_expense_id: string | null;
+          p_site_id: string;
+          p_week_start: string;
+          p_week_end: string;
+          p_week_preset: SalaryWeekPreset;
+          p_start_weekday: number;
+          p_end_weekday: number;
+          p_work_group: string;
+          p_gross_wages: number;
+          p_advances_deducted: number;
+          p_net_paid: number;
+          p_excess_advance: number;
+          p_settlement_date: string;
+          p_payment_method: string;
+          p_notes: string | null;
+          p_advance_deductions: Json;
+          p_work_breakdown: Json;
+          p_daily_snapshot: Json;
+          p_idempotency_key: string;
+        };
+        Returns: Database['public']['Tables']['weekly_labour_settlements']['Row'];
+      };
+    };
     Enums: Record<string, never>;
   };
 };
@@ -523,3 +685,5 @@ export type NotificationRow = Tables<'notifications'>;
 export type SiteLaborDailyRow = Tables<'site_labor_daily'>;
 export type SiteCashTransactionRow = Tables<'site_cash_transactions'>;
 export type MaterialMovementRow = Tables<'material_movements'>;
+export type SiteSalarySettingRow = Tables<'site_salary_settings'>;
+export type WeeklyLabourSettlementRow = Tables<'weekly_labour_settlements'>;
