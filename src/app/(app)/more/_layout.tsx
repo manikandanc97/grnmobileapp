@@ -9,7 +9,6 @@ export const unstable_settings = {
 export default function MoreLayout() {
   return (
     <Stack
-      initialRouteName="index"
       screenOptions={{
         headerShown: false,
         gestureEnabled: false,

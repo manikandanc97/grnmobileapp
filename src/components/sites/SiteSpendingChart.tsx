@@ -9,14 +9,14 @@ interface SiteSpendingChartProps {
   materialCost: number;
   laborCost: number;
   expenseCost: number;
-  onSelect: (tab: 'materials' | 'labor' | 'cost') => void;
+  onSelect: (tab: 'materials' | 'labor' | 'accounts') => void;
 }
 
 export function SiteSpendingChart({ materialCost, laborCost, expenseCost, onSelect }: SiteSpendingChartProps) {
   const data = [
     { label: 'Materials', tab: 'materials' as const, value: materialCost, color: Colors.light.brand },
     { label: 'Labour', tab: 'labor' as const, value: laborCost, color: Colors.light.accent },
-    { label: 'Expenses', tab: 'cost' as const, value: expenseCost, color: Colors.light.textSecondary },
+    { label: 'Expenses', tab: 'accounts' as const, value: expenseCost, color: Colors.light.textSecondary },
   ].map(item => ({ ...item, value: Number.isFinite(item.value) ? Math.max(0, item.value) : 0 }));
   const total = data.reduce((sum, item) => sum + item.value, 0);
 

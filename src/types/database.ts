@@ -6,6 +6,17 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
+export type ExpenseEntryKind =
+  | 'expense'
+  | 'material_purchase'
+  | 'labour_advance'
+  | 'labour_settlement'
+  | 'supplier_payment'
+  | 'payment_out'
+  | 'payment_in';
+
+export type ExpenseEntryMode = 'lump_sum' | 'quantity_rate';
+
 export type Database = {
   public: {
     Tables: {
@@ -167,51 +178,75 @@ export type Database = {
           site_id: string;
           title: string;
           amount: number;
-          category: string;
+          category: string | null;
           expense_date: string;
           vendor: string | null;
           payment_method: string;
           payment_status: string;
           reference: string | null;
           notes: string | null;
+          entry_kind: ExpenseEntryKind;
+          entry_mode: ExpenseEntryMode;
+          quantity: number | null;
+          unit: string | null;
+          rate: number | null;
+          linked_material_id: string | null;
+          linked_expense_id: string | null;
+          linked_cash_transaction_id: string | null;
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
-                  owner_id: string;
+          owner_id: string;
         };
         Insert: {
           id?: string;
           site_id: string;
           title: string;
           amount: number;
-          category: string;
+          category?: string | null;
           expense_date: string;
           vendor?: string | null;
           payment_method?: string;
           payment_status?: string;
           reference?: string | null;
           notes?: string | null;
+          entry_kind?: ExpenseEntryKind;
+          entry_mode?: ExpenseEntryMode;
+          quantity?: number | null;
+          unit?: string | null;
+          rate?: number | null;
+          linked_material_id?: string | null;
+          linked_expense_id?: string | null;
+          linked_cash_transaction_id?: string | null;
           created_at?: string;
           updated_at?: string;
           deleted_at?: string | null;
-                  owner_id?: string;
+          owner_id?: string;
         };
         Update: {
           id?: string;
           site_id?: string;
           title?: string;
           amount?: number;
-          category?: string;
+          category?: string | null;
           expense_date?: string;
           vendor?: string | null;
           payment_method?: string;
           payment_status?: string;
           reference?: string | null;
           notes?: string | null;
+          entry_kind?: ExpenseEntryKind;
+          entry_mode?: ExpenseEntryMode;
+          quantity?: number | null;
+          unit?: string | null;
+          rate?: number | null;
+          linked_material_id?: string | null;
+          linked_expense_id?: string | null;
+          linked_cash_transaction_id?: string | null;
           created_at?: string;
           updated_at?: string;
           deleted_at?: string | null;
-                  owner_id?: string;
+          owner_id?: string;
         };
         Relationships: [
           {

@@ -9,7 +9,6 @@ export const unstable_settings = {
 export default function SitesLayout() {
   return (
     <Stack
-      initialRouteName="index"
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: Colors.light.background },
@@ -30,6 +29,18 @@ export default function SitesLayout() {
       />
       <Stack.Screen
         name="edit"
+        options={{
+          presentation: 'modal',
+        }}
+      />
+      <Stack.Screen
+        name="quick-expense"
+        options={{
+          presentation: 'modal',
+        }}
+      />
+      <Stack.Screen
+        name="site-payment"
         options={{
           presentation: 'modal',
         }}

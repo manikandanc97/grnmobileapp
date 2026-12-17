@@ -293,7 +293,7 @@ export function MaterialsModuleContent({
     label = 'Load More',
   ) => {
     if (embedded) {
-      if (!((hasMore || loadingMore || loadMoreError) && onLoadMore)) return null;
+      if (!((hasMore || loadingMore || loadMoreError) && onLoadMore)) return undefined;
       return (
         <View style={styles.loadMoreWrap}>
           {loadMoreError ? <Text style={styles.loadMoreError}>{loadMoreError}</Text> : null}
@@ -334,7 +334,7 @@ export function MaterialsModuleContent({
         </View>
       );
     }
-    return null;
+    return undefined;
   };
 
   const renderControls = () => (

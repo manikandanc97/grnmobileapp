@@ -32,7 +32,7 @@ interface SiteOverviewTabProps {
   onReopenSite: () => void;
   onOpenPhotoPreview: () => void;
   onOpenPhotoSheet: () => void;
-  onSelectTab: (tab: 'overview' | 'materials' | 'labor' | 'rates' | 'cost') => void;
+  onSelectTab: (tab: 'overview' | 'materials' | 'labor' | 'rates' | 'accounts') => void;
 }
 
 export function SiteOverviewTab({

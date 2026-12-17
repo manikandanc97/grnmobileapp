@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useCallback } from 'react';
+import React, { ComponentRef, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -40,7 +40,7 @@ export function AppTabs<T extends string = string>({
   testID,
 }: AppTabsProps<T>) {
   const theme = useTheme();
-  const scrollRef = useRef<ScrollView | null>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const tabLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
   const containerWidthRef = useRef<number>(0);
 

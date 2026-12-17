@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React, { ComponentRef, useRef, useEffect } from 'react';
 import { View, Text, StyleSheet, ViewStyle, StyleProp } from 'react-native';
 import { Colors, Typography, Spacing } from '@/constants/theme';
 import { useFormContext } from '@/components/ui/KeyboardAwareForm';
@@ -22,7 +22,7 @@ export function FormField({
   children,
   style,
 }: FormFieldProps) {
-  const containerRef = useRef<View>(null);
+  const containerRef = useRef<ComponentRef<typeof View>>(null);
   const formContext = useFormContext();
 
   useEffect(() => {

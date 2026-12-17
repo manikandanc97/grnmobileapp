@@ -1,7 +1,16 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
 import { useLocalSearchParams, router, usePathname, useNavigation } from 'expo-router';
-import { CheckCircle2, RotateCcw, ArrowLeft, Plus, ArrowRight, ShoppingCart } from 'lucide-react-native';
+import {
+  CheckCircle2,
+  RotateCcw,
+  ArrowLeft,
+  Plus,
+  ArrowRight,
+  ShoppingCart,
+  ArrowDownLeft,
+  ArrowUpRight,
+} from 'lucide-react-native';
 
 import { useSiteDetails } from '@/hooks/useSites';
 import { useMaterials } from '@/hooks/useMaterials';
@@ -9,19 +18,20 @@ import { useMaterialMovements } from '@/hooks/useMaterialMovements';
 import { useSiteLabor } from '@/hooks/useSiteLabor';
 import { useExpenses } from '@/hooks/useExpenses';
 import { useSiteBudget } from '@/hooks/useSiteBudget';
-import { useCashBook } from '@/hooks/useCashBook';
+import { useSiteAccounts } from '@/hooks/useSiteAccounts';
 import { useSiteLabourState } from '@/hooks/useSiteLabourState';
 import { useSiteOperationsModals } from '@/hooks/useSiteOperationsModals';
 import { useSiteActions } from '@/hooks/useSiteActions';
 
 import { computeSiteStockSummary, getSiteStockSummaryServer, MaterialStockSummary } from '@/services/materials';
-import { CashTransactionRow, deleteCashTransaction } from '@/services/cashBook';
 import { useMasterData, mergeUniqueCategories, normalizeCategoryName } from '@/hooks/useMasterData';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
 import { dataSync } from '@/lib/dataSync';
 import { navigateBack, safePush, type StackNavigationLike } from '@/lib/navigationHistory';
 import { parseAppError } from '@/lib/errorHandler';
-import { stepSiteDate, filterSiteMaterials, computeSiteExpenseTotals, computeDailySpendMetrics } from '@/lib/siteDetailsCalculations';
+import { stepSiteDate, filterSiteMaterials, computeDailySpendMetrics } from '@/lib/siteDetailsCalculations';
+import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
+import { isSitePaymentEntryKind } from '@/lib/sitePaymentForm';
 
 import { SiteRatesModal } from '@/components/sites/details/SiteRatesModal';
 import { SiteLabourModal } from '@/components/sites/details/SiteLabourModal';
@@ -29,7 +39,7 @@ import { SiteOverviewTab } from '@/components/sites/details/SiteOverviewTab';
 import { SiteMaterialsTab, MaterialTab } from '@/components/sites/details/SiteMaterialsTab';
 import { SiteLabourTab } from '@/components/sites/details/SiteLabourTab';
 import { SiteRatesTab } from '@/components/sites/details/SiteRatesTab';
-import { SiteCostCashTab } from '@/components/sites/details/SiteCostCashTab';
+import { SiteAccountsTab } from '@/components/sites/details/SiteAccountsTab';
 import { SiteDetailsDialogs } from '@/components/sites/details/SiteDetailsDialogs';
 
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
@@ -47,13 +57,13 @@ import { Button } from '@/components/ui/Button';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { Colors, LayoutTokens, Spacing, Typography, Radius } from '@/constants/theme';
 
-type SiteTab = 'overview' | 'materials' | 'labor' | 'rates' | 'cost';
+type SiteTab = 'overview' | 'materials' | 'labor' | 'rates' | 'accounts';
 
 const SITE_TABS: { key: SiteTab; label: string }[] = [
   { key: 'overview', label: 'Overview' },
   { key: 'labor', label: 'Labour' },
   { key: 'materials', label: 'Materials' },
-  { key: 'cost', label: 'Expenses' },
+  { key: 'accounts', label: 'Accounts' },
 ];
 
 export default function SiteDetailsScreen() {
@@ -73,8 +83,8 @@ export default function SiteDetailsScreen() {
   const [materialCategory, setMaterialCategory] = useState<string>('All');
   const [serverStockSummary, setServerStockSummary] = useState<MaterialStockSummary[] | null>(null);
   const [showDatePickerModal, setShowDatePickerModal] = useState(false);
-  const [cashToDelete, setCashToDelete] = useState<CashTransactionRow | null>(null);
-  const [isDeletingCash, setIsDeletingCash] = useState(false);
+  const [accountEntryToDelete, setAccountEntryToDelete] = useState<UnifiedLedgerItem | null>(null);
+  const [isDeletingAccountEntry, setIsDeletingAccountEntry] = useState(false);
 
   const { site, loading, error, isOffline, lastUpdated, refetch: refetchSite } = useSiteDetails(id);
   const {
@@ -87,9 +97,9 @@ export default function SiteDetailsScreen() {
     category: materialSubTab === 'history' ? materialCategory : undefined,
     searchQuery: debouncedMaterialSearch,
   });
-  const { expenses: siteExpenses, summaryStats: expenseSummaryStats, loading: expensesLoading, loadingMore: loadingMoreExpenses, loadMoreError: loadMoreExpensesError, hasMore: hasMoreExpenses, refetch: refetchExpenses, loadMore: loadMoreExpenses } = useExpenses(id, { paginated: true, pageSize: 10 });
+  const { expenses: siteExpenses, summaryStats: expenseSummaryStats, loading: expensesLoading, refetch: refetchExpenses } = useExpenses(id, { paginated: true, pageSize: 10 });
   const { budgetSummary, loading: budgetLoading, refetch: refetchBudget } = useSiteBudget(id, { site, siteLoading: loading, refetchSite, materials, materialsLoading, refetchMaterials, expenses: siteExpenses, expensesLoading, refetchExpenses, expenseTotalOverride: expenseSummaryStats?.totalAmount ?? null, materialsPaginated: true });
-  const { transactions: cashTransactions, summary: cashSummary, loading: cashLoading, loadingMore: loadingMoreCash, loadMoreError: loadMoreCashError, hasMore: hasMoreCash, refetch: refetchCashBook, loadMore: loadMoreCash } = useCashBook(id, undefined, { paginated: true, pageSize: 10 });
+  const siteAccounts = useSiteAccounts(id);
   const {
     labor, loading: laborLoading, refetch: refetchLabor, addLabor, editLabor, getRecentRates, selectedDate, setSelectedDate,
   } = useSiteLabor(id);
@@ -161,7 +171,6 @@ export default function SiteDetailsScreen() {
     refetchMaterials,
     refetchExpenses,
     refetchBudget,
-    refetchCashBook,
   });
 
   const siteActions = useSiteActions({
@@ -178,16 +187,6 @@ export default function SiteDetailsScreen() {
     const activeCatKey = normalizeCategoryName(materialCategory).toLowerCase();
     return base.filter((m) => normalizeCategoryName(m.category).toLowerCase() === activeCatKey);
   }, [materials, materialSearchQuery, materialCategory]);
-
-  const { totalSiteExpenses, pendingSiteExpenses } = useMemo(() => {
-    if (expenseSummaryStats) {
-      return {
-        totalSiteExpenses: expenseSummaryStats.totalAmount,
-        pendingSiteExpenses: expenseSummaryStats.pendingAmount,
-      };
-    }
-    return computeSiteExpenseTotals(siteExpenses);
-  }, [expenseSummaryStats, siteExpenses]);
 
   const dailyMetrics = useMemo(
     () => computeDailySpendMetrics({
@@ -324,6 +323,56 @@ export default function SiteDetailsScreen() {
 
       {renderTabBar()}
 
+      {activeTab === 'accounts' ? (
+        <SiteAccountsTab
+          siteName={site.name}
+          isSiteReadOnly={site.status === 'Completed'}
+          summary={siteAccounts.summary}
+          filteredSummary={siteAccounts.filteredSummary}
+          hasActiveFilters={siteAccounts.hasActiveFilters}
+          searchQuery={siteAccounts.searchQuery}
+          filters={siteAccounts.filters}
+          entries={siteAccounts.entries}
+          totalEntriesCount={siteAccounts.totalEntriesCount}
+          hasMore={siteAccounts.hasMore}
+          loading={siteAccounts.loading}
+          refreshing={siteAccounts.refreshing}
+          error={siteAccounts.error}
+          isCached={siteAccounts.isCached}
+          cachedAt={siteAccounts.cachedAt}
+          onSearchQueryChange={siteAccounts.setSearchQuery}
+          onApplyFilters={siteAccounts.applyFacetFilters}
+          onResetFilters={siteAccounts.resetFilters}
+          onRefresh={() => void siteAccounts.refresh()}
+          onLoadMore={siteAccounts.loadMore}
+          onRetry={() => void siteAccounts.refetch()}
+          onAddExpense={() =>
+            safePush(router, {
+              pathname: '/(app)/sites/quick-expense',
+              params: { siteId: site.id, siteName: site.name },
+            })
+          }
+          onEditEntry={(entry) => {
+            if (isSitePaymentEntryKind(entry.entryKind)) {
+              safePush(router, {
+                pathname: '/(app)/sites/site-payment',
+                params: {
+                  id: entry.sourceId,
+                  siteId: site.id,
+                  siteName: site.name,
+                  kind: entry.entryKind,
+                },
+              });
+              return;
+            }
+            safePush(router, {
+              pathname: '/(app)/sites/quick-expense',
+              params: { id: entry.sourceId, siteId: site.id, siteName: site.name },
+            });
+          }}
+          onRequestDeleteEntry={setAccountEntryToDelete}
+        />
+      ) : (
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         {activeTab === 'rates' && (
           <Pressable style={styles.backToOverviewBtn} onPress={() => setActiveTab('overview')}>
@@ -403,30 +452,8 @@ export default function SiteDetailsScreen() {
             onOpenRatesModal={labourState.handleOpenRatesModal}
           />
         )}
-
-        {activeTab === 'cost' && (
-          <SiteCostCashTab
-            siteId={site.id}
-            siteName={site.name}
-            isSiteReadOnly={site.status === 'Completed'}
-            budgetSummary={budgetSummary}
-            cashSummary={cashSummary}
-            cashTransactions={cashTransactions}
-            siteExpenses={siteExpenses}
-            totalSiteExpenses={totalSiteExpenses}
-            pendingSiteExpenses={pendingSiteExpenses}
-            hasMoreCash={hasMoreCash} loadingMoreCash={loadingMoreCash} loadMoreCashError={loadMoreCashError} onLoadMoreCash={() => void loadMoreCash()}
-            hasMoreExpenses={hasMoreExpenses} loadingMoreExpenses={loadingMoreExpenses} loadMoreExpensesError={loadMoreExpensesError} onLoadMoreExpenses={() => void loadMoreExpenses()}
-            loading={(budgetLoading && !budgetSummary) || (cashLoading && cashTransactions.length === 0 && !cashSummary) || (expensesLoading && siteExpenses.length === 0)}
-            onOpenAddExpense={() => safePush(router, { pathname: '/(app)/expenses/add', params: { siteId: site.id } })}
-            onOpenEditExpense={(exp) => safePush(router, { pathname: '/(app)/expenses/edit', params: { id: exp.id, lockSite: '1' } })}
-            onRequestDeleteExpense={opsModals.setExpenseToDelete}
-            onOpenCashEntry={() => safePush(router, { pathname: '/(app)/cash-book/add', params: { siteId: site.id, siteName: site.name } })}
-            onOpenEditCash={(tx) => safePush(router, { pathname: '/(app)/cash-book/edit', params: { id: tx.id, siteId: site.id } })}
-            onRequestDeleteCash={setCashToDelete}
-          />
-        )}
       </ScrollView>
+      )}
 
       {activeTab === 'labor' && (
         <BottomActionBar aboveTabBar>
@@ -460,6 +487,62 @@ export default function SiteDetailsScreen() {
             onPress={() => safePush(router, { pathname: '/(app)/materials/add', params: { siteId: site.id } })}
             icon={<ShoppingCart size={16} color={Colors.light.onPrimary} />}
             style={{ flex: 1 }}
+          />
+        </BottomActionBar>
+      )}
+
+      {activeTab === 'accounts' && site.status !== 'Completed' && (
+        <BottomActionBar aboveTabBar style={{ gap: Spacing.xs }}>
+          <Button
+            title="Payment In"
+            size="compact"
+            variant="outline"
+            onPress={() =>
+              safePush(router, {
+                pathname: '/(app)/sites/site-payment',
+                params: { siteId: site.id, siteName: site.name, kind: 'payment_in' },
+              })
+            }
+            icon={<ArrowDownLeft size={14} color={Colors.light.success} strokeWidth={2.2} />}
+            style={{
+              flex: 1,
+              borderColor: Colors.light.success,
+              backgroundColor: Colors.light.successBg,
+              paddingHorizontal: 6,
+            }}
+            textStyle={{ color: Colors.light.success, fontSize: 12 }}
+          />
+          <Button
+            title="Payment Out"
+            size="compact"
+            variant="outline"
+            onPress={() =>
+              safePush(router, {
+                pathname: '/(app)/sites/site-payment',
+                params: { siteId: site.id, siteName: site.name, kind: 'payment_out' },
+              })
+            }
+            icon={<ArrowUpRight size={14} color={Colors.light.error} strokeWidth={2.2} />}
+            style={{
+              flex: 1,
+              borderColor: Colors.light.error,
+              backgroundColor: Colors.light.errorBg,
+              paddingHorizontal: 6,
+            }}
+            textStyle={{ color: Colors.light.error, fontSize: 12 }}
+          />
+          <Button
+            title="Add Expense"
+            size="compact"
+            onPress={() =>
+              safePush(router, {
+                pathname: '/(app)/sites/quick-expense',
+                params: { siteId: site.id, siteName: site.name },
+              })
+            }
+            icon={<Plus size={14} color={Colors.light.onPrimary} />}
+            style={{ flex: 1, paddingHorizontal: 6 }}
+            textStyle={{ fontSize: 12 }}
           />
         </BottomActionBar>
       )}
@@ -517,21 +600,21 @@ export default function SiteDetailsScreen() {
         isDeletingExpense={opsModals.isDeletingExpense}
         onConfirmDeleteExpense={opsModals.handleConfirmDeleteExpense}
         onCancelDeleteExpense={() => opsModals.setExpenseToDelete(null)}
-        cashToDelete={cashToDelete}
-        isDeletingCash={isDeletingCash}
-        onConfirmDeleteCash={async () => {
-          if (!cashToDelete || isDeletingCash) return;
-          setIsDeletingCash(true);
+        accountEntryToDelete={accountEntryToDelete}
+        isDeletingAccountEntry={isDeletingAccountEntry}
+        onConfirmDeleteAccountEntry={async () => {
+          if (!accountEntryToDelete || isDeletingAccountEntry) return;
+          setIsDeletingAccountEntry(true);
           try {
-            await deleteCashTransaction(cashToDelete.id);
-            setCashToDelete(null);
-            await refetchCashBook();
+            await siteAccounts.deleteEntry(accountEntryToDelete);
+            setAccountEntryToDelete(null);
+            await Promise.all([refetchExpenses(), refetchBudget()]);
           } finally {
-            setIsDeletingCash(false);
+            setIsDeletingAccountEntry(false);
           }
         }}
-        onCancelDeleteCash={() => {
-          if (!isDeletingCash) setCashToDelete(null);
+        onCancelDeleteAccountEntry={() => {
+          if (!isDeletingAccountEntry) setAccountEntryToDelete(null);
         }}
         roleToDelete={labourState.roleToDelete}
         isDeletingRole={labourState.isDeletingRole}

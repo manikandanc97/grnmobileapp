@@ -135,7 +135,7 @@ async function removeExpenseFromOfflineCaches(userId: string, id: string, siteId
  * Fetch all expenses with offline cache fallback, scoped to non-deleted sites.
  */
 export const EXPENSE_COLUMNS =
-  'id, owner_id, site_id, title, amount, category, vendor, payment_method, payment_status, reference, notes, expense_date, created_at, updated_at, deleted_at';
+  'id, owner_id, site_id, title, amount, category, vendor, payment_method, payment_status, reference, notes, expense_date, entry_kind, entry_mode, quantity, unit, rate, linked_material_id, linked_expense_id, linked_cash_transaction_id, created_at, updated_at, deleted_at';
 
 export interface ExpensesPageResult {
   items: ExpenseWithSite[];
@@ -399,7 +399,7 @@ export async function createExpense(expense: ExpenseInsert, userId?: string): Pr
     amount: amt,
     id: expenseId,
     owner_id: currentUserId,
-    category: normalizeExpenseCategory(expense.category),
+    category: expense.category === null ? null : normalizeExpenseCategory(expense.category),
   };
 
   const isConnected = networkStatus.getNetworkState().isConnected;
@@ -541,7 +541,11 @@ export async function updateExpense(
   const currentUserId = await resolveUserId(userId);
   const updatePayload: ExpenseUpdate = {
     ...params,
-    ...(params.category ? { category: normalizeExpenseCategory(params.category) } : {}),
+    ...(params.category === null
+      ? { category: null }
+      : params.category !== undefined
+        ? { category: normalizeExpenseCategory(params.category) }
+        : {}),
     updated_at: new Date().toISOString(),
   };
 
@@ -568,10 +572,14 @@ export async function updateExpense(
     return updatedRow;
   }
 
-  let { data, error } = await supabase
+  let updateQuery = supabase
     .from('expenses')
     .update(updatePayload)
-    .eq('id', id)
+    .eq('id', id);
+  if (currentUserId) {
+    updateQuery = updateQuery.eq('owner_id', currentUserId);
+  }
+  let { data, error } = await updateQuery
     .select(`
       *,
       sites (

@@ -6,7 +6,7 @@ export const unstable_settings = {
 
 export default function CashBookLayout() {
   return (
-    <Stack initialRouteName="index" screenOptions={{ headerShown: false }}>
+    <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="add" />
       <Stack.Screen name="edit" />

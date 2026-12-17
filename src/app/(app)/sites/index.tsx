@@ -262,7 +262,7 @@ export default function SitesListScreen() {
                     accessibilityLabel="Retry loading more sites"
                   />
                 </View>
-              ) : null
+              ) : undefined
             }
             ListEmptyComponent={() => {
               const hasSearch = Boolean(searchQuery.trim() || debouncedSearchQuery.trim());

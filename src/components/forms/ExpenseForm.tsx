@@ -1,7 +1,7 @@
 import { Radius, Spacing, Colors } from '@/constants/theme';
 import { UiStyles } from '@/constants/uiStyles';
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { ComponentRef, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -120,10 +120,10 @@ export function ExpenseForm({
   const { rawSites, loading: sitesLoading } = useSites();
 
   // Input refs for focus chaining
-  const amountInputRef = useRef<TextInput>(null);
-  const vendorInputRef = useRef<TextInput>(null);
-  const referenceInputRef = useRef<TextInput>(null);
-  const notesInputRef = useRef<TextInput>(null);
+  const amountInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const vendorInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const referenceInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const notesInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const savingRef = useRef(false);
   const pendingCreateIdRef = useRef<string | null>(null);
   const submittedCreateRef = useRef(false);

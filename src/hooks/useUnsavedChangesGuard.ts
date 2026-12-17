@@ -64,29 +64,32 @@ export function useUnsavedChangesGuard({
   );
 
   useEffect(() => {
-    const unsubscribe = navigation.addListener('beforeRemove', (e) => {
-      if (!hasUnsavedChanges || isSubmitting || bypassGuardRef.current) {
-        return;
-      }
+    const unsubscribe = (navigation as { addListener: Function }).addListener(
+      'beforeRemove',
+      (e: { preventDefault: () => void; data: { action: Parameters<typeof navigation.dispatch>[0] } }) => {
+        if (!hasUnsavedChanges || isSubmitting || bypassGuardRef.current) {
+          return;
+        }
 
-      e.preventDefault();
-      appDialog.alert(
-        title,
-        message,
-        [
-          { text: cancelText, style: 'cancel' },
-          {
-            text: confirmText,
-            style: 'destructive',
-            onPress: () => {
-              bypassGuardRef.current = true;
-              navigation.dispatch(e.data.action);
+        e.preventDefault();
+        appDialog.alert(
+          title,
+          message,
+          [
+            { text: cancelText, style: 'cancel' },
+            {
+              text: confirmText,
+              style: 'destructive',
+              onPress: () => {
+                bypassGuardRef.current = true;
+                navigation.dispatch(e.data.action);
+              },
             },
-          },
-        ],
-        'warning'
-      );
-    });
+          ],
+          'warning'
+        );
+      }
+    );
 
     return unsubscribe;
   }, [navigation, hasUnsavedChanges, isSubmitting, title, message, cancelText, confirmText]);

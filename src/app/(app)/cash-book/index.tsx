@@ -169,7 +169,7 @@ export default function CashBookScreen() {
   const keyExtractor = useCallback((item: CashTransactionWithBalance) => item.id, []);
 
   const ListHeader = useMemo(() => {
-    if (!summary) return null;
+    if (!summary) return undefined;
     return (
       <View>
         <CashBookSummaryCard
@@ -365,7 +365,7 @@ export default function CashBookScreen() {
                   accessibilityLabel="Retry loading more cash transactions"
                 />
               </View>
-            ) : null
+            ) : undefined
           }
           ListEmptyComponent={
             <EmptyState

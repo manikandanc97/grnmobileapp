@@ -788,7 +788,7 @@ class OfflineSyncEngine {
             id: entity_id,
             owner_id: userId,
             ...payload,
-            category: normalizeExpenseCategory((payload as any)?.category),
+            category: (payload as any)?.category === null ? null : normalizeExpenseCategory((payload as any)?.category),
           };
           let { data, error } = await supabase
             .from('expenses')
@@ -816,7 +816,11 @@ class OfflineSyncEngine {
         } else if (operation_type === 'update') {
           let updatePayload = {
             ...payload,
-            ...((payload as any)?.category ? { category: normalizeExpenseCategory((payload as any).category) } : {}),
+            ...((payload as any)?.category === null
+              ? { category: null }
+              : (payload as any)?.category
+                ? { category: normalizeExpenseCategory((payload as any).category) }
+                : {}),
             updated_at: new Date().toISOString(),
           };
           let { data, error } = await supabase

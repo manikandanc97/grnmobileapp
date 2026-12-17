@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useMemo, useEffect } from 'react';
+import React, { ComponentRef, useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -98,8 +98,8 @@ export function CashTransactionForm({
   const savingRef = useRef(false);
   const pendingCreateIdRef = useRef<string | null>(null);
   const submittedCreateRef = useRef(false);
-  const particularsRef = useRef<TextInput>(null);
-  const amountRef = useRef<TextInput>(null);
+  const particularsRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const amountRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const handleDateChange = useCallback((d: Date, _formatted: string) => {
     const y = d.getFullYear();

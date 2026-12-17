@@ -1,4 +1,4 @@
-import React, { useState, forwardRef, useImperativeHandle, useRef } from 'react';
+import React, { ComponentRef, useState, forwardRef, useImperativeHandle, useRef } from 'react';
 import {
   TextInput,
   TextInputProps,
@@ -20,7 +20,7 @@ export interface TextFieldProps extends TextInputProps {
   containerStyle?: StyleProp<ViewStyle>;
 }
 
-export const TextField = forwardRef<TextInput, TextFieldProps>(function TextField(
+export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldProps>(function TextField(
   {
     id,
     error,
@@ -38,8 +38,8 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
   },
   ref
 ) {
-  const inputRef = useRef<TextInput>(null);
-  useImperativeHandle(ref, () => inputRef.current as TextInput);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  useImperativeHandle(ref, () => inputRef.current as ComponentRef<typeof TextInput>);
 
   const [isFocused, setIsFocused] = useState(false);
   const formContext = useFormContext();

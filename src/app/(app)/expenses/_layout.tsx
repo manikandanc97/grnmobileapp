@@ -9,7 +9,6 @@ export const unstable_settings = {
 export default function ExpensesLayout() {
   return (
     <Stack
-      initialRouteName="index"
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: Colors.light.background },

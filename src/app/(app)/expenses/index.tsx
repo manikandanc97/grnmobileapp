@@ -443,7 +443,7 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
                     accessibilityLabel="Retry loading more expenses"
                   />
                 </View>
-              ) : null
+              ) : undefined
             }
             ListEmptyComponent={() => {
               const hasSearch = Boolean(searchQuery.trim() || debouncedSearchQuery.trim());

@@ -339,7 +339,7 @@ export default function SmartSearchScreen() {
             }
           }}
           onEndReachedThreshold={0.4}
-          ListFooterComponent={loadingMore ? <SearchResultsSkeleton count={2} /> : null}
+          ListFooterComponent={loadingMore ? <SearchResultsSkeleton count={2} /> : undefined}
           renderItem={({ item }) => (
             <Pressable
               onPress={() => handlePressResult(item)}

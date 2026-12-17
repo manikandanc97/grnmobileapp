@@ -1,7 +1,7 @@
 import { Radius, Spacing, Colors } from '@/constants/theme';
 import { UiStyles } from '@/constants/uiStyles';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { ComponentRef, useState, useEffect, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -152,10 +152,10 @@ export function MaterialForm({
   const [savedMaterialName, setSavedMaterialName] = useState('');
 
   // Input refs for focus chaining
-  const quantityInputRef = useRef<TextInput>(null);
-  const usedInputRef = useRef<TextInput>(null);
-  const supplierInputRef = useRef<TextInput>(null);
-  const notesInputRef = useRef<TextInput>(null);
+  const quantityInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const usedInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const supplierInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const notesInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const isMountedRef = useRef(true);
   const savingRef = useRef(false);
   const pendingCreateIdRef = useRef<string | null>(null);

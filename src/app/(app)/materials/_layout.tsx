@@ -9,7 +9,6 @@ export const unstable_settings = {
 export default function MaterialsLayout() {
   return (
     <Stack
-      initialRouteName="index"
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: Colors.light.background },

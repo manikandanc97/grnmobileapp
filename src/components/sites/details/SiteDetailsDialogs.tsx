@@ -6,6 +6,8 @@ import { CheckCircle2, ChevronLeft, ChevronRight, X } from 'lucide-react-native'
 import { SiteItem, MaterialItem } from '@/types/dashboard';
 import { ExpenseWithSite } from '@/services/expenses';
 import { CashTransactionRow } from '@/services/cashBook';
+import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
+import { formatCurrency } from '@/lib/finance';
 import {
   getTodayLocalDateStr,
   getYesterdayLocalDateStr,
@@ -35,6 +37,11 @@ interface SiteDetailsDialogsProps {
   isDeletingExpense: boolean;
   onConfirmDeleteExpense: () => void;
   onCancelDeleteExpense: () => void;
+  // Delete site account entry
+  accountEntryToDelete?: UnifiedLedgerItem | null;
+  isDeletingAccountEntry?: boolean;
+  onConfirmDeleteAccountEntry?: () => void;
+  onCancelDeleteAccountEntry?: () => void;
   // Delete cash transaction
   cashToDelete?: CashTransactionRow | null;
   isDeletingCash?: boolean;
@@ -92,6 +99,10 @@ export function SiteDetailsDialogs({
   isDeletingExpense,
   onConfirmDeleteExpense,
   onCancelDeleteExpense,
+  accountEntryToDelete,
+  isDeletingAccountEntry = false,
+  onConfirmDeleteAccountEntry,
+  onCancelDeleteAccountEntry,
   cashToDelete,
   isDeletingCash = false,
   onConfirmDeleteCash,
@@ -153,6 +164,22 @@ export function SiteDetailsDialogs({
         onConfirm={onConfirmDeleteExpense}
         onCancel={onCancelDeleteExpense}
       />
+
+      {onConfirmDeleteAccountEntry && onCancelDeleteAccountEntry && (
+        <ConfirmDeleteDialog
+          visible={Boolean(accountEntryToDelete)}
+          title="Delete Account Entry?"
+          message={
+            accountEntryToDelete
+              ? `Are you sure you want to delete "${accountEntryToDelete.description}" (${formatCurrency(accountEntryToDelete.amount)})?`
+              : ''
+          }
+          confirmText="Delete Entry"
+          loading={isDeletingAccountEntry}
+          onConfirm={onConfirmDeleteAccountEntry}
+          onCancel={onCancelDeleteAccountEntry}
+        />
+      )}
 
       {onConfirmDeleteCash && onCancelDeleteCash && (
         <ConfirmDeleteDialog

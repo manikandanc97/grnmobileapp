@@ -1,6 +1,6 @@
 import { Radius, Spacing } from '@/constants/theme';
 
-import React, { useRef, useState } from 'react';
+import React, { ComponentRef, useRef, useState } from 'react';
 import { StyleSheet, TextInput, View, TouchableWithoutFeedback } from 'react-native';
 import { useTheme } from '@/hooks/use-theme';
 import { ThemedText } from '@/components/themed-text';
@@ -13,7 +13,7 @@ interface OtpInputProps {
 }
 
 export function OtpInput({ value, onChangeText, length = 6 }: OtpInputProps) {
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [isFocused, setIsFocused] = useState(false);
 
   const theme = useTheme();

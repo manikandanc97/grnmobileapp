@@ -209,7 +209,7 @@ export function SiteDetailsSkeleton({
   activeTab,
   materialSubTab = 'stock',
 }: {
-  activeTab: 'overview' | 'materials' | 'labor' | 'rates' | 'cost';
+  activeTab: 'overview' | 'materials' | 'labor' | 'rates' | 'accounts';
   materialSubTab?: 'stock' | 'history';
 }) {
   if (activeTab === 'overview') return <SiteOverviewTabSkeleton />;

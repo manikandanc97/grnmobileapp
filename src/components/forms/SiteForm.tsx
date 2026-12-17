@@ -1,7 +1,7 @@
 import { Radius, Spacing, Colors } from '@/constants/theme';
 
 import { UiStyles } from '@/constants/uiStyles';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { ComponentRef, useState, useEffect, useMemo, useRef } from 'react';
 import {
   StyleSheet,
   Pressable,
@@ -136,8 +136,8 @@ export function SiteForm({
   const [savedSiteName, setSavedSiteName] = useState('');
 
   // Field refs for focus chaining
-  const locationInputRef = useRef<TextInput>(null);
-  const budgetInputRef = useRef<TextInput>(null);
+  const locationInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const budgetInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const isMountedRef = useRef(true);
   const submittingRef = useRef(false);
   const pendingCreateIdRef = useRef<string | null>(null);

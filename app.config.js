@@ -4,6 +4,8 @@
  */
 module.exports = ({ config }) => {
   const profile = process.env.EAS_BUILD_PROFILE;
+  const isDevelopment =
+    profile === 'development' || process.env.APP_VARIANT === 'development';
   const isPreview = profile === 'preview';
   const isProduction = profile === 'production';
   const isProductionApk = profile === 'production-apk';
@@ -49,10 +51,15 @@ module.exports = ({ config }) => {
         )
       : Array.from(new Set([...existingBlocked, ...unusedBiometricPermissions]));
 
+  const androidPackage = isDevelopment
+    ? 'com.grnconstruction.app.dev'
+    : config.android?.package;
+
   return {
     ...config,
     android: {
       ...(config.android || {}),
+      ...(androidPackage ? { package: androidPackage } : {}),
       blockedPermissions,
     },
     plugins: [

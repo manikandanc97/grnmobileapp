@@ -266,7 +266,7 @@ export function SiteCostCashTab({
                   id: exp.id,
                   title: exp.title,
                   amount: exp.amount || 0,
-                  category: exp.category as ExpenseCategory,
+                  category: (exp.category || 'Quick Expense') as ExpenseCategory,
                   siteId: exp.site_id,
                   siteName,
                   expenseDate: exp.expense_date,
