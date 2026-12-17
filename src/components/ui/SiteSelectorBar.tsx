@@ -1,16 +1,12 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-  Modal,
-  FlatList,
-} from 'react-native';
-import { Building2, ChevronDown, Check, X } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { View, Pressable, FlatList } from 'react-native';
+import { Building2, ChevronDown, Check } from 'lucide-react-native';
+import { Text } from '@/components/primitives/text';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { SiteItem } from '@/types/dashboard';
-import { Colors, Spacing, Radius, Typography, Shadows, TouchTargets } from '@/constants/theme';
+import { IconSizes } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { cn } from '@/lib/utils';
 
 interface SiteSelectorBarProps {
   sites: SiteItem[];
@@ -27,13 +23,14 @@ export function SiteSelectorBar({
   allowAll = false,
   allLabel = 'All Sites',
 }: SiteSelectorBarProps) {
+  const theme = useTheme();
   const [modalVisible, setModalVisible] = useState(false);
-  const insets = useSafeAreaInsets();
 
   const selectedSite = sites.find((s) => s.id === selectedSiteId);
-  const displayLabel = selectedSiteId === 'all' && allowAll
-    ? allLabel
-    : selectedSite?.name || (sites.length > 0 ? 'Select Site' : 'No Sites');
+  const displayLabel =
+    selectedSiteId === 'all' && allowAll
+      ? allLabel
+      : selectedSite?.name || (sites.length > 0 ? 'Select Site' : 'No Sites');
 
   const options: { id: string; name: string; location?: string }[] = [
     ...(allowAll ? [{ id: 'all', name: allLabel, location: 'Combined across all sites' }] : []),
@@ -45,201 +42,82 @@ export function SiteSelectorBar({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Selected site: ${displayLabel}`}
+        accessibilityState={{ expanded: modalVisible }}
         onPress={() => setModalVisible(true)}
-        style={({ pressed }) => [styles.selectorBtn, pressed && styles.pressed]}
+        className="flex-row items-center justify-between bg-surface border border-border rounded-md px-smd py-sm min-h-touch-min shadow-sm active:opacity-75"
       >
-        <View style={styles.left}>
-          <View style={styles.iconWrap}>
-            <Building2 size={16} color={Colors.light.brand} />
+        <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
+          <View className="w-8 h-8 rounded-sm bg-brand-bg items-center justify-center">
+            <Building2 size={IconSizes.sm} color={theme.brand} />
           </View>
-          <View style={styles.textWrap}>
-            <Text style={styles.label} numberOfLines={1}>
+          <View className="flex-1 min-w-0">
+            <Text className="text-body font-semibold text-foreground" numberOfLines={1}>
               {displayLabel}
             </Text>
             {selectedSite?.location ? (
-              <Text style={styles.sub} numberOfLines={1}>
+              <Text className="text-caption text-foreground-secondary" numberOfLines={1}>
                 {selectedSite.location}
               </Text>
             ) : null}
           </View>
         </View>
-        <ChevronDown size={18} color={Colors.light.brand} />
+        <ChevronDown size={18} color={theme.brand} />
       </Pressable>
 
-      <Modal
+      <BottomSheetModal
         visible={modalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setModalVisible(false)}
+        title="Select Site"
+        onClose={() => setModalVisible(false)}
+        closeAccessibilityLabel="Close site selector"
+        maxHeight="65%"
+        keyboardAware={false}
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable style={styles.modalDismiss} onPress={() => setModalVisible(false)} />
-          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Site</Text>
+        <FlatList
+          data={options}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => {
+            const active = item.id === selectedSiteId;
+            return (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Close site selector"
-                onPress={() => setModalVisible(false)}
-                style={styles.closeBtn}
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  onSelectSite(item.id);
+                  setModalVisible(false);
+                }}
+                className={cn(
+                  'flex-row items-center justify-between min-h-touch-min py-smd px-smd rounded-md mb-xs active:opacity-75',
+                  active && 'bg-brand-bg'
+                )}
               >
-                <X size={20} color={Colors.light.textSecondary} />
-              </Pressable>
-            </View>
-            <FlatList
-              data={options}
-              keyExtractor={(item) => item.id}
-              renderItem={({ item }) => {
-                const active = item.id === selectedSiteId;
-                return (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      onSelectSite(item.id);
-                      setModalVisible(false);
-                    }}
-                    style={({ pressed }) => [
-                      styles.optionRow,
-                      active && styles.optionRowActive,
-                      pressed && styles.pressed,
-                    ]}
+                <View className="flex-1 min-w-0 pr-sm">
+                  <Text
+                    className={cn(
+                      'text-card-title text-foreground',
+                      active && 'text-brand font-bold'
+                    )}
+                    numberOfLines={1}
                   >
-                    <View style={styles.optionText}>
-                      <Text style={[styles.optionName, active && styles.optionNameActive]}>
-                        {item.name}
-                      </Text>
-                      {item.location ? (
-                        <Text style={styles.optionSub}>{item.location}</Text>
-                      ) : null}
-                    </View>
-                    {active && <Check size={18} color={Colors.light.brand} />}
-                  </Pressable>
-                );
-              }}
-              ListEmptyComponent={
-                <Text style={styles.emptyText}>No sites available. Create a site first.</Text>
-              }
-            />
-          </View>
-        </View>
-      </Modal>
+                    {item.name}
+                  </Text>
+                  {item.location ? (
+                    <Text className="text-caption text-foreground-secondary mt-0.5" numberOfLines={1}>
+                      {item.location}
+                    </Text>
+                  ) : null}
+                </View>
+                {active ? <Check size={18} color={theme.brand} /> : null}
+              </Pressable>
+            );
+          }}
+          ListEmptyComponent={
+            <Text className="text-body text-foreground-secondary text-center py-xl">
+              No sites available. Create a site first.
+            </Text>
+          }
+          contentContainerStyle={{ paddingBottom: 16 }}
+        />
+      </BottomSheetModal>
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  selectorBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.light.surface,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.sm + 4,
-    paddingVertical: Spacing.sm,
-    minHeight: TouchTargets.min,
-    ...Shadows.sm,
-  },
-  left: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  iconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: Radius.sm,
-    backgroundColor: Colors.light.brandBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  textWrap: {
-    flex: 1,
-    minWidth: 0,
-  },
-  label: {
-    ...Typography.cardTitle,
-    fontSize: 14,
-    color: Colors.light.text,
-  },
-  sub: {
-    ...Typography.caption,
-    fontSize: 11,
-    color: Colors.light.textSecondary,
-  },
-  pressed: {
-    opacity: 0.75,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: Colors.light.backdrop,
-    justifyContent: 'flex-end',
-  },
-  modalDismiss: {
-    flex: 1,
-  },
-  modalSheet: {
-    backgroundColor: Colors.light.surface,
-    borderTopLeftRadius: Radius.xl,
-    borderTopRightRadius: Radius.xl,
-    maxHeight: '65%',
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.border,
-    marginBottom: Spacing.sm,
-  },
-  modalTitle: {
-    ...Typography.sectionTitle,
-    color: Colors.light.text,
-  },
-  closeBtn: {
-    width: TouchTargets.min,
-    height: TouchTargets.min,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  optionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: Radius.md,
-    marginBottom: 4,
-  },
-  optionRowActive: {
-    backgroundColor: Colors.light.brandBg,
-  },
-  optionText: {
-    flex: 1,
-  },
-  optionName: {
-    ...Typography.cardTitle,
-    fontSize: 15,
-    color: Colors.light.text,
-  },
-  optionNameActive: {
-    color: Colors.light.brand,
-    fontWeight: '700',
-  },
-  optionSub: {
-    ...Typography.caption,
-    color: Colors.light.textSecondary,
-    marginTop: 2,
-  },
-  emptyText: {
-    ...Typography.body,
-    color: Colors.light.textSecondary,
-    textAlign: 'center',
-    paddingVertical: Spacing.xl,
-  },
-});

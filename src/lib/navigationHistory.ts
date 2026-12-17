@@ -56,7 +56,12 @@ export function normalizeAppPath(path: string): string {
     return '/(app)/settings';
   }
 
-  if (normalizedGroupPath === '/more/reports' || normalizedGroupPath === '/(app)/more/reports') {
+  if (
+    normalizedGroupPath === '/more/reports' ||
+    normalizedGroupPath === '/(app)/more/reports' ||
+    normalizedGroupPath === '/search' ||
+    normalizedGroupPath === '/(app)/search'
+  ) {
     return '/(app)/reports';
   }
 
@@ -93,7 +98,7 @@ function getAllowedParamsForRoute(normalizedPath: string): readonly string[] | n
   if (/^\/\(app\)\/sites\/[^/]+$/.test(normalizedPath)) return ['from'];
 
   if (normalizedPath === '/(app)/reports') return ['siteId'];
-  if (normalizedPath === '/(app)/search') return [];
+  if (normalizedPath === '/(app)/profile') return [];
   if (normalizedPath === '/(app)/more' || normalizedPath.startsWith('/(app)/more/')) return [];
 
   if (normalizedPath === '/(app)/materials') return ['siteId'];
@@ -388,10 +393,10 @@ export function handleMoreTabPress(): void {
 }
 
 /**
- * Ensures tapping the Search bottom tab resets any stale history for the Search group.
+ * Ensures tapping the Profile bottom tab resets any stale history for the Profile group.
  */
-export function handleSearchTabPress(): void {
-  resetTabGroupHistory('search');
+export function handleProfileTabPress(): void {
+  resetTabGroupHistory('profile');
 }
 
 /**

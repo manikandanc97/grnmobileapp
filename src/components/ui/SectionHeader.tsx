@@ -1,6 +1,7 @@
 import React from 'react';
-import { Pressable, StyleProp, View, ViewStyle } from 'react-native';
+import { StyleProp, View, ViewStyle } from 'react-native';
 import { Text } from '@/components/primitives/text';
+import { SectionAction } from '@/components/ui/SectionAction';
 import { cn } from '@/lib/utils';
 
 export interface SectionHeaderProps {
@@ -8,6 +9,7 @@ export interface SectionHeaderProps {
   actionLabel?: string;
   actionAccessibilityLabel?: string;
   onActionPress?: () => void;
+  showActionChevron?: boolean;
   rightElement?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   className?: string;
@@ -19,6 +21,7 @@ export function SectionHeader({
   actionLabel,
   actionAccessibilityLabel,
   onActionPress,
+  showActionChevron = true,
   rightElement,
   style,
   className,
@@ -34,14 +37,12 @@ export function SectionHeader({
       </Text>
       {rightElement}
       {actionLabel && onActionPress ? (
-        <Pressable
-          accessibilityRole="button"
+        <SectionAction
+          label={actionLabel}
           accessibilityLabel={actionAccessibilityLabel ?? actionLabel}
           onPress={onActionPress}
-          className="py-xs px-sm rounded-sm min-h-touch-min justify-center active:bg-surface-muted"
-        >
-          <Text className="text-caption font-bold text-brand">{actionLabel}</Text>
-        </Pressable>
+          showChevron={showActionChevron}
+        />
       ) : null}
     </View>
   );

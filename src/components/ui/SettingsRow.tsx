@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
-import { Colors, Spacing, Typography, Radius, Shadows, IconSizes, TouchTargets } from '@/constants/theme';
+import { Spacing, Typography, Radius, Shadows, IconSizes, TouchTargets } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 interface SettingsRowProps {
   icon: React.ReactNode;
@@ -26,39 +27,55 @@ export function SettingsRow({
   isDestructive = false,
   hideDivider = false,
 }: SettingsRowProps) {
+  const theme = useTheme();
+
   const content = (
     <>
       <View style={styles.left}>
-        <View style={[
-          styles.iconContainer,
-          { backgroundColor: iconBgColor || Colors.light.surfaceMuted },
-          isDestructive && { backgroundColor: Colors.light.errorBg }
-        ]}>
+        <View
+          style={[
+            styles.iconContainer,
+            { backgroundColor: iconBgColor || theme.surfaceMuted },
+            isDestructive && { backgroundColor: theme.errorBg },
+          ]}
+        >
           {icon}
         </View>
         <View style={styles.textContainer}>
-          <Text style={[styles.title, isDestructive && { color: Colors.light.error }]}>{title}</Text>
-          {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
+          <Text
+            style={[
+              styles.title,
+              { color: isDestructive ? theme.error : theme.text },
+            ]}
+          >
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text style={[styles.subtitle, { color: theme.textSecondary }]}>{subtitle}</Text>
+          ) : null}
         </View>
       </View>
       <View style={styles.right}>
-        {value && (
-          typeof value === 'string'
-            ? <Text style={styles.valueText}>{value}</Text>
+        {value
+          ? typeof value === 'string'
+            ? <Text style={[styles.valueText, { color: theme.textSecondary }]}>{value}</Text>
             : value
-        )}
-        {showChevron && onPress && (
-          <ChevronRight size={IconSizes.sm} color={Colors.light.textMuted} style={styles.chevron} />
-        )}
+          : null}
+        {showChevron && onPress ? (
+          <ChevronRight size={IconSizes.sm} color={theme.textMuted} style={styles.chevron} />
+        ) : null}
       </View>
     </>
   );
 
   return (
-    <View style={styles.wrapper}>
+    <View style={{ backgroundColor: theme.surface }}>
       {onPress ? (
         <Pressable
-          style={({ pressed }) => [styles.container, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.container,
+            pressed && { backgroundColor: theme.surfaceMuted },
+          ]}
           onPress={onPress}
           accessibilityRole="button"
           accessibilityLabel={title}
@@ -68,16 +85,27 @@ export function SettingsRow({
       ) : (
         <View style={styles.container}>{content}</View>
       )}
-      {!hideDivider && <View style={styles.divider} />}
+      {!hideDivider ? (
+        <View style={[styles.divider, { backgroundColor: theme.borderSubtle }]} />
+      ) : null}
     </View>
   );
 }
 
 export function SettingsGroup({ children, title }: { children: React.ReactNode; title?: string }) {
+  const theme = useTheme();
+
   return (
     <View style={styles.groupWrapper}>
-      {title && <Text style={styles.groupTitle}>{title}</Text>}
-      <View style={styles.groupContainer}>
+      {title ? (
+        <Text style={[styles.groupTitle, { color: theme.textSecondary }]}>{title}</Text>
+      ) : null}
+      <View
+        style={[
+          styles.groupContainer,
+          { backgroundColor: theme.surface, borderColor: theme.border },
+        ]}
+      >
         {children}
       </View>
     </View>
@@ -90,21 +118,15 @@ const styles = StyleSheet.create({
   },
   groupTitle: {
     ...Typography.formLabel,
-    color: Colors.light.textSecondary,
     letterSpacing: 0.4,
     marginBottom: Spacing.sm,
     paddingHorizontal: Spacing.xs,
   },
   groupContainer: {
-    backgroundColor: Colors.light.surface,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: Colors.light.border,
     overflow: 'hidden',
     ...Shadows.sm,
-  },
-  wrapper: {
-    backgroundColor: Colors.light.surface,
   },
   container: {
     flexDirection: 'row',
@@ -112,9 +134,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     padding: Spacing.md,
     minHeight: TouchTargets.min,
-  },
-  pressed: {
-    backgroundColor: Colors.light.background,
   },
   left: {
     flexDirection: 'row',
@@ -137,11 +156,9 @@ const styles = StyleSheet.create({
   title: {
     ...Typography.cardTitle,
     fontWeight: '600',
-    color: Colors.light.text,
   },
   subtitle: {
     ...Typography.caption,
-    color: Colors.light.textSecondary,
     marginTop: 2,
   },
   right: {
@@ -155,7 +172,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     textAlign: 'right',
     ...Typography.body,
-    color: Colors.light.textSecondary,
     fontWeight: '500',
   },
   chevron: {
@@ -163,7 +179,6 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
-    backgroundColor: Colors.light.border,
-    marginLeft: 14 + 38 + 14, // padding + icon + margin
+    marginLeft: Spacing.md + 38 + Spacing.md,
   },
 });

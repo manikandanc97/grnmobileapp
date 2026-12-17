@@ -1,13 +1,13 @@
 import React, { useMemo } from 'react';
-import { View, Pressable } from 'react-native';
+import { View } from 'react-native';
 import {
   Wallet,
   ReceiptIndianRupee,
   PiggyBank,
-  ChevronRight,
 } from 'lucide-react-native';
 import { Card } from '@/components/primitives/card';
 import { Text } from '@/components/primitives/text';
+import { SectionAction } from '@/components/ui/SectionAction';
 import {
   DashboardMetrics,
   computeLifetimeBudgetOverview,
@@ -28,20 +28,13 @@ interface Props {
 
 function getStatusColor(status: string, theme: ReturnType<typeof useTheme>): string {
   switch (status) {
-    case 'In Progress':
-      return theme.brand;
     case 'Completed':
       return theme.success;
     case 'On Hold':
       return theme.accent;
-    case 'Delayed':
-      return theme.error;
-    case 'Finishing':
-      return theme.warning;
-    case 'On Track':
-      return theme.primaryPressed;
+    case 'In Progress':
     default:
-      return theme.textSecondary;
+      return theme.brand;
   }
 }
 
@@ -298,15 +291,13 @@ export function OverviewSection({
       <Card className="gap-sm">
         <View className="flex-row items-center justify-between">
           <Text className="text-card-title text-foreground">Project Overview</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="View all sites"
-            onPress={onViewAllSites}
-            className="flex-row items-center gap-0.5 min-h-touch-min px-1.5 active:opacity-pressed"
-          >
-            <Text className="text-caption font-bold text-brand">View All</Text>
-            <ChevronRight size={14} color={theme.brand} />
-          </Pressable>
+          {onViewAllSites ? (
+            <SectionAction
+              label="View All"
+              accessibilityLabel="View all sites"
+              onPress={onViewAllSites}
+            />
+          ) : null}
         </View>
 
         {statusSlices.length > 0 ? (
@@ -319,6 +310,8 @@ export function OverviewSection({
               size={128}
               strokeWidth={14}
               showLegend={true}
+              showPercentage={false}
+              compactLegend={true}
               onSlicePress={(slice) => onStatusPress?.(slice.label)}
             />
           </View>

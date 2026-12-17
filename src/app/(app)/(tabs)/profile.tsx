@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { Image } from 'expo-image';
 import Constants from 'expo-constants';
+import { useFocusEffect } from 'expo-router';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -13,40 +13,34 @@ import {
   User,
 } from 'lucide-react-native';
 import { Text } from '@/components/primitives/text';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SettingsGroup, SettingsRow } from '@/components/ui/SettingsRow';
 import { TextField } from '@/components/ui/TextField';
 import { AppButton, Button } from '@/components/ui/Button';
 import { BrandMark } from '@/components/brand/BrandMark';
+import { SignOutConfirmDialog } from '@/components/auth/SignOutConfirmDialog';
+import { UserAvatar } from '@/components/ui/UserAvatar';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatEntityModule } from '@/components/ui/OfflineIndicator';
 import { useAuth } from '@/providers/AuthProvider';
 import { useOfflineSync } from '@/hooks/useOfflineSync';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useTheme } from '@/hooks/use-theme';
-import { cn } from '@/lib/utils';
 import { isPermanentSyncError } from '@/services/offlineSync';
 import { supabase } from '@/lib/supabase';
 import { getUserDisplayProfile } from '@/lib/accountIdentity';
 import { appDialog } from '@/lib/appDialog';
+import { resetExitAttempt } from '@/lib/doubleBackExit';
 import { createMutationAttemptId, toast } from '@/lib/toast';
 import type { QueuedOperation } from '@/services/offlineQueue';
-import { IconSizes, Spacing } from '@/constants/theme';
+import { IconSizes, Typography } from '@/constants/theme';
 
-type SheetView = 'menu' | 'edit' | 'sync' | 'about';
+type ProfileView = 'menu' | 'edit' | 'sync' | 'about';
 
-export interface AccountBottomSheetProps {
-  visible: boolean;
-  onClose: () => void;
-  onRequestSignOut: () => void;
-}
-
-export function AccountBottomSheet({
-  visible,
-  onClose,
-  onRequestSignOut,
-}: AccountBottomSheetProps) {
+export default function ProfileScreen() {
   const theme = useTheme();
-  const { session } = useAuth();
+  const { session, signOut } = useAuth();
   const { isOffline } = useNetworkStatus();
   const {
     hydrated,
@@ -61,8 +55,7 @@ export function AccountBottomSheet({
     discardFailedOperation,
   } = useOfflineSync();
 
-  const [activeView, setActiveView] = useState<SheetView>('menu');
-  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<ProfileView>('menu');
 
   // Edit profile state
   const [nameInput, setNameInput] = useState('');
@@ -72,9 +65,14 @@ export function AccountBottomSheet({
   const [discardCandidate, setDiscardCandidate] = useState<QueuedOperation | null>(null);
   const [isDiscarding, setIsDiscarding] = useState(false);
 
+  // Sign out confirmation state
+  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+
   const mountedRef = useRef(true);
   const savingNameRef = useRef(false);
   const manualSyncRef = useRef(false);
+  const signingOutRef = useRef(false);
   const activeHydratedUserIdRef = useRef(hydratedUserId);
 
   useEffect(() => {
@@ -88,36 +86,26 @@ export function AccountBottomSheet({
     };
   }, []);
 
+  useEffect(() => {
+    resetExitAttempt({ dismissToast: true });
+  }, [activeView, showSignOutConfirm]);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        setActiveView('menu');
+        setDiscardCandidate(null);
+      };
+    }, []),
+  );
+
   const user = session?.user;
   const { displayName, email, initials, avatarUrl } = getUserDisplayProfile(user);
-  const showAvatarImage = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
   const appVersion = Constants.expoConfig?.version || '1.0.0';
   const rawProvider = user?.app_metadata?.provider || 'email';
   const signInMethod =
     rawProvider === 'google' ? 'Google' : rawProvider === 'email' ? 'Email' : rawProvider;
-
-  const resetAndClose = useCallback(() => {
-    setActiveView('menu');
-    setDiscardCandidate(null);
-    onClose();
-  }, [onClose]);
-
-  const handleDismiss = useCallback(() => {
-    if (isSavingName || isDiscarding) return;
-    if (activeView === 'edit' && nameInput.trim() !== displayName) {
-      appDialog.alert(
-        'Discard Changes?',
-        'You have unsaved changes. Are you sure you want to close?',
-        [
-          { text: 'Keep Editing', style: 'cancel' },
-          { text: 'Discard', style: 'destructive', onPress: resetAndClose },
-        ],
-        'warning',
-      );
-      return;
-    }
-    resetAndClose();
-  }, [activeView, displayName, isDiscarding, isSavingName, nameInput, resetAndClose]);
+  const pendingOfflineCount = pendingCount + failedCount;
 
   const handleBackToMenu = useCallback(() => {
     if (isSavingName || isDiscarding) return;
@@ -247,80 +235,83 @@ export function AccountBottomSheet({
     }
   }, [discardCandidate, discardFailedOperation, isDiscarding]);
 
-  const handleSignOutPress = useCallback(() => {
-    resetAndClose();
-    onRequestSignOut();
-  }, [onRequestSignOut, resetAndClose]);
+  const handleConfirmSignOut = useCallback(async () => {
+    if (signingOutRef.current || isSigningOut) return;
+    signingOutRef.current = true;
+    setIsSigningOut(true);
+    try {
+      await signOut();
+      if (mountedRef.current) setShowSignOutConfirm(false);
+    } catch (err) {
+      if (mountedRef.current) {
+        toast.error(
+          'Sign Out Failed',
+          err instanceof Error ? err.message : 'Unable to sign out.',
+          undefined,
+          'account-signout-err',
+        );
+      }
+    } finally {
+      signingOutRef.current = false;
+      if (mountedRef.current) setIsSigningOut(false);
+    }
+  }, [isSigningOut, signOut]);
 
   const renderSyncBadge = () => {
     if (!hydrated) return undefined;
     if (failedCount > 0) {
-      return (
-        <View className="px-sm py-0.5 rounded-full bg-error-bg">
-          <Text variant="muted" className="font-semibold text-error">
-            {failedCount} failed
-          </Text>
-        </View>
-      );
+      return <StatusBadge status={`${failedCount} failed`} type="error" compact showDot={false} />;
     }
     if (pendingCount > 0 || syncStatus === 'auth_required') {
       return (
-        <View className="px-sm py-0.5 rounded-full bg-warning-bg">
-          <Text variant="muted" className="font-semibold text-warning">
-            {pendingCount + failedCount} pending
-          </Text>
-        </View>
+        <StatusBadge
+          status={`${pendingCount + failedCount} pending`}
+          type="warning"
+          compact
+          showDot={false}
+        />
       );
     }
     return undefined;
   };
 
-  const sheetTitle =
+  const screenTitle =
     activeView === 'edit'
       ? 'Edit Profile'
       : activeView === 'sync'
         ? 'Data Synchronization'
         : activeView === 'about'
           ? 'About App'
-          : 'My Account';
+          : 'Profile';
 
   return (
-    <BottomSheetModal
-      visible={visible}
-      title={sheetTitle}
-      onClose={handleDismiss}
-      onBack={activeView !== 'menu' ? handleBackToMenu : undefined}
-      backAccessibilityLabel="Back to My Account"
-      closeAccessibilityLabel="Close account menu"
-      maxHeight="88%"
-    >
+    <ScreenWrapper>
+      <ScreenHeader
+        title={screenTitle}
+        showBack={activeView !== 'menu'}
+        onBack={activeView !== 'menu' ? handleBackToMenu : undefined}
+      />
+
       <ScrollView
+        className="flex-1 bg-background"
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingTop: Spacing.xs, paddingBottom: Spacing.sm }}
-        bounces={false}
+        contentContainerClassName="p-screen-x pb-xl"
       >
         {activeView === 'menu' && (
           <>
-            {/* Account Header */}
-            <View className="flex-row items-center bg-background rounded-lg border border-border p-md gap-smd mb-md">
-              <View className="w-13 h-13 rounded-full bg-brand-bg border-medium border-border-strong items-center justify-center overflow-hidden">
-                {showAvatarImage && avatarUrl ? (
-                  <Image
-                    source={{ uri: avatarUrl }}
-                    style={{ width: '100%', height: '100%' }}
-                    contentFit="cover"
-                    cachePolicy="memory-disk"
-                    transition={150}
-                    onError={() => setFailedAvatarUrl(avatarUrl)}
-                    accessibilityLabel={`${displayName} profile picture`}
-                  />
-                ) : (
-                  <Text variant="h4" className="text-brand">
-                    {initials}
-                  </Text>
-                )}
-              </View>
+            {/* Profile Header */}
+            <View className="flex-row items-center bg-surface rounded-lg border border-border p-md gap-smd mb-md">
+              <UserAvatar
+                avatarUrl={avatarUrl}
+                initials={initials}
+                size={52}
+                borderColor={theme.borderStrong}
+                backgroundColor={theme.brandBg}
+                initialsColor={theme.brand}
+                initialsFontSize={Typography.sectionTitle.fontSize}
+                accessibilityLabel={`${displayName} profile picture`}
+              />
               <View className="flex-1 min-w-0">
                 <Text variant="large" className="text-heading" numberOfLines={1}>
                   {displayName}
@@ -377,7 +368,7 @@ export function AccountBottomSheet({
                 icon={<LogOut size={IconSizes.sm} color={theme.error} strokeWidth={2} />}
                 iconBgColor={theme.errorBg}
                 title="Sign Out"
-                onPress={handleSignOutPress}
+                onPress={() => setShowSignOutConfirm(true)}
                 isDestructive
                 hideDivider
               />
@@ -409,7 +400,7 @@ export function AccountBottomSheet({
             <View className="flex-row gap-sm mt-xs">
               <Button
                 title="Cancel"
-                variant="outline"
+                variant="secondary"
                 onPress={handleBackToMenu}
                 disabled={isSavingName}
                 className="flex-1"
@@ -427,7 +418,7 @@ export function AccountBottomSheet({
 
         {activeView === 'sync' && (
           <View className="pt-xs pb-md gap-md">
-            <View className="bg-background rounded-lg border border-border p-md gap-smd">
+            <View className="bg-surface rounded-lg border border-border p-md gap-smd">
               <View className="flex-row items-start gap-smd">
                 {failedCount > 0 || syncStatus === 'auth_required' ? (
                   <AlertTriangle size={20} color={theme.warning} />
@@ -482,7 +473,7 @@ export function AccountBottomSheet({
                   <AppButton
                     title="Cancel"
                     size="compact"
-                    variant="outline"
+                    variant="secondary"
                     disabled={isDiscarding}
                     onPress={() => setDiscardCandidate(null)}
                     className="flex-1"
@@ -518,22 +509,12 @@ export function AccountBottomSheet({
                         <Text variant="large" className="text-heading flex-1">
                           {formatEntityModule(op.entity_type)} • {op.operation_type.toUpperCase()}
                         </Text>
-                        <View
-                          className={cn(
-                            'px-sm py-0.5 rounded-full',
-                            isPermanent ? 'bg-error-bg' : 'bg-warning-bg'
-                          )}
-                        >
-                          <Text
-                            variant="muted"
-                            className={cn(
-                              'font-semibold',
-                              isPermanent ? 'text-error' : 'text-warning'
-                            )}
-                          >
-                            {isPermanent ? 'Action Needed' : 'Retryable'}
-                          </Text>
-                        </View>
+                        <StatusBadge
+                          status={isPermanent ? 'Action Needed' : 'Retryable'}
+                          type={isPermanent ? 'error' : 'warning'}
+                          compact
+                          showDot={false}
+                        />
                       </View>
                       <Text variant="muted" className="text-foreground-secondary">
                         {op.last_error || 'Synchronization failed.'}
@@ -596,6 +577,18 @@ export function AccountBottomSheet({
           </View>
         )}
       </ScrollView>
-    </BottomSheetModal>
+
+      <SignOutConfirmDialog
+        visible={showSignOutConfirm}
+        userName={displayName}
+        userEmail={email}
+        pendingOfflineCount={pendingOfflineCount}
+        loading={isSigningOut}
+        onConfirm={handleConfirmSignOut}
+        onCancel={() => {
+          if (!isSigningOut) setShowSignOutConfirm(false);
+        }}
+      />
+    </ScreenWrapper>
   );
 }

@@ -21,6 +21,8 @@ interface DonutChartProps {
   strokeWidth?: number;
   emptyColor?: string;
   showLegend?: boolean;
+  showPercentage?: boolean;
+  compactLegend?: boolean;
   onSlicePress?: (slice: DonutChartSlice) => void;
 }
 
@@ -33,6 +35,8 @@ export function DonutChart({
   strokeWidth = 18,
   emptyColor,
   showLegend = true,
+  showPercentage = true,
+  compactLegend = false,
   onSlicePress,
 }: DonutChartProps) {
   const theme = useTheme();
@@ -146,7 +150,7 @@ export function DonutChart({
 
       {/* Legend */}
       {showLegend && (
-        <View className="flex-1 ml-lg justify-center gap-2.5">
+        <View className={`flex-1 ml-lg justify-center ${compactLegend ? 'gap-1.5' : 'gap-2.5'}`}>
           {data.map((item, index) => {
             const pct =
               computedTotal > 0
@@ -169,9 +173,11 @@ export function DonutChart({
                   <Text className="text-secondary font-bold text-foreground tabular-nums">
                     {item.formattedValue ?? `₹${(item.value || 0).toLocaleString('en-IN')}`}
                   </Text>
-                  <Text className="text-label font-medium text-foreground-secondary tabular-nums">
-                    {pct}%
-                  </Text>
+                  {showPercentage ? (
+                    <Text className="text-label font-medium text-foreground-secondary tabular-nums">
+                      {pct}%
+                    </Text>
+                  ) : null}
                 </View>
               </>
             );
@@ -182,7 +188,11 @@ export function DonutChart({
                   accessibilityRole="button"
                   accessibilityLabel={`Filter sites by ${item.label}, ${item.formattedValue ?? item.value}`}
                   onPress={() => onSlicePress(item)}
-                  className="flex-row items-center py-xs px-1.5 -mx-1.5 rounded-sm active:bg-surface-muted"
+                  className={
+                    compactLegend
+                      ? 'flex-row items-center py-0.5 active:opacity-pressed'
+                      : 'flex-row items-center py-xs px-1.5 -mx-1.5 rounded-sm active:bg-surface-muted'
+                  }
                 >
                   {content}
                 </Pressable>

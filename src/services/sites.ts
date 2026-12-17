@@ -3,6 +3,7 @@ import { formatCurrency } from '@/lib/finance';
 import { supabase } from '@/lib/supabase';
 import { Database, SiteRow } from '@/types/database';
 import { SiteItem, SiteStatus, SiteType } from '@/types/dashboard';
+import { IN_PROGRESS_DB_STATUSES, normalizeSiteStatus } from '@/lib/siteStatus';
 import { dataSync } from '@/lib/dataSync';
 import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
 
@@ -25,6 +26,7 @@ export interface CreateSiteParams {
   name: string;
   location: string;
   type: SiteType;
+  status?: SiteStatus;
   startDate?: string;
   expectedCompletion?: string;
   budget?: string;
@@ -78,7 +80,7 @@ export function transformSiteRow(row: SiteRow): SiteItem {
     location: row.location,
     type: (row.type as SiteType) || 'Residential',
     progress: Number(row.progress) || 0,
-    status: (row.status as SiteStatus) || 'In Progress',
+    status: normalizeSiteStatus(row.status),
     startDate: row.start_date ?? undefined,
     expectedCompletion: row.expected_completion ?? undefined,
     budget: row.budget !== null ? formatSiteBudget(row.budget) : undefined,
@@ -128,7 +130,7 @@ export interface SitesPageResult {
   totalCount?: number;
 }
 
-export type SiteStatusFilter = 'All' | 'Active' | 'In Progress' | 'On Hold' | 'Completed' | (string & {});
+export type SiteStatusFilter = 'All' | 'In Progress' | 'Completed' | 'On Hold' | (string & {});
 
 /**
  * Fetch a deterministic cursor-paginated page of active sites.
@@ -150,10 +152,14 @@ export async function getSitesPage(params?: {
     .order('id', { ascending: false })
     .limit(pageSize + 1);
 
-  if (params?.statusFilter === 'Active') {
-    query = query.not('status', 'in', '("Completed","On Hold")');
-  } else if (params?.statusFilter && params.statusFilter !== 'All') {
-    query = query.eq('status', params.statusFilter as SiteStatus);
+  if (params?.statusFilter && params.statusFilter !== 'All') {
+    const normalizedFilter =
+      params.statusFilter === 'Active' ? 'In Progress' : normalizeSiteStatus(params.statusFilter);
+    if (normalizedFilter === 'In Progress') {
+      query = query.in('status', [...IN_PROGRESS_DB_STATUSES]);
+    } else {
+      query = query.eq('status', normalizedFilter);
+    }
   }
 
   const orSearch = buildIlikeOr(['name', 'location', 'type', 'status'], params?.searchQuery ?? '');
@@ -358,7 +364,7 @@ export async function createSite(params: CreateSiteParams, userId?: string): Pro
     location: params.location.trim(),
     type: params.type,
     progress: 0,
-    status: 'In Progress',
+    status: normalizeSiteStatus(params.status),
     start_date: parsedStartDate,
     expected_completion: parsedExpectedCompletion,
     budget: parsedBudget,
@@ -494,7 +500,7 @@ export async function updateSite(
     ...(params.location ? { location: params.location.trim() } : {}),
     ...(params.type ? { type: params.type } : {}),
     ...(params.progress !== undefined ? { progress: params.progress } : {}),
-    ...(params.status ? { status: params.status } : {}),
+    ...(params.status ? { status: normalizeSiteStatus(params.status) } : {}),
     ...(params.startDate !== undefined ? { start_date: parsedStartDate } : {}),
     ...(params.expectedCompletion !== undefined ? { expected_completion: parsedExpectedCompletion } : {}),
     ...(params.budget !== undefined ? { budget: parsedBudget } : {}),

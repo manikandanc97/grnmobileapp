@@ -5,7 +5,6 @@ import { useRouter } from 'expo-router';
 import { safePush } from '@/lib/navigationHistory';
 import { useNotifications } from '@/hooks/useNotifications';
 import { BrandMark } from '@/components/brand/BrandMark';
-import { ProfileAvatarButton } from '@/components/ui/ProfileAvatarButton';
 import { HeaderTokens } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -37,8 +36,6 @@ export function HomeHeader({ onNotificationPress }: Props) {
             <View className="absolute right-2.5 top-2.5 w-1.5 h-1.5 rounded-full bg-accent" />
           )}
         </Pressable>
-
-        <ProfileAvatarButton size={40} />
       </View>
     </View>
   );

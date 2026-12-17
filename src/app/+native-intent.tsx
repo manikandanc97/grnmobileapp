@@ -6,5 +6,13 @@ export function redirectSystemPath({
   path: string;
   initial: boolean;
 }): string {
-  return sanitizeIncomingDeepLinkPath(path);
+  const sanitized = sanitizeIncomingDeepLinkPath(path);
+  if (
+    sanitized === '/search' ||
+    sanitized === '/(app)/search' ||
+    sanitized === '/(app)/(tabs)/search'
+  ) {
+    return '/reports';
+  }
+  return sanitized;
 }

@@ -189,7 +189,7 @@ export function buildSmartSearchCsv(
   const dateTag = meta.dateRange.isAllTime
     ? 'All_Time'
     : `${meta.dateRange.start}_${meta.dateRange.end}`;
-  const filenameBase = sanitizeExportFilenameBase(`GRN_Smart_Search_${dateTag}`, 'GRN_Smart_Search');
+  const filenameBase = sanitizeExportFilenameBase(`GRN_Reports_${dateTag}`, 'GRN_Reports');
 
   return { headers, rows, filenameBase };
 }
@@ -230,7 +230,7 @@ export function buildSmartSearchPdfHtml(
         </style>
       </head>
       <body>
-        <h1>GRN Construction — Smart Search Report</h1>
+        <h1>GRN Construction — Reports</h1>
         <div class="meta">
           <strong>Search:</strong> ${escapeHtml(searchDisplay)} &nbsp;|&nbsp;
           <strong>Site:</strong> ${escapeHtml(meta.siteLabel)} &nbsp;|&nbsp;
@@ -264,4 +264,54 @@ export function buildSmartSearchPdfHtml(
       </body>
     </html>
   `;
+}
+
+export type ReportListItem =
+  | {
+      type: 'header';
+      id: string;
+      date: string;
+      count: number;
+    }
+  | {
+      type: 'entry';
+      id: string;
+      entry: SmartSearchEntry;
+    };
+
+/**
+ * Groups report entries by date (preserving order) into a flat list of
+ * compact date headers and entry items for virtualized FlatList rendering.
+ */
+export function groupReportEntriesByDate(entries: readonly SmartSearchEntry[]): ReportListItem[] {
+  const grouped = new Map<string, SmartSearchEntry[]>();
+
+  for (const entry of entries) {
+    const dateKey = (entry.date ?? '').trim();
+    const bucket = grouped.get(dateKey);
+    if (bucket) {
+      bucket.push(entry);
+    } else {
+      grouped.set(dateKey, [entry]);
+    }
+  }
+
+  const items: ReportListItem[] = [];
+  for (const [dateKey, group] of grouped) {
+    items.push({
+      type: 'header',
+      id: `header:${dateKey || 'unknown'}`,
+      date: dateKey,
+      count: group.length,
+    });
+    for (const entry of group) {
+      items.push({
+        type: 'entry',
+        id: entry.id,
+        entry,
+      });
+    }
+  }
+
+  return items;
 }

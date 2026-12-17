@@ -2,7 +2,8 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet, StyleProp, ViewStyle } from 'react-native';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from 'lucide-react-native';
 import { getTodayLocalDateStr, formatDateHuman } from '@/lib/dateUtils';
-import { Colors, Radius, Spacing, TouchTargets, Typography } from '@/constants/theme';
+import { Radius, Spacing, TouchTargets, Typography } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 export interface DateSelectorBarProps {
   selectedDate: string;
@@ -22,19 +23,26 @@ export function DateSelectorBar({
   maxDate,
   style,
 }: DateSelectorBarProps) {
+  const theme = useTheme();
   const todayStr = getTodayLocalDateStr();
   const upperBound = maxDate ?? todayStr;
   const isNextDisabled = selectedDate >= upperBound;
 
   return (
-    <View style={[styles.dateRow, style]}>
+    <View
+      style={[
+        styles.dateRow,
+        { backgroundColor: theme.surface, borderColor: theme.border },
+        style,
+      ]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Previous day"
         onPress={() => onChangeDate(-1)}
         style={({ pressed }) => [styles.dateArrow, pressed && styles.pressed]}
       >
-        <ChevronLeft size={18} color={Colors.light.brand} strokeWidth={2} />
+        <ChevronLeft size={18} color={theme.brand} strokeWidth={2} />
       </Pressable>
 
       <Pressable
@@ -43,8 +51,8 @@ export function DateSelectorBar({
         onPress={onOpenDatePicker}
         style={({ pressed }) => [styles.dateCenter, pressed && styles.pressed]}
       >
-        <CalendarIcon size={16} color={Colors.light.brand} strokeWidth={2} />
-        <Text style={styles.dateText} numberOfLines={1}>
+        <CalendarIcon size={16} color={theme.brand} strokeWidth={2} />
+        <Text style={[styles.dateText, { color: theme.text }]} numberOfLines={1}>
           {selectedDate === todayStr
             ? `Today • ${formatDateHuman(selectedDate)}`
             : formatDateHuman(selectedDate)}
@@ -64,7 +72,7 @@ export function DateSelectorBar({
       >
         <ChevronRight
           size={18}
-          color={isNextDisabled ? Colors.light.textMuted : Colors.light.brand}
+          color={isNextDisabled ? theme.textMuted : theme.brand}
           strokeWidth={2}
         />
       </Pressable>
@@ -76,10 +84,8 @@ const styles = StyleSheet.create({
   dateRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.light.surface,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: Colors.light.border,
     minHeight: TouchTargets.min,
     paddingHorizontal: Spacing.xs,
   },
@@ -105,7 +111,6 @@ const styles = StyleSheet.create({
   dateText: {
     ...Typography.secondary,
     fontWeight: '700',
-    color: Colors.light.text,
   },
   pressed: {
     opacity: 0.72,

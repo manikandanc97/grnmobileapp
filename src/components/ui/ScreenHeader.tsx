@@ -78,7 +78,7 @@ export function ScreenHeader({
             accessibilityLabel="Go back"
             hitSlop={4}
             onPress={handleBackPress}
-            className="w-11 h-11 rounded-md bg-surface border border-border items-center justify-center active:opacity-60"
+            className="w-touch-min h-touch-min rounded-md bg-surface border border-border items-center justify-center active:opacity-60"
           >
             <ArrowLeft
               size={HeaderTokens.iconSize}
@@ -105,10 +105,10 @@ export function ScreenHeader({
         {showSearch ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Smart Search"
+            accessibilityLabel="Search Reports"
             hitSlop={4}
-            onPress={() => safePush(router, '/(app)/search')}
-            className="w-11 h-11 rounded-md bg-surface border border-border items-center justify-center active:opacity-60"
+            onPress={() => safePush(router, '/(app)/(tabs)/reports')}
+            className="w-touch-min h-touch-min rounded-md bg-surface border border-border items-center justify-center active:opacity-60"
           >
             <Search
               size={HeaderTokens.iconSize}

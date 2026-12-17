@@ -352,76 +352,7 @@ export function ExpensesListSkeleton({ count = 4 }: { count?: number }) {
   );
 }
 
-/* ─── 7. Reports Skeleton ──────────────────────────────────────────────────── */
-
-export function ReportsSkeleton({
-  tab = 'site',
-}: {
-  tab?: 'site' | 'expenses' | 'labour' | 'suppliers';
-}) {
-  if (tab === 'site') {
-    return (
-      <View style={styles.listWrap}>
-        <SkeletonCard padding={Spacing.md} gap={12}>
-          <SkeletonBlock width={164} height={17} borderRadius={Radius.xs} />
-          <View style={styles.rowBetween}>
-            <View style={styles.flex1GapXs}>
-              <SkeletonText width={96} height={12} />
-              <SkeletonBlock width={112} height={22} borderRadius={Radius.xs} />
-            </View>
-            <View style={styles.flex1GapXs}>
-              <SkeletonText width={96} height={12} />
-              <SkeletonBlock width={112} height={22} borderRadius={Radius.xs} />
-            </View>
-          </View>
-          <SkeletonBlock width="100%" height={8} borderRadius={Radius.full} tone="muted" />
-        </SkeletonCard>
-
-        <SkeletonCard padding={Spacing.md} gap={12}>
-          <View style={styles.rowBetween}>
-            <SkeletonBlock width={136} height={17} borderRadius={Radius.xs} />
-            <SkeletonBlock width={58} height={22} borderRadius={Radius.full} tone="muted" />
-          </View>
-          {[0, 1, 2, 3].map((row) => (
-            <View key={row} style={styles.reportRow}>
-              <View style={styles.flex1GapXs}>
-                <SkeletonText width="58%" height={14} />
-                <SkeletonText width="74%" height={12} />
-              </View>
-              <SkeletonBlock width={82} height={17} borderRadius={Radius.xs} />
-            </View>
-          ))}
-        </SkeletonCard>
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.listWrap}>
-      <SkeletonCard padding={Spacing.md} gap={8}>
-        <SkeletonBlock width={172} height={17} borderRadius={Radius.xs} />
-        <SkeletonBlock width={142} height={28} borderRadius={Radius.xs} />
-        <SkeletonText width={196} height={12} />
-      </SkeletonCard>
-
-      <SkeletonCard padding={Spacing.md} gap={12}>
-        <View style={styles.rowBetween}>
-          <SkeletonBlock width={164} height={17} borderRadius={Radius.xs} />
-          <SkeletonBlock width={64} height={22} borderRadius={Radius.full} tone="muted" />
-        </View>
-        {[0, 1, 2, 3].map((row) => (
-          <View key={row} style={styles.reportRow}>
-            <View style={styles.flex1GapXs}>
-              <SkeletonText width="56%" height={14} />
-              <SkeletonText width="74%" height={12} />
-            </View>
-            <SkeletonBlock width={68} height={16} borderRadius={Radius.xs} />
-          </View>
-        ))}
-      </SkeletonCard>
-    </View>
-  );
-}
+/* ─── 7. Reports Skeleton (removed) ─────────────────────────────────────────── */
 
 const styles = StyleSheet.create({
   dashContainer: {
@@ -560,13 +491,5 @@ const styles = StyleSheet.create({
     width: 1,
     height: 36,
     backgroundColor: Colors.light.borderSubtle,
-  },
-  reportRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.borderSubtle,
   },
 });

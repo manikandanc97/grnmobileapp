@@ -12,6 +12,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Text } from '@/components/primitives/text';
 import { safePush, removeRouteFromHistory } from '@/lib/navigationHistory';
 import { SiteItem } from '@/types/dashboard';
+import { normalizeSiteStatus } from '@/lib/siteStatus';
 
 import { SiteCard } from '@/components/dashboard/SiteCard';
 import { SearchBar } from '@/components/ui/SearchBar';
@@ -35,8 +36,8 @@ import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
 import { Spacing } from '@/constants/theme';
 
-type SiteFilterOption = 'All' | 'In Progress' | 'Active' | 'On Hold' | 'Completed' | (string & {});
-const SITE_FILTER_OPTIONS: SiteFilterOption[] = ['All', 'In Progress', 'Active', 'On Hold', 'Completed'];
+type SiteFilterOption = 'All' | 'In Progress' | 'Completed' | 'On Hold' | (string & {});
+const SITE_FILTER_OPTIONS: SiteFilterOption[] = ['All', 'In Progress', 'Completed', 'On Hold'];
 
 export default function SitesListScreen() {
   const theme = useTheme();
@@ -56,11 +57,10 @@ export default function SitesListScreen() {
   const [filterModalVisible, setFilterModalVisible] = useState(false);
 
   const activeFilter: SiteFilterOption = useMemo(() => {
-    if (userFilter) return userFilter;
-    if (filter && filter.trim()) {
-      return filter.trim();
-    }
-    return 'All';
+    const raw = userFilter || (filter && filter.trim() ? filter.trim() : 'All');
+    if (raw === 'All') return 'All';
+    if (raw === 'Active') return 'In Progress';
+    return normalizeSiteStatus(raw);
   }, [userFilter, filter]);
 
   const {
@@ -101,11 +101,8 @@ export default function SitesListScreen() {
         site.type.toLowerCase().includes(query) ||
         site.status.toLowerCase().includes(query);
 
-      if (activeFilter === 'Active') {
-        return matchesSearch && site.status !== 'Completed' && site.status !== 'On Hold';
-      }
       if (activeFilter !== 'All') {
-        return matchesSearch && site.status === activeFilter;
+        return matchesSearch && normalizeSiteStatus(site.status) === activeFilter;
       }
       return matchesSearch;
     });

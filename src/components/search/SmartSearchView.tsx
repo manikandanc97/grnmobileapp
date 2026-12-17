@@ -3,13 +3,15 @@ import {
   View,
   Pressable,
   FlatList,
-  Modal,
   RefreshControl,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { Text } from '@/components/primitives/text';
 import {
   Calendar as CalendarIcon,
   ChevronDown,
+  ChevronRight,
   Check,
   FileDown,
   FileSpreadsheet,
@@ -27,6 +29,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SearchBar } from '@/components/ui/SearchBar';
 import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
 import { Button } from '@/components/ui/Button';
+import { BottomActionBar } from '@/components/ui/BottomActionBar';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Money } from '@/components/ui/Money';
 import { SearchResultsSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
@@ -50,6 +53,8 @@ import {
   buildSmartSearchCsv,
   buildSmartSearchPdfHtml,
   buildSmartSearchResults,
+  groupReportEntriesByDate,
+  type ReportListItem,
   type SmartSearchEntry,
 } from '@/lib/smartSearch';
 import { exportHtmlAsPdf, exportRowsAsCsv } from '@/lib/exportUtils';
@@ -57,6 +62,7 @@ import { dataSync } from '@/lib/dataSync';
 import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
 import { useTheme } from '@/hooks/use-theme';
+import { IconSizes } from '@/constants/theme';
 import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
@@ -74,6 +80,21 @@ function formatShortDate(dateStr: string): string {
   if (!trimmed) return '—';
   const parsed = parseSafeDate(trimmed);
   return parsed ? formatDate(parsed, 'dd MMM yyyy') : trimmed;
+}
+
+function formatSectionDateLabel(dateStr: string, todayStr: string, yesterdayStr: string): string {
+  const trimmed = (dateStr ?? '').trim();
+  if (!trimmed) return 'Unknown Date';
+  const formatted = formatShortDate(trimmed);
+  if (trimmed === todayStr) return `Today · ${formatted}`;
+  if (trimmed === yesterdayStr) return `Yesterday · ${formatted}`;
+  return formatted;
+}
+
+function formatEntryQuantity(quantity: number | null, unit: string | null): string | null {
+  if (quantity === null || !Number.isFinite(quantity)) return null;
+  const trimmedUnit = unit?.trim();
+  return trimmedUnit ? `${quantity} ${trimmedUnit}` : String(quantity);
 }
 
 function toMaterialRow(item: MaterialItem, ownerId: string): MaterialRow {
@@ -102,26 +123,34 @@ function toMaterialRow(item: MaterialItem, ownerId: string): MaterialRow {
 
 function EntryIcon({ entryKind, color }: { entryKind: SmartSearchEntry['entryKind']; color: string }) {
   if (entryKind === 'labour_wages') {
-    return <HardHat size={18} color={color} />;
+    return <HardHat size={IconSizes.sm} color={color} />;
   }
   if (entryKind === 'material_purchase' || entryKind === 'material_legacy') {
-    return <Package size={18} color={color} />;
+    return <Package size={IconSizes.sm} color={color} />;
   }
-  return <ReceiptIndianRupee size={18} color={color} />;
+  return <ReceiptIndianRupee size={IconSizes.sm} color={color} />;
 }
 
 export interface SmartSearchViewProps {
   showBack?: boolean;
+  siteId?: string;
 }
 
-export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
+export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewProps) {
   const theme = useTheme();
   const { userId } = useAuth();
   const { sites } = useSites();
 
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [selectedSiteId, setSelectedSiteId] = useState('all');
+  const [userSiteSelection, setUserSiteSelection] = useState<{ routeSiteId?: string; siteId: string } | null>(null);
+  const userSiteId =
+    userSiteSelection && userSiteSelection.routeSiteId === siteId ? userSiteSelection.siteId : '';
+  const setSelectedSiteId = useCallback(
+    (nextSiteId: string) => setUserSiteSelection({ routeSiteId: siteId, siteId: nextSiteId }),
+    [siteId],
+  );
+  const selectedSiteId = userSiteId || siteId || 'all';
   const [period, setPeriod] = useState<PeriodFilter>('all');
   const [periodModalVisible, setPeriodModalVisible] = useState(false);
 
@@ -214,7 +243,7 @@ export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
       } catch (err) {
         if (requestIdRef.current === myReqId && mountedRef.current) {
           setSearchError(
-            parseAppError(err, 'Unable to load search records. Please try again.').message,
+            parseAppError(err, 'Unable to load report records. Please try again.').message,
           );
         }
       } finally {
@@ -282,7 +311,18 @@ export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
     () => searchResult.entries.slice(0, visibleCount),
     [searchResult.entries, visibleCount],
   );
+  const groupedListItems = useMemo(
+    () => groupReportEntriesByDate(visibleEntries),
+    [visibleEntries],
+  );
   const hasMore = searchResult.entries.length > visibleCount;
+
+  const todayDateStr = formatLocalDateStr(new Date());
+  const yesterdayDateStr = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return formatLocalDateStr(d);
+  }, []);
 
   const loadMoreResults = useCallback(() => {
     if (!hasMore) return;
@@ -315,9 +355,9 @@ export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
         if (mountedRef.current) {
           toast.success(
             'CSV Exported',
-            'Search results ready to share',
+            'Report ready to share',
             undefined,
-            `smart-search-csv:${Date.now()}`,
+            `reports-csv:${Date.now()}`,
           );
         }
       }
@@ -328,9 +368,9 @@ export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
       if (mountedRef.current) {
         toast.error(
           'Export Failed',
-          parseAppError(err, 'Could not export search results.').message,
+          parseAppError(err, 'Could not export report.').message,
           undefined,
-          `smart-search-export-err:${Date.now()}`,
+          `reports-export-err:${Date.now()}`,
         );
       }
     } finally {
@@ -346,171 +386,205 @@ export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
       ? dateRangeValidation.error || 'Start date cannot be after end date.'
       : searchError;
 
-  const searchKeyExtractor = useCallback((item: SmartSearchEntry) => item.id, []);
+  const searchKeyExtractor = useCallback((item: ReportListItem) => item.id, []);
 
   const renderSearchItem = useCallback(
-    ({ item }: { item: SmartSearchEntry }) => (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`View details for ${item.description}`}
-        onPress={() => setSelectedEntry(item)}
-        className="flex-row items-center gap-smd bg-surface rounded-card p-card border border-border shadow-sm active:opacity-80"
-      >
-        <View className="w-9.5 h-9.5 rounded-md bg-brand-bg items-center justify-center">
-          <EntryIcon entryKind={item.entryKind} color={theme.brand} />
-        </View>
-        <View className="flex-1 gap-0.5 min-w-0">
-          <Text className="text-card-title text-foreground" numberOfLines={1}>
-            {item.description}
-          </Text>
-          <View className="flex-row items-center gap-xs mt-0.5">
-            <MapPin size={11} color={theme.brand} />
-            <Text className="text-label text-brand font-semibold shrink min-w-0" numberOfLines={1}>
-              {item.siteName}
+    ({ item }: { item: ReportListItem }) => {
+      if (item.type === 'header') {
+        return (
+          <View className="flex-row items-center justify-between pt-sm pb-xs px-xs">
+            <Text className="text-label text-foreground-secondary" numberOfLines={1}>
+              {formatSectionDateLabel(item.date, todayDateStr, yesterdayDateStr)}
             </Text>
-            <Text className="text-caption text-foreground-secondary shrink-0" numberOfLines={1}>
-              • {formatShortDate(item.date)}
+            <Text className="text-caption text-muted tabular-nums">
+              {item.count} {item.count === 1 ? 'entry' : 'entries'}
             </Text>
           </View>
-          {item.sellerName ? (
-            <View className="flex-row items-center gap-xs mt-0.5">
-              <Store size={11} color={theme.textSecondary} />
-              <Text className="text-caption text-foreground-secondary shrink" numberOfLines={1}>
-                {item.sellerName}
+        );
+      }
+
+      const entry = item.entry;
+      const quantityLabel = formatEntryQuantity(entry.quantity, entry.unit);
+      const hasMeta = Boolean(entry.sellerName || quantityLabel);
+
+      return (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`View details for ${entry.description}`}
+          onPress={() => setSelectedEntry(entry)}
+          className="flex-row items-center gap-smd bg-surface rounded-card p-smd border border-border active:opacity-pressed"
+        >
+          <View className="w-touch-compact h-touch-compact rounded-sm bg-brand-bg items-center justify-center shrink-0">
+            <EntryIcon entryKind={entry.entryKind} color={theme.brand} />
+          </View>
+
+          <View className="flex-1 gap-0.5 min-w-0">
+            <Text className="text-card-title text-foreground" numberOfLines={2}>
+              {entry.description}
+            </Text>
+
+            <View className="flex-row items-start gap-xs">
+              <MapPin size={12} color={theme.brand} style={{ marginTop: 2 }} />
+              <Text className="text-caption font-semibold text-brand flex-1">
+                {entry.siteName}
               </Text>
             </View>
-          ) : null}
-        </View>
-        <Money amount={item.amount} className="text-card-title font-bold text-brand" />
-      </Pressable>
-    ),
-    [theme.brand, theme.textSecondary],
+
+            {hasMeta ? (
+              <View className="flex-row flex-wrap items-center gap-x-sm gap-y-0.5">
+                {entry.sellerName ? (
+                  <View className="flex-row items-center gap-xs shrink min-w-0">
+                    <Store size={11} color={theme.textSecondary} />
+                    <Text className="text-caption text-foreground-secondary shrink" numberOfLines={1}>
+                      {entry.sellerName}
+                    </Text>
+                  </View>
+                ) : null}
+                {quantityLabel ? (
+                  <Text className="text-caption text-foreground-secondary shrink-0">
+                    {entry.sellerName ? `· ${quantityLabel}` : quantityLabel}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+
+          <View className="flex-row items-center gap-xs shrink-0">
+            <Money amount={entry.amount} className="text-card-title font-bold text-brand" />
+            <ChevronRight size={IconSizes.sm} color={theme.textMuted} />
+          </View>
+        </Pressable>
+      );
+    },
+    [theme.brand, theme.textMuted, theme.textSecondary, todayDateStr, yesterdayDateStr],
   );
 
   return (
     <ScreenWrapper>
       <ScreenHeader
-        title="Smart Search"
+        title="Reports"
         subtitle="Expenses, materials & daily labour across sites"
         showBack={showBack}
       />
 
-      <View className="px-screen-x py-sm gap-sm bg-background border-b border-border">
-        <SearchBar
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search description, seller, or site..."
-          onClear={() => setQuery('')}
-        />
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        className="flex-1"
+      >
+        <View className="px-screen-x py-sm gap-sm bg-background border-b border-border">
+          <SearchBar
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search description, seller, or site..."
+            onClear={() => setQuery('')}
+          />
 
-        <View className="flex-row items-center gap-sm">
-          <View className="flex-1">
-            <SiteSelectorBar
-              sites={sites}
-              selectedSiteId={selectedSiteId}
-              onSelectSite={setSelectedSiteId}
-              allowAll={true}
-              allLabel="All Sites"
-            />
+          <View className="flex-row items-center gap-sm">
+            <View className="flex-1">
+              <SiteSelectorBar
+                sites={sites}
+                selectedSiteId={selectedSiteId}
+                onSelectSite={setSelectedSiteId}
+                allowAll={true}
+                allLabel="All Sites"
+              />
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Select period, currently ${currentPeriodLabel}`}
+              onPress={() => setPeriodModalVisible(true)}
+              className="flex-row items-center gap-1.5 px-smd h-touch-min rounded-md bg-surface border border-border active:opacity-75"
+            >
+              <CalendarIcon size={14} color={theme.brand} />
+              <Text className="text-caption font-bold text-foreground">{currentPeriodLabel}</Text>
+              <ChevronDown size={15} color={theme.brand} />
+            </Pressable>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Select period, currently ${currentPeriodLabel}`}
-            onPress={() => setPeriodModalVisible(true)}
-            className="flex-row items-center gap-1.5 px-smd h-touch-min rounded-md bg-surface border border-border active:opacity-75"
-          >
-            <CalendarIcon size={14} color={theme.brand} />
-            <Text className="text-caption font-bold text-foreground">{currentPeriodLabel}</Text>
-            <ChevronDown size={15} color={theme.brand} />
-          </Pressable>
+
+          {period === 'custom' && (
+            <View className="flex-row gap-sm">
+              <Pressable
+                onPress={() => setPickingDateFor('start')}
+                className="flex-1 flex-row items-center justify-center gap-1.5 h-touch-compact rounded-sm bg-surface border border-border active:opacity-75"
+              >
+                <CalendarIcon size={13} color={theme.brand} />
+                <Text className="text-caption font-semibold text-foreground">From: {customStart}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setPickingDateFor('end')}
+                className="flex-1 flex-row items-center justify-center gap-1.5 h-touch-compact rounded-sm bg-surface border border-border active:opacity-75"
+              >
+                <CalendarIcon size={13} color={theme.brand} />
+                <Text className="text-caption font-semibold text-foreground">To: {customEnd}</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
 
-        {period === 'custom' && (
-          <View className="flex-row gap-sm">
-            <Pressable
-              onPress={() => setPickingDateFor('start')}
-              className="flex-1 flex-row items-center justify-center gap-1.5 h-touch-compact rounded-sm bg-surface border border-border active:opacity-75"
-            >
-              <CalendarIcon size={13} color={theme.brand} />
-              <Text className="text-caption font-semibold text-foreground">From: {customStart}</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setPickingDateFor('end')}
-              className="flex-1 flex-row items-center justify-center gap-1.5 h-touch-compact rounded-sm bg-surface border border-border active:opacity-75"
-            >
-              <CalendarIcon size={13} color={theme.brand} />
-              <Text className="text-caption font-semibold text-foreground">To: {customEnd}</Text>
-            </Pressable>
-          </View>
-        )}
+        <View className="flex-1">
+          {loading && !refreshing ? (
+            <SearchResultsSkeleton count={5} />
+          ) : effectiveSearchError ? (
+            <ErrorState
+              title="Unable to load reports"
+              message={effectiveSearchError}
+              onRetry={() => void loadLedgerData(true)}
+            />
+          ) : (
+            <FlatList
+              data={groupedListItems}
+              keyExtractor={searchKeyExtractor}
+              initialNumToRender={12}
+              maxToRenderPerBatch={10}
+              windowSize={5}
+              keyboardShouldPersistTaps="handled"
+              contentContainerClassName="px-screen-x pt-xs pb-lg gap-sm"
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={onRefresh}
+                  tintColor={theme.primary}
+                  colors={[theme.primary]}
+                />
+              }
+              onEndReached={loadMoreResults}
+              onEndReachedThreshold={0.4}
+              renderItem={renderSearchItem}
+              ListEmptyComponent={
+                <EmptyState
+                  title="No matching records"
+                  description={
+                    debouncedQuery
+                      ? `No records matched "${debouncedQuery}".`
+                      : 'Try adjusting your search or site/date filters.'
+                  }
+                />
+              }
+            />
+          )}
+        </View>
 
-        {/* Compact Search Summary Card */}
-        <View className="flex-row items-center justify-between gap-sm bg-brand-bg rounded-md px-smd py-sm border border-border">
-          <View className="flex-1 flex-row items-center gap-smd">
-            <View className="gap-0.5">
-              <Text className="text-label text-foreground-secondary">Total Amount</Text>
-              <Text className="text-card-title font-bold text-brand tabular-nums">
-                {formatCurrency(searchResult.totalAmount)}
-              </Text>
-            </View>
-            <View className="w-px h-7 bg-border" />
-            <View className="gap-0.5">
-              <Text className="text-label text-foreground-secondary">Matching Entries</Text>
-              <Text className="text-card-title font-bold text-foreground tabular-nums">
-                {searchResult.matchingCount}
-              </Text>
-            </View>
+        <BottomActionBar aboveTabBar className="items-center justify-between">
+          <View className="flex-1 min-w-0">
+            <Money
+              amount={searchResult.totalAmount}
+              className="text-financial-large font-bold text-brand"
+            />
+            <Text className="text-caption text-foreground-secondary" numberOfLines={1}>
+              Total · {searchResult.matchingCount}{' '}
+              {searchResult.matchingCount === 1 ? 'entry' : 'entries'}
+            </Text>
           </View>
           <Button
             title="Export"
-            variant="outline"
+            variant="primary"
             onPress={() => setExportModalVisible(true)}
             disabled={loading || searchResult.matchingCount === 0}
-            icon={<FileDown size={15} color={theme.brand} />}
-            className="min-h-touch-compact px-smd"
+            icon={<FileDown size={IconSizes.sm} color={theme.onPrimary} />}
+            className="shrink-0"
           />
-        </View>
-      </View>
-
-      {loading && !refreshing ? (
-        <SearchResultsSkeleton count={5} />
-      ) : effectiveSearchError ? (
-        <ErrorState
-          title="Search failed"
-          message={effectiveSearchError}
-          onRetry={() => void loadLedgerData(true)}
-        />
-      ) : (
-        <FlatList
-          data={visibleEntries}
-          keyExtractor={searchKeyExtractor}
-          initialNumToRender={12}
-          maxToRenderPerBatch={10}
-          windowSize={5}
-          contentContainerClassName="p-screen-x gap-card-gap pb-xl"
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={theme.primary}
-              colors={[theme.primary]}
-            />
-          }
-          onEndReached={loadMoreResults}
-          onEndReachedThreshold={0.4}
-          renderItem={renderSearchItem}
-          ListEmptyComponent={
-            <EmptyState
-              title="No matching records"
-              description={
-                debouncedQuery
-                  ? `No records matched "${debouncedQuery}".`
-                  : 'Try adjusting your search or site/date filters.'
-              }
-            />
-          }
-        />
-      )}
+        </BottomActionBar>
+      </KeyboardAvoidingView>
 
       {/* Read-only Entry Details Popup */}
       <BottomSheetModal
@@ -566,7 +640,7 @@ export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
       {/* Export Format Selection Popup */}
       <BottomSheetModal
         visible={exportModalVisible}
-        title="Export Search Results"
+        title="Export Report"
         onClose={() => setExportModalVisible(false)}
         closeAccessibilityLabel="Close export options"
       >
@@ -597,32 +671,33 @@ export function SmartSearchView({ showBack = false }: SmartSearchViewProps) {
       </BottomSheetModal>
 
       {/* Custom Date Picker Modal */}
-      <Modal
+      <BottomSheetModal
         visible={Boolean(pickingDateFor)}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setPickingDateFor(null)}
+        title={pickingDateFor === 'start' ? 'Select Start Date' : 'Select End Date'}
+        onClose={() => setPickingDateFor(null)}
+        closeAccessibilityLabel="Close date picker"
+        maxHeight="85%"
+        keyboardAware={false}
       >
-        <View className="flex-1 bg-backdrop justify-center p-lg">
-          <View className="bg-surface rounded-xl p-md gap-sm">
-            <DateTimePicker
-              mode="single"
-              date={dayjs(pickingDateFor === 'start' ? customStart : customEnd).toDate()}
-              onChange={(p) => {
-                if (p.date) {
-                  const formatted = dayjs(p.date).format('YYYY-MM-DD');
-                  if (pickingDateFor === 'start') setCustomStart(formatted);
-                  else setCustomEnd(formatted);
-                  setPickingDateFor(null);
-                }
-              }}
-              styles={datePickerStyles}
-            />
-            <Button title="Close" variant="outline" onPress={() => setPickingDateFor(null)} />
-          </View>
+        <View className="py-sm">
+          <DateTimePicker
+            mode="single"
+            date={dayjs(pickingDateFor === 'start' ? customStart : customEnd).toDate()}
+            onChange={(p) => {
+              if (p.date) {
+                const formatted = dayjs(p.date).format('YYYY-MM-DD');
+                if (pickingDateFor === 'start') setCustomStart(formatted);
+                else setCustomEnd(formatted);
+                setPickingDateFor(null);
+              }
+            }}
+            styles={datePickerStyles}
+          />
         </View>
-      </Modal>
+        <View className="pt-sm">
+          <Button title="Done" onPress={() => setPickingDateFor(null)} fullWidth />
+        </View>
+      </BottomSheetModal>
 
       {/* Period Select Modal */}
       <BottomSheetModal

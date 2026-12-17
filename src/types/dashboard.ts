@@ -1,8 +1,10 @@
 import { ExpenseCategory, PaymentStatus } from '@/lib/constants/expenses';
 
+import type { CanonicalSiteStatus } from '@/lib/siteStatus';
+
 export type SiteType = 'Residential' | 'Commercial' | 'Renovation';
 
-export type SiteStatus = 'On Track' | 'In Progress' | 'Finishing' | 'Delayed' | 'Completed' | 'On Hold';
+export type SiteStatus = CanonicalSiteStatus;
 
 export type SiteItem = {
   id: string;

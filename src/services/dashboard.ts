@@ -6,6 +6,7 @@ import { mapExpenseToLedgerItem } from '@/lib/siteAccounts';
 import { offlineStorage } from './offlineStorage';
 import { networkStatus } from './networkStatus';
 import { formatDatabaseError, getSitesWithCache, parseBudgetInput } from './sites';
+import { normalizeSiteStatus } from '@/lib/siteStatus';
 import { dataSync } from '@/lib/dataSync';
 import { fetchAllSupabasePages, getWithShortTtl } from '@/lib/requestCache';
 
@@ -238,8 +239,7 @@ export function computeSiteStatusCounts(
   const counts = new Map<string, number>();
   for (const site of sites) {
     if (site.deleted_at) continue;
-    const rawStatus = typeof site.status === 'string' ? site.status.trim() : '';
-    const status = rawStatus || 'In Progress';
+    const status = normalizeSiteStatus(site.status);
     counts.set(status, (counts.get(status) ?? 0) + 1);
   }
   return Array.from(counts.entries())

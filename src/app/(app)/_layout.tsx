@@ -1,8 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Stack, useRouter, usePathname, useGlobalSearchParams } from 'expo-router';
-import { Colors } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/providers/AuthProvider';
-import { AccountSheetProvider } from '@/providers/AccountSheetProvider';
 import { StartupScreen } from '@/components/brand/StartupScreen';
 import { recordRouteVisit, clearNavigationHistory } from '@/lib/navigationHistory';
 import { resetExitAttempt } from '@/lib/doubleBackExit';
@@ -12,6 +11,7 @@ export const unstable_settings = {
 };
 
 export default function AppLayout() {
+  const theme = useTheme();
   const { session, loading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -42,29 +42,25 @@ export default function AppLayout() {
   if (loading || !session) return <StartupScreen />;
 
   return (
-    <AccountSheetProvider>
-      <Stack
-        key={session.user.id}
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: Colors.light.background },
-        }}
-      >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+    <Stack
+      key={session.user.id}
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: theme.background },
+      }}
+    >
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
 
-        <Stack.Screen name="sites/[id]" options={{ presentation: 'card' }} />
-        <Stack.Screen name="sites/add" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="sites/edit" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="sites/site-payment" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="sites/[id]" options={{ presentation: 'card' }} />
+      <Stack.Screen name="sites/add" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="sites/edit" options={{ presentation: 'modal' }} />
+      <Stack.Screen name="sites/site-payment" options={{ presentation: 'modal' }} />
 
-        <Stack.Screen name="materials" options={{ headerShown: false }} />
-        <Stack.Screen name="labor" options={{ headerShown: false }} />
-        <Stack.Screen name="expenses" options={{ headerShown: false }} />
+      <Stack.Screen name="materials" options={{ headerShown: false }} />
+      <Stack.Screen name="labor" options={{ headerShown: false }} />
+      <Stack.Screen name="expenses" options={{ headerShown: false }} />
 
-        <Stack.Screen name="more/notifications" options={{ presentation: 'card', gestureEnabled: false }} />
-
-        <Stack.Screen name="search" options={{ presentation: 'card' }} />
-      </Stack>
-    </AccountSheetProvider>
+      <Stack.Screen name="more/notifications" options={{ presentation: 'card', gestureEnabled: false }} />
+    </Stack>
   );
 }

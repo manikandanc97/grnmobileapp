@@ -37,13 +37,13 @@ export function ErrorDialog({
 
   return (
     <DialogModal visible={visible} onDismiss={onClose} testID={testID}>
-      <View className="w-14 h-14 rounded-full bg-error-bg items-center justify-center self-center mb-md">
-        <AlertCircle size={IconSizes.lg + 4} color={theme.error} strokeWidth={2.2} />
+      <View className="w-15 h-15 rounded-full bg-error-bg items-center justify-center self-center mb-md">
+        <AlertCircle size={IconSizes.xl} color={theme.error} strokeWidth={2.2} />
       </View>
 
       <Text
         variant="h4"
-        className="text-heading text-center mb-sm"
+        className="text-heading text-center mb-xs"
         accessibilityRole="header"
       >
         {title}
@@ -57,7 +57,7 @@ export function ErrorDialog({
         {message}
       </Text>
 
-      <View className="flex-row gap-sm">
+      <View className="flex-row gap-smd">
         <AppButton
           testID={`${testID}-close-button`}
           title={closeText}

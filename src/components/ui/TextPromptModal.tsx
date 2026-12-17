@@ -59,7 +59,7 @@ function PromptBody({
 
   return (
     <View className="gap-sm">
-      <Text variant="large" className="text-heading">
+      <Text variant="h4" className="text-heading" accessibilityRole="header">
         {title}
       </Text>
       {message ? (

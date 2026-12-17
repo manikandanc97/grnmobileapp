@@ -10,7 +10,8 @@ import { cn } from '@/lib/utils';
 import { safeGoBack, type StackNavigationLike } from '@/lib/navigationHistory';
 import { appDialog } from '@/lib/appDialog';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
-import { SiteType } from '@/types/dashboard';
+import { SiteStatus, SiteType } from '@/types/dashboard';
+import { SITE_STATUS_OPTIONS, normalizeSiteStatus } from '@/lib/siteStatus';
 import { SiteRow } from '@/types/database';
 import {
   createSite,
@@ -61,6 +62,7 @@ export interface SiteFormProps {
     name?: string;
     location?: string;
     type?: SiteType;
+    status?: SiteStatus;
     startDate?: string;
     expectedCompletion?: string;
     budget?: string;
@@ -83,6 +85,9 @@ export function SiteForm({
   const [location, setLocation] = useState(initialData?.location ?? '');
   const [projectType, setProjectType] = useState<SiteType>(
     initialData?.type ?? 'Residential'
+  );
+  const [projectStatus, setProjectStatus] = useState<SiteStatus>(
+    normalizeSiteStatus(initialData?.status)
   );
   const [startDate, setStartDate] = useState(
     initialData?.startDate ? formatIsoToDisplay(initialData.startDate) : ''
@@ -108,6 +113,7 @@ export function SiteForm({
           name: (initialData.name ?? '').trim(),
           location: (initialData.location ?? '').trim(),
           projectType: (initialData.type ?? 'Residential') as SiteType,
+          projectStatus: normalizeSiteStatus(initialData.status),
           startDate: initialData.startDate ? formatIsoToDisplay(initialData.startDate) : '',
           expectedCompletion: initialData.expectedCompletion
             ? formatIsoToDisplay(initialData.expectedCompletion)
@@ -158,6 +164,7 @@ export function SiteForm({
             setName(data.name);
             setLocation(data.location);
             setProjectType(data.type as SiteType);
+            setProjectStatus(normalizeSiteStatus(data.status));
             setStartDate(loadedStart);
             setExpectedCompletion(loadedExpected);
             setBudget(loadedBudget);
@@ -166,6 +173,7 @@ export function SiteForm({
               name: data.name.trim(),
               location: data.location.trim(),
               projectType: data.type as SiteType,
+              projectStatus: normalizeSiteStatus(data.status),
               startDate: loadedStart,
               expectedCompletion: loadedExpected,
               budget: loadedBudget.trim(),
@@ -235,6 +243,7 @@ export function SiteForm({
           name: siteName,
           location: location.trim(),
           type: projectType,
+          status: projectStatus,
           startDate: startDate.trim() || undefined,
           expectedCompletion: expectedCompletion.trim(),
           budget: budget.trim() || undefined,
@@ -274,6 +283,7 @@ export function SiteForm({
             name: siteName,
             location: location.trim(),
             type: projectType,
+            status: projectStatus,
             startDate: startDate.trim() || undefined,
             expectedCompletion: expectedCompletion.trim() || undefined,
             budget: budget.trim() || undefined,
@@ -362,6 +372,7 @@ export function SiteForm({
       name.trim() !== initialSnapshot.name ||
       location.trim() !== initialSnapshot.location ||
       projectType !== initialSnapshot.projectType ||
+      projectStatus !== initialSnapshot.projectStatus ||
       startDate !== initialSnapshot.startDate ||
       expectedCompletion !== initialSnapshot.expectedCompletion ||
       budget.trim() !== initialSnapshot.budget ||
@@ -374,6 +385,7 @@ export function SiteForm({
     name,
     location,
     projectType,
+    projectStatus,
     startDate,
     expectedCompletion,
     budget,
@@ -513,7 +525,7 @@ export function SiteForm({
           />
         </FormField>
 
-        <FormField label="Project Type" className="mb-0">
+        <FormField label="Project Type">
           <View className="flex-row gap-sm">
             {PROJECT_TYPES.map((type) => {
               const isActive = type === projectType;
@@ -537,6 +549,47 @@ export function SiteForm({
                     )}
                   >
                     {type}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </FormField>
+
+        <FormField label="Project Status" className="mb-0">
+          <View className="flex-row gap-sm">
+            {SITE_STATUS_OPTIONS.map((statusOption) => {
+              const isActive = statusOption === projectStatus;
+              const activeContainer =
+                statusOption === 'Completed'
+                  ? 'border-success bg-success-bg'
+                  : statusOption === 'On Hold'
+                  ? 'border-warning bg-warning-bg'
+                  : 'border-brand bg-brand-bg';
+              const activeText =
+                statusOption === 'Completed'
+                  ? 'text-success font-bold'
+                  : statusOption === 'On Hold'
+                  ? 'text-warning font-bold'
+                  : 'text-brand font-bold';
+              return (
+                <Pressable
+                  key={statusOption}
+                  className={cn(
+                    'flex-1 h-input-height items-center justify-center rounded-md border',
+                    isActive ? activeContainer : 'border-surface-muted bg-surface'
+                  )}
+                  onPress={() => setProjectStatus(statusOption)}
+                  disabled={isSubmitting}
+                >
+                  <Text
+                    variant="default"
+                    className={cn(
+                      'text-button',
+                      isActive ? activeText : 'text-muted font-semibold'
+                    )}
+                  >
+                    {statusOption}
                   </Text>
                 </Pressable>
               );

@@ -42,10 +42,18 @@ function resolveSemanticType(status: string, fallback: BadgeStatus): BadgeStatus
   const statusLower = status.toLowerCase();
 
   if (
+    statusLower === 'in progress' ||
+    statusLower === 'on track' ||
+    statusLower === 'finishing' ||
+    statusLower === 'delayed'
+  ) {
+    return 'info';
+  }
+
+  if (
     statusLower === 'completed' ||
     statusLower === 'available' ||
     statusLower.includes('success') ||
-    statusLower.includes('on track') ||
     statusLower.includes('active') ||
     statusLower.includes('present') ||
     statusLower.includes('paid')
@@ -56,7 +64,6 @@ function resolveSemanticType(status: string, fallback: BadgeStatus): BadgeStatus
   if (
     statusLower === 'on hold' ||
     statusLower.includes('warning') ||
-    statusLower.includes('in progress') ||
     statusLower.includes('pending') ||
     statusLower.includes('half day') ||
     statusLower.includes('low stock')
@@ -67,7 +74,6 @@ function resolveSemanticType(status: string, fallback: BadgeStatus): BadgeStatus
   if (
     statusLower === 'out of stock' ||
     statusLower.includes('error') ||
-    statusLower.includes('delayed') ||
     statusLower.includes('failed') ||
     statusLower.includes('absent')
   ) {

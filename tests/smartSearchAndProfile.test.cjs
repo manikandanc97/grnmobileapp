@@ -368,3 +368,25 @@ test('Smart Search exports all matching records with exact Grand Total and GRN f
   assert.ok(html.includes('₹30,100'));
   assert.ok(html.includes('Matching Entries:</strong> 4'));
 });
+
+test('groupReportEntriesByDate groups entries by date and preserves pagination slice counts', () => {
+  const smartSearch = loadSmartSearchModule();
+  const sample = [
+    { id: '1', date: '2026-12-17', description: 'Cement' },
+    { id: '2', date: '2026-12-17', description: 'Sand' },
+    { id: '3', date: '2026-12-15', description: 'Bricks' },
+  ];
+
+  const grouped = smartSearch.groupReportEntriesByDate(sample);
+  assert.deepEqual(
+    grouped.map((item) => (item.type === 'header' ? `${item.date}:${item.count}` : item.id)),
+    ['2026-12-17:2', '1', '2', '2026-12-15:1', '3']
+  );
+
+  // Paginated slice of 2 items only includes first date header + 2 entries
+  const firstPage = smartSearch.groupReportEntriesByDate(sample.slice(0, 2));
+  assert.deepEqual(
+    firstPage.map((item) => (item.type === 'header' ? `${item.date}:${item.count}` : item.id)),
+    ['2026-12-17:2', '1', '2']
+  );
+});

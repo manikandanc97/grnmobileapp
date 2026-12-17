@@ -34,6 +34,7 @@ function loadTs(relPath, dependencies = {}) {
 
 function loadDashboardModule(mockData = {}) {
   const dateUtils = loadTs('src/lib/dateUtils.ts');
+  const siteStatus = loadTs('src/lib/siteStatus.ts');
   const finance = loadTs('src/lib/finance.ts', {
     '@/lib/dateUtils': dateUtils,
   });
@@ -85,6 +86,7 @@ function loadDashboardModule(mockData = {}) {
     },
     '@/lib/finance': finance,
     '@/lib/siteAccounts': siteAccounts,
+    '@/lib/siteStatus': siteStatus,
     './offlineStorage': {
       offlineStorage: {
         get: async () => null,
@@ -196,18 +198,19 @@ test('computeSiteStatusCounts counts all existing statuses, omits absent On Hold
     [{ status: 'In Progress', count: 2 }],
   );
 
-  // Mixed statuses without On Hold
+  // Mixed statuses without On Hold (legacy On Track, Finishing, Delayed map to In Progress)
   const withoutHold = dashboard.computeSiteStatusCounts([
     { status: 'In Progress' },
     { status: 'Completed' },
     { status: 'Delayed' },
+    { status: 'On Track' },
+    { status: 'Finishing' },
     { status: 'In Progress' },
     { status: 'On Hold', deleted_at: '2026-01-01T00:00:00Z' },
   ]);
   assert.deepEqual(withoutHold, [
-    { status: 'In Progress', count: 2 },
+    { status: 'In Progress', count: 5 },
     { status: 'Completed', count: 1 },
-    { status: 'Delayed', count: 1 },
   ]);
 
   // With On Hold

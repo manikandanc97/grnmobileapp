@@ -1,4 +1,4 @@
-import { Radius, Colors } from '@/constants/theme';
+import { Radius, IconSizes, Spacing } from '@/constants/theme';
 import React, { useMemo } from 'react';
 import { Tabs } from 'expo-router';
 import { View, Text, StyleSheet, Platform } from 'react-native';
@@ -6,46 +6,75 @@ import {
   Home,
   Building2,
   BarChart3,
-  Search,
   LucideIcon,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { UserAvatar } from '@/components/ui/UserAvatar';
+import { useAuth } from '@/providers/AuthProvider';
+import { useTheme } from '@/hooks/use-theme';
+import { getUserDisplayProfile } from '@/lib/accountIdentity';
 import {
   resetToHomeRoot,
   handleSitesTabPress,
   handleReportsTabPress,
-  handleSearchTabPress,
+  handleProfileTabPress,
   type TabNavigationLike,
 } from '@/lib/navigationHistory';
 import { resetExitAttempt } from '@/lib/doubleBackExit';
 
 function TabIcon({ focused, IconComponent }: { focused: boolean; IconComponent: LucideIcon }) {
+  const theme = useTheme();
   return (
-    <View style={[styles.iconPill, focused && styles.iconPillActive]}>
+    <View style={[styles.iconPill, focused && { backgroundColor: theme.selectedBg }]}>
       <IconComponent
         size={24}
-        color={focused ? Colors.light.brand : Colors.light.textSecondary}
+        color={focused ? theme.brand : theme.textSecondary}
         strokeWidth={2}
       />
     </View>
   );
 }
 
+function ProfileTabIcon({ focused }: { focused: boolean }) {
+  const theme = useTheme();
+  const { session } = useAuth();
+  const { initials, avatarUrl } = getUserDisplayProfile(session?.user);
+
+  return (
+    <View
+      style={[
+        styles.iconPill,
+        styles.avatarIconPill,
+        focused && { backgroundColor: theme.selectedBg },
+      ]}
+    >
+      <UserAvatar
+        avatarUrl={avatarUrl}
+        initials={initials}
+        size={IconSizes.lg + Spacing.xs}
+        borderColor={focused ? theme.primary : theme.borderStrong}
+        initialsColor={focused ? theme.primary : theme.brand}
+      />
+    </View>
+  );
+}
+
 export default function TabsLayout() {
+  const theme = useTheme();
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, Platform.OS === 'ios' ? 16 : 8);
 
   const tabBarStyle = useMemo(
     () => ({
-      backgroundColor: Colors.light.surface,
-      borderTopColor: Colors.light.borderSubtle,
+      backgroundColor: theme.surface,
+      borderTopColor: theme.borderSubtle,
       borderTopWidth: 1,
       height: 64 + bottomInset,
       paddingBottom: bottomInset,
       paddingTop: 6,
       elevation: 0,
     }),
-    [bottomInset],
+    [bottomInset, theme.surface, theme.borderSubtle],
   );
 
   return (
@@ -54,11 +83,18 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarHideOnKeyboard: true,
-        tabBarActiveTintColor: Colors.light.brand,
-        tabBarInactiveTintColor: Colors.light.textSecondary,
+        tabBarActiveTintColor: theme.brand,
+        tabBarInactiveTintColor: theme.textSecondary,
         tabBarStyle,
         tabBarLabel: ({ focused, children }) => (
-          <Text style={[styles.tabLabel, focused && styles.tabLabelActive]} numberOfLines={1}>
+          <Text
+            style={[
+              styles.tabLabel,
+              { color: focused ? theme.brand : theme.textSecondary },
+              focused && styles.tabLabelActive,
+            ]}
+            numberOfLines={1}
+          >
             {children}
           </Text>
         ),
@@ -104,16 +140,16 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="search"
+        name="profile"
         listeners={() => ({
           tabPress: () => {
             resetExitAttempt({ dismissToast: true });
-            handleSearchTabPress();
+            handleProfileTabPress();
           },
         })}
         options={{
-          title: 'Search',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={Search} />,
+          title: 'Profile',
+          tabBarIcon: ({ focused }) => <ProfileTabIcon focused={focused} />,
         }}
       />
     </Tabs>
@@ -129,18 +165,16 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     backgroundColor: 'transparent',
   },
-  iconPillActive: {
-    backgroundColor: Colors.light.selectedBg,
+  avatarIconPill: {
+    paddingVertical: 2,
   },
   tabLabel: {
     fontSize: 11,
     fontWeight: '500',
-    color: Colors.light.textSecondary,
     marginTop: 2,
     letterSpacing: 0.1,
   },
   tabLabelActive: {
     fontWeight: '600',
-    color: Colors.light.brand,
   },
 });
