@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { resolveUserId as resolveSupabaseUserId } from '@/lib/supabaseHelpers';
 import { getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
 import { offlineStorage } from '@/services/offlineStorage';
 import { networkStatus } from '@/services/networkStatus';
@@ -28,24 +29,7 @@ const EMPTY_INDEX: AccountSuggestionIndex = {
 };
 
 async function resolveUserId(userId?: string): Promise<string> {
-  try {
-    const authApi = (
-      supabase as unknown as {
-        auth?: {
-          getSession?: () => Promise<{ data?: { session?: { user?: { id?: string } } } }>;
-        };
-      }
-    )?.auth;
-    if (!authApi?.getSession) return userId || '';
-    const { data } = await authApi.getSession();
-    const sessionUserId = data?.session?.user?.id || '';
-    if (userId && sessionUserId && userId !== sessionUserId) {
-      return '';
-    }
-    return sessionUserId || userId || '';
-  } catch {
-    return userId || '';
-  }
+  return resolveSupabaseUserId(userId, { fallbackOnError: true });
 }
 
 function sanitizeIlikeTerm(raw: string): string {

@@ -1,17 +1,22 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { CloudOff, RefreshCw, AlertTriangle, Trash2 } from 'lucide-react-native';
-import { AppIcon } from '@/components/ui/AppIcon';
-import { ButtonTokens, Typography, Radius, Colors, Spacing } from '@/constants/theme';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { CloudOff, RefreshCw, AlertTriangle } from 'lucide-react-native';
+import { Typography, Radius, Colors } from '@/constants/theme';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
-import { AppButton } from '@/components/ui/Button';
 import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
-import { isPermanentSyncError } from '@/services/offlineSync';
 import { toast, createMutationAttemptId } from '@/lib/toast';
 import { resetExitAttempt } from '@/lib/doubleBackExit';
-import type { EntityType, QueuedOperation } from '@/services/offlineQueue';
+import type { QueuedOperation } from '@/services/offlineQueue';
+import {
+  buildOfflineDisplayText,
+  formatCacheTime,
+  formatEntityModule,
+  formatOfflineIndicatorText,
+} from '@/components/ui/offline/offlineIndicatorFormatters';
+import { SyncFailureDetailsSheet } from '@/components/ui/offline/SyncFailureDetailsSheet';
+
+export { formatCacheTime, formatEntityModule, formatOfflineIndicatorText };
 
 function useOfflineSyncSafe(): ReturnType<typeof import('@/hooks/useOfflineSync').useOfflineSync> {
   try {
@@ -42,47 +47,6 @@ export interface OfflineIndicatorProps {
   onRetry?: () => void;
   isRefreshing?: boolean;
   style?: any;
-}
-
-const ENTITY_LABELS: Record<EntityType, string> = {
-  sites: 'Sites',
-  materials: 'Materials',
-  material_movements: 'Material Stock Movement',
-  expenses: 'Expenses',
-  site_labor: 'Daily Labour',
-  site_cash: 'Cash Book',
-  notifications: 'Notifications',
-  site_salary_settings: 'Salary Settings',
-  weekly_labour_settlements: 'Weekly Salary Settlement',
-};
-
-export function formatEntityModule(entityType: EntityType): string {
-  return ENTITY_LABELS[entityType] || entityType;
-}
-
-export function formatCacheTime(isoString?: string | null): string | null {
-  if (!isoString || typeof isoString !== 'string') return null;
-  const trimmed = isoString.trim();
-  if (!trimmed) return null;
-  try {
-    const date = new Date(trimmed);
-    if (isNaN(date.getTime())) return null;
-    const hours24 = date.getHours();
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    const period = hours24 >= 12 ? 'PM' : 'AM';
-    const hours12 = hours24 % 12 || 12;
-    return `${hours12}:${minutes} ${period}`;
-  } catch {
-    return null;
-  }
-}
-
-export function formatOfflineIndicatorText(lastUpdated?: string | null): string {
-  const formattedTime = formatCacheTime(lastUpdated);
-  if (formattedTime) {
-    return `Offline • Saved at ${formattedTime}`;
-  }
-  return 'Offline • Showing saved data';
 }
 
 export function OfflineIndicator({
@@ -138,28 +102,16 @@ export function OfflineIndicator({
 
   if (!isOffline && !hasSyncAlert) return null;
 
-  let displayText = formatOfflineIndicatorText(lastUpdated);
-  if (!hydrated) {
-    displayText = formatOfflineIndicatorText(lastUpdated);
-  } else if (corruptionInfo) {
-    displayText = 'Offline queue recovery notice: corrupted entry quarantined.';
-  } else if (isSyncing) {
-    const totalSyncing = pendingCount + failedCount;
-    displayText =
-      totalSyncing > 0
-        ? `Syncing ${totalSyncing} change${totalSyncing === 1 ? '' : 's'}…`
-        : 'Syncing pending changes…';
-  } else if (syncStatus === 'auth_required') {
-    displayText = `Sign in required to sync ${pendingCount + failedCount} pending change${pendingCount + failedCount === 1 ? '' : 's'}`;
-  } else if (failedCount > 0 && pendingCount > 0) {
-    displayText = `${pendingCount} pending • ${failedCount} failed sync`;
-  } else if (failedCount > 0) {
-    displayText = `${failedCount} change${failedCount === 1 ? '' : 's'} failed to sync`;
-  } else if (!isOffline && pendingCount > 0) {
-    displayText = `${pendingCount} pending change${pendingCount === 1 ? '' : 's'} waiting to sync`;
-  } else if (isOffline && pendingCount > 0) {
-    displayText = `${formatOfflineIndicatorText(lastUpdated)} • ${pendingCount} pending`;
-  }
+  const displayText = buildOfflineDisplayText({
+    hydrated,
+    isOffline,
+    isSyncing,
+    pendingCount,
+    failedCount,
+    syncStatus,
+    corruptionInfo,
+    lastUpdated,
+  });
 
   const runManualSync = async (mode: 'retry' | 'sync', closeModalOnSuccess = false) => {
     if (manualSyncRef.current || isSyncing) return;
@@ -229,10 +181,6 @@ export function OfflineIndicator({
       return;
     }
     (onRetry || onRefresh)?.();
-  };
-
-  const handleConfirmDiscard = (op: QueuedOperation) => {
-    setDiscardCandidate(op);
   };
 
   const executeDiscard = async () => {
@@ -311,80 +259,18 @@ export function OfflineIndicator({
         )}
       </View>
 
-      <BottomSheetModal
+      <SyncFailureDetailsSheet
         visible={detailsVisible}
-        title="Sync Failure Details"
+        isOffline={isOffline}
+        isSyncing={isSyncing}
+        isDiscarding={isDiscarding}
+        failedOperations={failedOperations}
         onClose={() => setDetailsVisible(false)}
-        closeAccessibilityLabel="Close sync failure details"
-        dismissible={!isSyncing && !isDiscarding}
-        dismissOnBackdropPress={!isSyncing && !isDiscarding}
-        scrollable
-        keyboardAware={false}
-        maxHeight="75%"
-        scrollContentClassName="gap-sm pt-xs pb-md"
-      >
-        <View style={styles.modalListContent}>
-          {failedOperations.map((op) => {
-                const isPermanent =
-                  op.error_category === 'permanent' ||
-                  (!op.error_category && isPermanentSyncError({ message: op.last_error }));
-                return (
-                  <View key={op.operation_id} style={styles.opCard}>
-                    <View style={styles.opHeader}>
-                      <Text style={styles.opModule}>
-                        {formatEntityModule(op.entity_type)} • {op.operation_type.toUpperCase()}
-                      </Text>
-                      <View
-                        style={[
-                          styles.badge,
-                          isPermanent ? styles.badgePermanent : styles.badgeTransient,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.badgeText,
-                            isPermanent ? styles.badgeTextPermanent : styles.badgeTextTransient,
-                          ]}
-                        >
-                          {isPermanent ? 'Action Needed' : 'Retryable'}
-                        </Text>
-                      </View>
-                    </View>
-                    <Text style={styles.opReason}>
-                      {op.last_error || 'Synchronization failed.'}
-                    </Text>
-                    <Text style={styles.opMeta}>
-                      Record: {op.entity_id} • Attempts: {op.retry_count}
-                    </Text>
-                    <View style={styles.opActions}>
-                      <AppButton
-                        title="Retry"
-                        size="compact"
-                        variant="primary"
-                        loading={isSyncing}
-                        disabled={isOffline || isSyncing}
-                        icon={<AppIcon name="refresh" size={ButtonTokens.compactIconSize} tone="onPrimary" />}
-                        onPress={() => {
-                          void runManualSync('retry', true);
-                        }}
-                        style={styles.opActionBtn}
-                      />
-                      <AppButton
-                        title="Discard"
-                        size="compact"
-                        variant="outline"
-                        disabled={isSyncing}
-                        icon={<Trash2 size={14} color={Colors.light.error} />}
-                        onPress={() => handleConfirmDiscard(op)}
-                        textStyle={{ color: Colors.light.error }}
-                        style={styles.opActionBtn}
-                      />
-                    </View>
-                  </View>
-                );
-            })}
-        </View>
-      </BottomSheetModal>
+        onRetryAll={() => {
+          void runManualSync('retry', true);
+        }}
+        onConfirmDiscard={setDiscardCandidate}
+      />
 
       <ConfirmDeleteDialog
         visible={Boolean(discardCandidate)}
@@ -463,69 +349,5 @@ const styles = StyleSheet.create({
   },
   spinning: {
     opacity: 0.6,
-  },
-  modalListContent: {
-    gap: Spacing.sm,
-    paddingBottom: Spacing.md,
-  },
-  opCard: {
-    backgroundColor: Colors.light.background,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    padding: Spacing.md,
-    gap: 6,
-  },
-  opHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  opModule: {
-    ...Typography.cardTitle,
-    fontSize: 14,
-    color: Colors.light.text,
-    flex: 1,
-  },
-  badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radius.full,
-  },
-  badgePermanent: {
-    backgroundColor: Colors.light.errorBg,
-  },
-  badgeTransient: {
-    backgroundColor: Colors.light.warningBg,
-  },
-  badgeText: {
-    ...Typography.caption,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  badgeTextPermanent: {
-    color: Colors.light.error,
-  },
-  badgeTextTransient: {
-    color: Colors.light.warning,
-  },
-  opReason: {
-    ...Typography.body,
-    fontSize: 13,
-    lineHeight: 19,
-    color: Colors.light.textSecondary,
-  },
-  opMeta: {
-    ...Typography.caption,
-    color: Colors.light.textMuted,
-  },
-  opActions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginTop: Spacing.xs,
-  },
-  opActionBtn: {
-    flex: 1,
   },
 });

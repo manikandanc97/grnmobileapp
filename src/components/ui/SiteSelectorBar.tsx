@@ -52,17 +52,27 @@ export function SiteSelectorBar({
             <AppIcon name="site" size={IconSizes.sm} tone="brand" />
           </View>
           <View className="flex-1 min-w-0">
-            <Text className="text-body font-semibold text-foreground" numberOfLines={1}>
+            <Text
+              className="text-body font-semibold text-foreground"
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
               {displayLabel}
             </Text>
             {selectedSite?.location ? (
-              <Text className="text-caption text-foreground-secondary" numberOfLines={1}>
+              <Text
+                className="text-caption font-normal text-muted"
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
                 {selectedSite.location}
               </Text>
             ) : null}
           </View>
         </View>
-        <AppIcon name="expand" size={IconSizes.md} tone="brand" />
+        <View className="shrink-0">
+          <AppIcon name="expand" size={IconSizes.md} tone="brand" />
+        </View>
       </Pressable>
 
       <BottomSheetModal
@@ -98,16 +108,25 @@ export function SiteSelectorBar({
                       active && 'text-brand font-bold'
                     )}
                     numberOfLines={1}
+                    ellipsizeMode="tail"
                   >
                     {item.name}
                   </Text>
                   {item.location ? (
-                    <Text className="text-caption text-foreground-secondary mt-0.5" numberOfLines={1}>
+                    <Text
+                      className="text-caption font-normal text-muted mt-0.5"
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
                       {item.location}
                     </Text>
                   ) : null}
                 </View>
-                {active ? <AppIcon name="check" size={IconSizes.md} tone="brand" /> : null}
+                {active ? (
+                  <View className="shrink-0">
+                    <AppIcon name="check" size={IconSizes.md} tone="brand" />
+                  </View>
+                ) : null}
               </Pressable>
             );
           }}

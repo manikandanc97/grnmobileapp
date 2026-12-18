@@ -5,7 +5,7 @@ import { AppIcons } from '@/constants/icons';
 import { ExpenseItem } from '@/types/dashboard';
 import { Money } from '@/components/ui/Money';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { Colors, IconSizes, IconStrokeWidths, Radius, Shadows } from '@/constants/theme';
+import { Colors, IconSizes, IconStrokeWidths, Radius, Shadows, Spacing, Typography } from '@/constants/theme';
 
 export interface ExpenseCardProps {
   expense: ExpenseItem;
@@ -38,13 +38,13 @@ export const ExpenseCard = React.memo(function ExpenseCard({ expense, onPress, o
 
       <View style={styles.subtextRow}>
         <View style={styles.detailItem}>
-          <AppIcons.location size={IconSizes.xs} color={Colors.light.textSecondary} strokeWidth={IconStrokeWidths.regular} />
-          <Text style={styles.detailText} numberOfLines={1}>{expense.siteName}</Text>
+          <AppIcons.location size={IconSizes.xs} color={Colors.light.textMuted} strokeWidth={IconStrokeWidths.regular} />
+          <Text style={styles.detailText} numberOfLines={1} ellipsizeMode="tail">{expense.siteName}</Text>
         </View>
         <Text style={styles.bulletSeparator}>•</Text>
-        <View style={styles.detailItem}>
-          <AppIcons.calendar size={IconSizes.xs} color={Colors.light.textSecondary} strokeWidth={IconStrokeWidths.regular} />
-          <Text style={styles.detailText}>{formattedDate}</Text>
+        <View style={styles.dateDetailItem}>
+          <AppIcons.calendar size={IconSizes.xs} color={Colors.light.textMuted} strokeWidth={IconStrokeWidths.regular} />
+          <Text style={styles.dateText}>{formattedDate}</Text>
         </View>
       </View>
 
@@ -121,17 +121,31 @@ const styles = StyleSheet.create({
   detailItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: Spacing.xs,
     flexShrink: 1,
+    minWidth: 0,
+  },
+  dateDetailItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    flexShrink: 0,
   },
   detailText: {
-    fontSize: 12,
-    color: Colors.light.textSecondary,
-    fontWeight: '500',
+    ...Typography.caption,
+    fontWeight: '400',
+    color: Colors.light.textMuted,
+    flexShrink: 1,
+  },
+  dateText: {
+    ...Typography.caption,
+    fontWeight: '400',
+    color: Colors.light.textMuted,
   },
   bulletSeparator: {
     fontSize: 10,
-    color: Colors.light.borderStrong,
+    color: Colors.light.textMuted,
+    flexShrink: 0,
   },
   footer: {
     flexDirection: 'row',

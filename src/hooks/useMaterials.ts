@@ -1,12 +1,19 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { MaterialItem } from '@/types/dashboard';
-import { getMaterialsWithCache, getMaterialsPage, getMaterialById, transformMaterialRow } from '@/services/materials';
+import { getMaterialsWithCache, getMaterialsPage, transformMaterialRow } from '@/services/materials';
 import { offlineStorage } from '@/services/offlineStorage';
 import { networkStatus } from '@/services/networkStatus';
 import { dataSync } from '@/lib/dataSync';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from './useNetworkStatus';
+import {
+  useMaterialDetails,
+  type UseMaterialDetailsResult,
+} from '@/hooks/materials/useMaterialDetails';
+
+export { useMaterialDetails };
+export type { UseMaterialDetailsResult };
 
 export interface UseMaterialsResult {
   materials: MaterialItem[];
@@ -168,7 +175,6 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
     [siteId, userId, enabled, paginated, pageSize, category, searchQuery],
   );
 
-  // Initial load & site switch — single authoritative fetch path with stale-response protection
   useEffect(() => {
     isMountedRef.current = true;
     activeSiteIdRef.current = siteId;
@@ -194,8 +200,6 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
     };
   }, [siteId, userId, enabled, loadData]);
 
-
-  // Live synchronization subscription
   useEffect(() => {
     const unsubscribe = dataSync.subscribe('materials', (event) => {
       if (event.action === 'create') {
@@ -213,7 +217,7 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
         const updated = event.payload;
         if (!siteId || updated.siteId === siteId) {
           setMaterials((prev) =>
-            prev.map((m) => (m.id === updated.id ? updated : m))
+            prev.map((m) => (m.id === updated.id ? updated : m)),
           );
         } else {
           setMaterials((prev) => prev.filter((m) => m.id !== updated.id));
@@ -228,13 +232,12 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
     return unsubscribe;
   }, [siteId, loadData]);
 
-  // Intelligent navigation focus revalidation (only if marked stale)
   useFocusEffect(
     useCallback(() => {
       if (dataSync.isStale('materials')) {
         loadData(false, true);
       }
-    }, [loadData])
+    }, [loadData]),
   );
 
   const onRefresh = useCallback(async () => {
@@ -302,120 +305,3 @@ export function useMaterials(siteId?: string, options?: UseMaterialsOptions): Us
     loadMore,
   };
 }
-
-export interface UseMaterialDetailsResult {
-  material: MaterialItem | null;
-  loading: boolean;
-  error: string | null;
-  isOffline: boolean;
-  isCached: boolean;
-  lastUpdated: string | null;
-  refetch: (isSilent?: boolean) => Promise<void>;
-}
-
-export function useMaterialDetails(id: string | undefined): UseMaterialDetailsResult {
-  const { userId } = useAuth();
-  const { isOffline } = useNetworkStatus();
-
-  const [material, setMaterial] = useState<MaterialItem | null>(null);
-  const [loading, setLoading] = useState<boolean>(Boolean(id));
-  const [error, setError] = useState<string | null>(id ? null : 'Invalid material ID provided.');
-  const [isCached, setIsCached] = useState<boolean>(false);
-  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
-
-  const isFetchingRef = useRef(false);
-  const isMountedRef = useRef(true);
-
-  const loadDetail = useCallback(async (targetId: string, isSilent = false) => {
-    if (isFetchingRef.current) return;
-    isFetchingRef.current = true;
-
-    if (!isSilent) {
-      setLoading(true);
-    }
-    setError(null);
-
-    try {
-      const data = await getMaterialById(targetId, userId);
-      if (isMountedRef.current) {
-        if (!data) {
-          setMaterial(null);
-          setError('Material not found.');
-        } else {
-          setMaterial(data);
-          setIsCached(isOffline);
-          setLastUpdated(data.createdAt || data.lastUpdated || null);
-        }
-      }
-    } catch (err) {
-      if (isMountedRef.current) {
-        const message = err instanceof Error ? err.message : 'Unable to load material details.';
-        setError(message);
-      }
-    } finally {
-      if (isMountedRef.current) {
-        setLoading(false);
-      }
-      isFetchingRef.current = false;
-    }
-  }, [userId, isOffline]);
-
-  // Initial load — single authoritative fetch path
-  useEffect(() => {
-    if (!id) return;
-    isMountedRef.current = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadDetail(id);
-    return () => {
-      isMountedRef.current = false;
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
-
-  // Live synchronization for detail view
-  useEffect(() => {
-    if (!id) return;
-
-    const unsubscribe = dataSync.subscribe('materials', (event) => {
-      if (event.action === 'update' && event.payload.id === id) {
-        setMaterial(event.payload);
-      } else if (event.action === 'delete' && event.payload.id === id) {
-        setMaterial(null);
-        setError('Material has been deleted.');
-      } else if (event.action === 'invalidate') {
-        loadDetail(id, true);
-      }
-    });
-
-    return unsubscribe;
-  }, [id, loadDetail]);
-
-  // Revalidate on focus if stale
-  useFocusEffect(
-    useCallback(() => {
-      if (id && dataSync.isStale('materials')) {
-        loadDetail(id, true);
-      }
-    }, [id, loadDetail])
-  );
-
-  const refetch = useCallback(
-    async (isSilent?: boolean) => {
-      if (!id) return;
-      const silent = isSilent ?? (material !== null);
-      await loadDetail(id, silent);
-    },
-    [id, loadDetail, material],
-  );
-
-  return {
-    material,
-    loading,
-    error,
-    isOffline,
-    isCached,
-    lastUpdated,
-    refetch,
-  };
-}
-

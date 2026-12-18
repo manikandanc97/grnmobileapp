@@ -16,8 +16,8 @@ import {
   CheckCircle2,
   Trash2,
   Activity,
-  Layers,
 } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { formatRelativeTime } from '@/lib/dateUtils';
 import { useRouter } from 'expo-router';
 import { safePush } from '@/lib/navigationHistory';
@@ -260,8 +260,8 @@ export default function NotificationsScreen() {
 
                 {Boolean(notification.site_name) && (
                   <View style={styles.siteBadge}>
-                    <Layers size={11} color={Colors.light.textMuted} />
-                    <Text style={styles.siteBadgeText}>
+                    <AppIcon name="sites" size="xs" tone="muted" />
+                    <Text style={styles.siteBadgeText} numberOfLines={1} ellipsizeMode="tail">
                       {notification.site_name}
                     </Text>
                   </View>
@@ -393,9 +393,10 @@ const styles = StyleSheet.create({
   siteBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: Spacing.xs,
     marginTop: 6,
     alignSelf: 'flex-start',
+    maxWidth: '100%',
     backgroundColor: Colors.light.surfaceMuted,
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -403,8 +404,9 @@ const styles = StyleSheet.create({
   },
   siteBadgeText: {
     ...Typography.caption,
-    fontSize: 11,
+    fontWeight: '400',
     color: Colors.light.textMuted,
+    flexShrink: 1,
   },
   deleteButton: {
     padding: 6,

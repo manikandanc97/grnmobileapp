@@ -2,12 +2,20 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { SiteItem } from '@/types/dashboard';
 import { SiteRow } from '@/types/database';
-import { getSitesWithCache, getSitesPage, getSiteById, transformSiteRow, SiteStatusFilter } from '@/services/sites';
+import { getSitesWithCache, getSitesPage, transformSiteRow, SiteStatusFilter } from '@/services/sites';
 import { offlineStorage } from '@/services/offlineStorage';
 import { dataSync } from '@/lib/dataSync';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from './useNetworkStatus';
 import { networkStatus } from '@/services/networkStatus';
+import {
+  computeMatchingSitesCount,
+  matchesSiteFilterAndSearch,
+} from '@/hooks/sites/siteFilterUtils';
+import { useSiteDetails, type UseSiteDetailsResult } from '@/hooks/sites/useSiteDetails';
+
+export { useSiteDetails };
+export type { UseSiteDetailsResult };
 
 export interface UseSitesResult {
   sites: SiteItem[];
@@ -35,39 +43,6 @@ export interface UseSitesOptions {
   searchQuery?: string;
 }
 
-function matchesSiteFilterAndSearch(
-  row: SiteRow,
-  statusFilter?: SiteStatusFilter,
-  searchQuery?: string,
-): boolean {
-  if (statusFilter === 'Active' && (row.status === 'Completed' || row.status === 'On Hold')) return false;
-  if (statusFilter && statusFilter !== 'All' && statusFilter !== 'Active' && row.status !== statusFilter) return false;
-
-  const query = searchQuery?.trim().toLowerCase();
-  if (!query) return true;
-
-  return (
-    row.name.toLowerCase().includes(query) ||
-    row.location.toLowerCase().includes(query) ||
-    (row.type ?? '').toLowerCase().includes(query) ||
-    (row.status ?? '').toLowerCase().includes(query)
-  );
-}
-
-function computeMatchingCount(
-  rows: SiteRow[],
-  statusFilter?: SiteStatusFilter,
-  searchQuery?: string,
-  unfilteredTotalCount?: number,
-  isTruncated?: boolean,
-): number {
-  const isUnfiltered = (!statusFilter || statusFilter === 'All') && !searchQuery?.trim();
-  if (isTruncated && isUnfiltered && typeof unfilteredTotalCount === 'number') {
-    return unfilteredTotalCount;
-  }
-  return rows.filter((row) => matchesSiteFilterAndSearch(row, statusFilter, searchQuery)).length;
-}
-
 export function useSites(options?: UseSitesOptions): UseSitesResult {
   const paginated = options?.paginated ?? false;
   const pageSize = options?.pageSize ?? 20;
@@ -83,7 +58,7 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
   const [rawSites, setRawSites] = useState<SiteRow[]>(initialMem?.data ?? []);
   const [totalCount, setTotalCount] = useState<number | null>(() =>
     initialMem?.data
-      ? computeMatchingCount(
+      ? computeMatchingSitesCount(
           initialMem.data,
           statusFilter,
           searchQuery,
@@ -125,7 +100,7 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
           setRawSites(cached.data);
           setSites(cached.data.map(transformSiteRow));
           setTotalCount(
-            computeMatchingCount(
+            computeMatchingSitesCount(
               cached.data,
               statusFilter,
               searchQuery,
@@ -176,7 +151,7 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
         setRawSites(res.data);
         setSites(res.data.map(transformSiteRow));
         setTotalCount(
-          computeMatchingCount(
+          computeMatchingSitesCount(
             res.data,
             statusFilter,
             searchQuery,
@@ -204,7 +179,6 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
     }
   }, [userId, paginated, pageSize, statusFilter, searchQuery]);
 
-  // Initial load & filter/search change — single authoritative fetch path
   useEffect(() => {
     isMountedRef.current = true;
     nextCursorRef.current = null;
@@ -216,8 +190,6 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
     };
   }, [loadData]);
 
-
-  // Live synchronization subscription
   useEffect(() => {
     const unsubscribe = dataSync.subscribe('sites', (event) => {
       if (event.action === 'create') {
@@ -271,13 +243,12 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
     return unsubscribe;
   }, [loadData, statusFilter, searchQuery]);
 
-  // Intelligent navigation focus revalidation (only if marked stale)
   useFocusEffect(
     useCallback(() => {
       if (dataSync.isStale('sites')) {
         loadData(false, true);
       }
-    }, [loadData])
+    }, [loadData]),
   );
 
   const onRefresh = useCallback(async () => {
@@ -347,149 +318,3 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
     loadMore,
   };
 }
-
-export interface UseSiteDetailsResult {
-  site: SiteItem | null;
-  rawSite: SiteRow | null;
-  loading: boolean;
-  error: string | null;
-  isOffline: boolean;
-  isCached: boolean;
-  lastUpdated: string | null;
-  refetch: (isSilent?: boolean) => Promise<void>;
-}
-
-export function useSiteDetails(
-  id: string | undefined,
-  options?: { enabled?: boolean },
-): UseSiteDetailsResult {
-  const enabled = options?.enabled ?? true;
-  const { userId } = useAuth();
-  const { isOffline } = useNetworkStatus();
-
-  const initialMem = (() => {
-    if (!enabled || !userId || !id) return null;
-    const direct = offlineStorage.getMemory<SiteRow>(userId, `site_${id}`);
-    if (direct?.data) return direct;
-    const list = offlineStorage.getMemory<SiteRow[]>(userId, 'sites_list');
-    const match = list?.data?.find((s) => s.id === id);
-    return match ? { data: match, cachedAt: list!.cachedAt, ownerId: userId } : null;
-  })();
-
-  const [site, setSite] = useState<SiteItem | null>(() =>
-    initialMem?.data ? transformSiteRow(initialMem.data) : null,
-  );
-  const [rawSite, setRawSite] = useState<SiteRow | null>(initialMem?.data ?? null);
-  const [loading, setLoading] = useState<boolean>(Boolean(id) && !initialMem?.data);
-  const [error, setError] = useState<string | null>(id ? null : 'Invalid site ID provided.');
-  const [isCached, setIsCached] = useState<boolean>(Boolean(initialMem?.data));
-  const [lastUpdated, setLastUpdated] = useState<string | null>(initialMem?.cachedAt ?? null);
-
-  const isFetchingRef = useRef(false);
-  const isMountedRef = useRef(true);
-  const hasSiteRef = useRef(Boolean(initialMem?.data));
-
-  const loadDetail = useCallback(async (targetId: string, isSilent = false, forceRefresh = false) => {
-    if (isFetchingRef.current) return;
-    isFetchingRef.current = true;
-
-    if (!isSilent && !hasSiteRef.current) {
-      setLoading(true);
-    }
-    setError(null);
-
-    try {
-      if (forceRefresh) {
-        await networkStatus.refresh();
-      }
-      const data = await getSiteById(targetId, userId);
-      if (isMountedRef.current) {
-        if (!data) {
-          setSite(null);
-          setRawSite(null);
-          hasSiteRef.current = false;
-          setError('Site not found.');
-        } else {
-          setRawSite(data);
-          setSite(transformSiteRow(data));
-          hasSiteRef.current = true;
-          setIsCached(!networkStatus.getNetworkState().isConnected);
-          setLastUpdated(data.updated_at || data.created_at || null);
-        }
-      }
-    } catch (err) {
-      if (isMountedRef.current) {
-        const message = err instanceof Error ? err.message : 'Unable to load site details.';
-        setError(message);
-      }
-    } finally {
-      if (isMountedRef.current) {
-        setLoading(false);
-      }
-      isFetchingRef.current = false;
-    }
-  }, [userId]);
-
-  // Initial load — single authoritative fetch path
-  useEffect(() => {
-    if (!enabled || !id) return;
-    isMountedRef.current = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadDetail(id);
-    return () => {
-      isMountedRef.current = false;
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, enabled]);
-
-  // Live synchronization for detail view
-  useEffect(() => {
-    if (!enabled || !id) return;
-
-    const unsubscribe = dataSync.subscribe('sites', (event) => {
-      if (event.action === 'update' && event.payload.id === id) {
-        setRawSite(event.payload);
-        setSite(transformSiteRow(event.payload));
-      } else if (event.action === 'delete' && event.payload.id === id) {
-        setRawSite(null);
-        setSite(null);
-        setError('Site has been deleted.');
-      } else if (event.action === 'invalidate') {
-        loadDetail(id, true);
-      }
-    });
-
-    return unsubscribe;
-  }, [id, enabled, loadDetail]);
-
-  // Revalidate on focus if stale
-  useFocusEffect(
-    useCallback(() => {
-      if (enabled && id && dataSync.isStale('sites')) {
-        loadDetail(id, true);
-      }
-    }, [enabled, id, loadDetail])
-  );
-
-  const refetch = useCallback(
-    async (silent?: boolean) => {
-      if (!id) return;
-      const shouldBeSilent = silent ?? (site !== null);
-      await loadDetail(id, shouldBeSilent, true);
-    },
-    [id, loadDetail, site],
-  );
-
-  return {
-    site,
-    rawSite,
-    loading: enabled ? loading : false,
-    error,
-    isOffline,
-    isCached,
-    lastUpdated,
-    refetch,
-  };
-}
-
-

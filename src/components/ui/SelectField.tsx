@@ -74,11 +74,14 @@ export function SelectField({
             variant="default"
             className={cn('shrink', selectedOption ? 'text-foreground' : 'text-muted')}
             numberOfLines={1}
+            ellipsizeMode="tail"
           >
             {selectedOption ? selectedOption.label : placeholder}
           </Text>
         </View>
-        <AppIcon name="expand" size={IconSizes.md} tone="muted" />
+        <View className="shrink-0">
+          <AppIcon name="expand" size={IconSizes.md} tone="muted" />
+        </View>
       </Pressable>
 
       <BottomSheetModal
@@ -118,7 +121,12 @@ export function SelectField({
                     {item.label}
                   </Text>
                   {item.sublabel ? (
-                    <Text variant="muted" className="text-foreground-secondary mt-xs">
+                    <Text
+                      variant="muted"
+                      className="font-normal text-muted mt-xs"
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
                       {item.sublabel}
                     </Text>
                   ) : null}

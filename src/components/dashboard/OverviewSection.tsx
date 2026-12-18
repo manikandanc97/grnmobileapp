@@ -108,28 +108,27 @@ export function OverviewSection({
     if (!metricsData) {
       return { value: '—', sub: '—', isError: false, isMuted: true };
     }
-    if (budgetCoverage === 'complete' && remainingBudget !== null) {
+    if (remainingBudget !== null) {
       if (isOverBudget) {
+        const overText = `Over by ${formatCurrency(Math.abs(remainingBudget))}`;
         return {
           value: formatCurrency(remainingBudget),
-          sub: `Over by ${formatCurrency(Math.abs(remainingBudget))}`,
+          sub:
+            unbudgetedCount > 0
+              ? `${overText} • ${unbudgetedCount} unbudgeted`
+              : overText,
           isError: true,
           isMuted: false,
         };
       }
       return {
         value: formatCurrency(remainingBudget),
-        sub: 'Available balance',
+        sub:
+          unbudgetedCount > 0
+            ? `${unbudgetedCount} site${unbudgetedCount === 1 ? '' : 's'} unbudgeted`
+            : 'Available balance',
         isError: false,
         isMuted: false,
-      };
-    }
-    if (budgetCoverage === 'partial') {
-      return {
-        value: '—',
-        sub: `${unbudgetedCount} site${unbudgetedCount === 1 ? '' : 's'} unbudgeted`,
-        isError: false,
-        isMuted: true,
       };
     }
     return {
@@ -138,7 +137,7 @@ export function OverviewSection({
       isError: false,
       isMuted: true,
     };
-  }, [metricsData, budgetCoverage, remainingBudget, isOverBudget, unbudgetedCount]);
+  }, [metricsData, remainingBudget, isOverBudget, unbudgetedCount]);
 
   const statusSlices: DonutChartSlice[] = useMemo(() => {
     return resolvedStatusCounts
@@ -157,7 +156,7 @@ export function OverviewSection({
       { label: 'Total Project Budget', value: formatCurrency(totalBudget) },
       { label: 'Total Expense', value: formatCurrency(totalExpense), operator: '−' },
     ];
-    if (budgetCoverage === 'complete' && remainingBudget !== null) {
+    if (remainingBudget !== null) {
       rows.push({
         label: 'Remaining Budget',
         value: formatCurrency(remainingBudget),
@@ -167,25 +166,28 @@ export function OverviewSection({
     } else {
       rows.push({
         label: 'Remaining Budget',
-        value: budgetCoverage === 'partial' ? `${unbudgetedCount} unbudgeted` : 'Not set',
+        value: 'Not set',
         operator: '=',
         isResult: true,
       });
     }
+    const unbudgetedNote =
+      unbudgetedCount > 0
+        ? ` (${unbudgetedCount} site${unbudgetedCount === 1 ? '' : 's'} unbudgeted)`
+        : '';
     return {
       heading: 'Combined Budget & Utilization',
       formula: 'Remaining Budget = Total Project Budget − Total Expense',
       rows,
       note:
         utilizationPercent !== null
-          ? `Budget Utilization: ${utilizationDisplay} across ${totalProjects} site${totalProjects === 1 ? '' : 's'}.`
-          : `Set budgets on all ${totalProjects} site${totalProjects === 1 ? '' : 's'} to view Remaining Budget.`,
+          ? `Budget Utilization: ${utilizationDisplay} across ${totalProjects} site${totalProjects === 1 ? '' : 's'}${unbudgetedNote}.`
+          : 'Set site budgets to view Remaining Budget and Utilization %.',
     };
   }, [
     metricsData,
     totalBudget,
     totalExpense,
-    budgetCoverage,
     remainingBudget,
     unbudgetedCount,
     utilizationPercent,

@@ -1,25 +1,17 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  deleteSiteAccountEntry,
-  fetchAllSiteAccountLedgerForExport,
   getSiteAccountLedgerPage,
   type SiteAccountLedgerCursor,
   type SiteAccountSummary,
   type UnifiedLedgerItem,
 } from '@/services/siteAccounts';
-import { deleteSiteLabor, getSiteLaborByDate } from '@/services/siteLabor';
 import type { WeeklyLabourSettlementRow } from '@/types/database';
-import {
-  DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS,
-  hasActiveSiteAccountFilters,
-  type FilteredLedgerSummary,
-  type LedgerDateRangeFilter,
-  type LedgerTransactionTypeFilter,
-  type SiteAccountLedgerFilters,
-} from '@/lib/siteAccountsLedger';
+import type { FilteredLedgerSummary } from '@/lib/siteAccountsLedger';
 import { dataSync } from '@/lib/dataSync';
 import { useAuth } from '@/providers/AuthProvider';
 import { toast } from '@/lib/toast';
+import { useSiteAccountFilters } from '@/hooks/accounts/useSiteAccountFilters';
+import { useSiteAccountActions } from '@/hooks/accounts/useSiteAccountActions';
 
 export const ACCOUNTS_PAGE_SIZE = 25;
 
@@ -41,21 +33,20 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
   const [isCached, setIsCached] = useState(false);
   const [cachedAt, setCachedAt] = useState<string | null>(null);
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [transactionType, setTransactionType] = useState<LedgerTransactionTypeFilter>('all');
-  const [dateRange, setDateRange] = useState<LedgerDateRangeFilter>('all');
-  const [customStartDate, setCustomStartDate] = useState<string | null>(null);
-  const [customEndDate, setCustomEndDate] = useState<string | null>(null);
-
-  useEffect(() => {
-    const trimmed = searchQuery.trim();
-    const delay = trimmed ? 180 : 0;
-    const timer = setTimeout(() => {
-      setDebouncedQuery(trimmed);
-    }, delay);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
+  const {
+    searchQuery,
+    setSearchQuery,
+    debouncedQuery,
+    transactionType,
+    dateRange,
+    customStartDate,
+    customEndDate,
+    activeFilters,
+    filtersAreActive,
+    hasActiveFilters,
+    applyFacetFilters,
+    resetFilters,
+  } = useSiteAccountFilters();
 
   const mountedRef = useRef(true);
   const requestVersionRef = useRef(0);
@@ -69,21 +60,6 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
   }, []);
 
   const normalizedSiteId = siteId?.trim() ?? '';
-  const activeFilters: SiteAccountLedgerFilters = useMemo(
-    () => ({
-      query: debouncedQuery,
-      transactionType,
-      dateRange,
-      customStartDate,
-      customEndDate,
-    }),
-    [debouncedQuery, transactionType, dateRange, customStartDate, customEndDate],
-  );
-
-  const filtersAreActive = useMemo(
-    () => hasActiveSiteAccountFilters(activeFilters),
-    [activeFilters],
-  );
 
   const runFetch = useCallback(
     async (options?: { forceRefresh?: boolean; isPullRefresh?: boolean }) => {
@@ -199,11 +175,6 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
     };
   }, [normalizedSiteId, runFetch]);
 
-  const hasActiveFilters = useMemo(
-    () => filtersAreActive || searchQuery.trim().length > 0,
-    [filtersAreActive, searchQuery],
-  );
-
   const filteredSummary: FilteredLedgerSummary | null = useMemo(
     () => (filtersAreActive ? serverFilteredSummary : null),
     [filtersAreActive, serverFilteredSummary],
@@ -271,58 +242,6 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
     filtersAreActive,
   ]);
 
-  const fetchExportEntries = useCallback(
-    async (scope: 'all' | 'filtered') => {
-      if (!normalizedSiteId) {
-        return { entries: [] as UnifiedLedgerItem[], summary: summary ?? null, totalCount: 0 };
-      }
-      if (scope === 'filtered') {
-        return fetchAllSiteAccountLedgerForExport({
-          siteId: normalizedSiteId,
-          userId: userId ?? undefined,
-          searchQuery: debouncedQuery,
-          transactionType,
-          dateRange,
-          customStartDate,
-          customEndDate,
-        });
-      }
-      return fetchAllSiteAccountLedgerForExport({
-        siteId: normalizedSiteId,
-        userId: userId ?? undefined,
-      });
-    },
-    [
-      normalizedSiteId,
-      userId,
-      debouncedQuery,
-      transactionType,
-      dateRange,
-      customStartDate,
-      customEndDate,
-      summary,
-    ],
-  );
-
-  const applyFacetFilters = useCallback(
-    (next: Pick<SiteAccountLedgerFilters, 'transactionType' | 'dateRange' | 'customStartDate' | 'customEndDate'>) => {
-      setTransactionType(next.transactionType);
-      setDateRange(next.dateRange);
-      setCustomStartDate(next.customStartDate);
-      setCustomEndDate(next.customEndDate);
-    },
-    [],
-  );
-
-  const resetFilters = useCallback(() => {
-    setSearchQuery(DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS.query);
-    setDebouncedQuery(DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS.query);
-    setTransactionType(DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS.transactionType);
-    setDateRange(DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS.dateRange);
-    setCustomStartDate(DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS.customStartDate);
-    setCustomEndDate(DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS.customEndDate);
-  }, []);
-
   const refresh = useCallback(async () => {
     await runFetch({ forceRefresh: true, isPullRefresh: true });
   }, [runFetch]);
@@ -333,37 +252,13 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
     await runFetch({ forceRefresh: true });
   }, [runFetch]);
 
-  const deleteEntry = useCallback(
-    async (item: UnifiedLedgerItem) => {
-      if (item.source === 'site_labor_daily') {
-        const record = await getSiteLaborByDate(
-          item.siteId,
-          item.date,
-          userId ?? undefined,
-        );
-        if (!record) {
-          throw new Error('Original daily attendance record could not be found.');
-        }
-        await deleteSiteLabor(
-          record.id,
-          item.siteId,
-          record.work_date,
-          userId ?? undefined,
-        );
-        toast.success(
-          'Attendance Deleted',
-          `Removed daily labour attendance for ${item.date}.`,
-        );
-        await runFetch({ forceRefresh: true });
-        return;
-      }
-
-      await deleteSiteAccountEntry(item, userId ?? undefined);
-      toast.success('Deleted', `"${item.description}" removed from accounts.`);
-      await runFetch({ forceRefresh: true });
-    },
-    [userId, runFetch],
-  );
+  const { fetchExportEntries, deleteEntry } = useSiteAccountActions({
+    normalizedSiteId,
+    userId,
+    summary,
+    filters: activeFilters,
+    runFetch,
+  });
 
   const allocatedAdvanceIds = useMemo(
     () => new Set(allocatedAdvanceIdList),

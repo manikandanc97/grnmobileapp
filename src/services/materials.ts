@@ -1,44 +1,44 @@
 import { supabase } from '@/lib/supabase';
-import { MaterialMovementRow } from '@/types/database';
 import { formatDatabaseError } from '@/lib/errorHandler';
 import { MaterialCategory, MaterialItem } from '@/types/dashboard';
 import { dataSync } from '@/lib/dataSync';
 import { bumpMutationEpoch, invalidateRequestCache } from '@/lib/requestCache';
 import { calculateMaterialCost } from '@/lib/finance';
 import { createNotification } from './notifications';
-import { offlineStorage } from './offlineStorage';
-import { offlineQueue, generateUUID } from './offlineQueue';
+import { generateUUID } from '@/lib/uuid';
+import { normalizeMaterialCategory } from '@/lib/materialStockCalculations';
+import { offlineQueue } from './offlineQueue';
 import { networkStatus } from './networkStatus';
 import {
   type CreateMaterialParams,
   type MaterialInsert,
   type MaterialUpdate,
-  getMaterialsWithCache,
   removeMaterialFromOfflineCaches,
   resolveUserId,
   transformMaterialRow,
   upsertMaterialInOfflineCaches,
 } from './materialQueries';
-import { getMaterialMovements } from './materialMovements';
+import {
+  findExistingMaterialRaw,
+  validateMaterialUpdateAgainstStock,
+} from './materialValidation';
 
-export function normalizeMaterialCategory(raw: string): string {
-  const normalized = String(raw ?? '')
-    .replace(/[\u0000-\u001F\u007F]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!normalized || normalized.length < 2) {
-    throw new Error('Material category must be at least 2 characters.');
-  }
-  if (normalized.length > 40) {
-    throw new Error('Material category must be 40 characters or less.');
-  }
-  return normalized;
-}
-
+export { normalizeMaterialCategory };
 export * from './materialQueries';
 export * from './materialMovements';
 
-export async function createMaterial(params: CreateMaterialParams, userId?: string): Promise<MaterialItem> {
+function isNetworkError(err: any): boolean {
+  return Boolean(
+    err?.message?.includes('Network request failed') ||
+      err?.message?.includes('Failed to fetch') ||
+      err?.message?.includes('timeout'),
+  );
+}
+
+export async function createMaterial(
+  params: CreateMaterialParams,
+  userId?: string,
+): Promise<MaterialItem> {
   const currentUserId = await resolveUserId(userId);
   const normalizedCategory = normalizeMaterialCategory(params.category) as MaterialCategory;
   if (!Number.isFinite(params.quantity) || params.quantity < 0) {
@@ -73,9 +73,7 @@ export async function createMaterial(params: CreateMaterialParams, userId?: stri
     ...(params.created_at ? { created_at: params.created_at } : {}),
   };
 
-  const isConnected = networkStatus.getNetworkState().isConnected;
-
-  if (!isConnected && currentUserId) {
+  const enqueueOptimisticCreate = async (): Promise<MaterialItem> => {
     const optimisticRow: any = {
       ...insertPayload,
       id: materialId,
@@ -103,6 +101,11 @@ export async function createMaterial(params: CreateMaterialParams, userId?: stri
 
     dataSync.notify({ entity: 'materials', action: 'create', payload: transformed });
     return transformed;
+  };
+
+  const isConnected = networkStatus.getNetworkState().isConnected;
+  if (!isConnected && currentUserId) {
+    return enqueueOptimisticCreate();
   }
 
   try {
@@ -144,180 +147,10 @@ export async function createMaterial(params: CreateMaterialParams, userId?: stri
 
     return created;
   } catch (err: any) {
-    const isNetwork =
-      err?.message?.includes('Network request failed') ||
-      err?.message?.includes('Failed to fetch') ||
-      err?.message?.includes('timeout');
-
-    if (isNetwork && currentUserId) {
-      const optimisticRow: any = {
-        ...insertPayload,
-        id: materialId,
-        owner_id: currentUserId,
-        created_at: params.created_at || new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        last_updated: new Date().toISOString(),
-        sites: { name: 'Site' },
-      };
-
-      await offlineQueue.enqueue({
-        owner_id: currentUserId,
-        entity_type: 'materials',
-        entity_id: materialId,
-        operation_type: 'create',
-        payload: insertPayload,
-        parent_id: params.site_id,
-      });
-
-      const transformed = transformMaterialRow(optimisticRow);
-
-      await upsertMaterialInOfflineCaches(currentUserId, optimisticRow);
-      invalidateRequestCache('materials_');
-      invalidateRequestCache('dashboard_');
-
-      dataSync.notify({ entity: 'materials', action: 'create', payload: transformed });
-      return transformed;
+    if (isNetworkError(err) && currentUserId) {
+      return enqueueOptimisticCreate();
     }
-
     throw new Error(formatDatabaseError(err, 'Failed to create new material.'));
-  }
-}
-
-async function findExistingMaterialRaw(id: string, userId: string, siteId?: string): Promise<any | null> {
-  if (userId) {
-    const single = await offlineStorage.get<any>(userId, `material_${id}`);
-    if (single?.data) return single.data;
-
-    const listKeys = siteId ? [`materials_${siteId}`, 'materials_all'] : ['materials_all'];
-    for (const key of listKeys) {
-      const listCached = await offlineStorage.get<any[]>(userId, key);
-      const found = listCached?.data?.find((item) => item?.id === id);
-      if (found) return found;
-    }
-  }
-
-  if (networkStatus.getNetworkState().isConnected) {
-    try {
-      const { data, error } = await supabase
-        .from('materials')
-        .select('*, sites!inner(name, deleted_at)')
-        .eq('id', id)
-        .is('deleted_at', null)
-        .maybeSingle();
-      if (!error && data) {
-        if (userId) {
-          await offlineStorage.set(userId, `material_${id}`, data);
-        }
-        return data;
-      }
-    } catch {
-      // Fall through to null if unavailable
-    }
-  }
-  return null;
-}
-
-async function validateMaterialUpdateAgainstStock(
-  id: string,
-  existingRaw: any,
-  params: Partial<CreateMaterialParams>,
-  userId: string,
-): Promise<void> {
-  if (!existingRaw) return;
-  const existing = transformMaterialRow(existingRaw);
-  const nextSiteId = params.site_id ?? existing.siteId;
-  const nextName = params.name !== undefined ? params.name.trim() : existing.name;
-  const nextUnit = params.unit ?? existing.unit;
-  const nextQty = params.quantity !== undefined ? params.quantity : existing.quantity;
-  const nextUsed = params.used !== undefined ? params.used : existing.used;
-  const nextReceived =
-    params.received !== undefined
-      ? params.received
-      : params.quantity !== undefined && existing.received === existing.quantity
-        ? params.quantity
-        : existing.received;
-
-  if (nextUsed > nextQty + nextReceived) {
-    throw new Error(
-      `Used quantity (${nextUsed} ${nextUnit}) cannot exceed total stock (${nextQty + nextReceived} ${nextUnit}).`,
-    );
-  }
-
-  const sameGroup =
-    nextSiteId === existing.siteId &&
-    nextName.trim().toLowerCase() === existing.name.trim().toLowerCase() &&
-    nextUnit.trim().toLowerCase() === existing.unit.trim().toLowerCase();
-
-  const qtyReduced = nextQty < existing.quantity;
-  const usedIncreased = nextUsed > existing.used;
-
-  if (!qtyReduced && !usedIncreased && sameGroup) {
-    return;
-  }
-
-  let siteMaterials: MaterialItem[] = [];
-  let siteMovements: MaterialMovementRow[] = [];
-  const [matsRes, mvsRes] = await Promise.all([
-    getMaterialsWithCache(existing.siteId, userId, true),
-    getMaterialMovements(existing.siteId, userId, true, true),
-  ]);
-  if (!matsRes || !Array.isArray(matsRes.data) || !Array.isArray(mvsRes)) {
-    throw new Error('Unable to verify current stock levels. Please check your connection and try again.');
-  }
-  siteMaterials = matsRes.data;
-  siteMovements = mvsRes;
-
-  const normName = existing.name.trim().toLowerCase();
-  const normUnit = existing.unit.trim().toLowerCase();
-
-  let otherPurchased = 0;
-  let otherLegacyUsed = 0;
-  for (const m of siteMaterials) {
-    if (m.id === id) continue;
-    if (
-      m.siteId === existing.siteId &&
-      m.name.trim().toLowerCase() === normName &&
-      m.unit.trim().toLowerCase() === normUnit
-    ) {
-      otherPurchased += Number.isFinite(Number(m.quantity)) ? Number(m.quantity) : 0;
-      otherLegacyUsed += Number.isFinite(Number(m.used)) ? Number(m.used) : 0;
-    }
-  }
-
-  let mvUsed = 0;
-  let mvAdded = 0;
-  for (const mv of siteMovements) {
-    if (
-      mv.site_id === existing.siteId &&
-      mv.material_name.trim().toLowerCase() === normName &&
-      mv.unit.trim().toLowerCase() === normUnit
-    ) {
-      const q = Number(mv.quantity);
-      const safeQ = Number.isFinite(q) ? q : 0;
-      if (mv.movement_type === 'USAGE') {
-        mvUsed += safeQ;
-      } else if (mv.movement_type === 'RETURN' || mv.movement_type === 'ADJUSTMENT') {
-        mvAdded += safeQ;
-      }
-    }
-  }
-
-  if (sameGroup) {
-    const netStock = otherPurchased + nextQty + mvAdded - (otherLegacyUsed + nextUsed + mvUsed);
-    if (netStock < 0) {
-      const totalUsed = otherLegacyUsed + nextUsed + mvUsed;
-      const minQty = Math.max(0, totalUsed - (otherPurchased + mvAdded));
-      throw new Error(
-        `Cannot reduce quantity below ${minQty} ${existing.unit} because ${totalUsed} ${existing.unit} have already been used.`,
-      );
-    }
-  } else {
-    const remainingOldGroup = otherPurchased + mvAdded - (otherLegacyUsed + mvUsed);
-    if (remainingOldGroup < 0) {
-      throw new Error(
-        `Cannot move or rename ${existing.name} because recorded usage exceeds the remaining stock at this site.`,
-      );
-    }
   }
 }
 
@@ -451,13 +284,11 @@ export async function updateMaterial(
 
 export async function softDeleteMaterial(id: string, userId?: string): Promise<void> {
   const currentUserId = await resolveUserId(userId);
-  const existingRaw = currentUserId
-    ? await findExistingMaterialRaw(id, currentUserId)
-    : null;
+  const existingRaw = currentUserId ? await findExistingMaterialRaw(id, currentUserId) : null;
   const siteId = existingRaw?.site_id;
   const isConnected = networkStatus.getNetworkState().isConnected;
 
-  if (!isConnected && currentUserId) {
+  const enqueueAndCleanupOfflineDelete = async () => {
     bumpMutationEpoch(currentUserId, 'materials');
     const cancelledLocal = await offlineQueue.cancelUnsyncedEntity(currentUserId, 'materials', id);
     if (!cancelledLocal) {
@@ -474,6 +305,10 @@ export async function softDeleteMaterial(id: string, userId?: string): Promise<v
     invalidateRequestCache('materials_', currentUserId);
     invalidateRequestCache('dashboard_', currentUserId);
     dataSync.notify({ entity: 'materials', action: 'delete', payload: { id } });
+  };
+
+  if (!isConnected && currentUserId) {
+    await enqueueAndCleanupOfflineDelete();
     return;
   }
 
@@ -500,32 +335,11 @@ export async function softDeleteMaterial(id: string, userId?: string): Promise<v
 
     dataSync.notify({ entity: 'materials', action: 'delete', payload: { id } });
   } catch (err: any) {
-    const isNetwork =
-      err?.message?.includes('Network request failed') ||
-      err?.message?.includes('Failed to fetch') ||
-      err?.message?.includes('timeout');
-
-    if (isNetwork && currentUserId) {
-      bumpMutationEpoch(currentUserId, 'materials');
-      const cancelledLocal = await offlineQueue.cancelUnsyncedEntity(currentUserId, 'materials', id);
-      if (!cancelledLocal) {
-        await offlineQueue.enqueue({
-          owner_id: currentUserId,
-          entity_type: 'materials',
-          entity_id: id,
-          operation_type: 'delete',
-          payload: {},
-          parent_id: siteId,
-        });
-      }
-      await removeMaterialFromOfflineCaches(currentUserId, id, siteId);
-      invalidateRequestCache('materials_', currentUserId);
-      invalidateRequestCache('dashboard_', currentUserId);
-      dataSync.notify({ entity: 'materials', action: 'delete', payload: { id } });
+    if (isNetworkError(err) && currentUserId) {
+      await enqueueAndCleanupOfflineDelete();
       return;
     }
 
     throw new Error(formatDatabaseError(err, 'Failed to delete material.'));
   }
 }
-

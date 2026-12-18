@@ -2,12 +2,13 @@ import React from 'react';
 import { Pressable, View } from 'react-native';
 import { Text } from '@/components/primitives/text';
 import { AppIcon } from '@/components/ui/AppIcon';
+import { MetadataItem } from '@/components/ui/MetadataItem';
 import { Money } from '@/components/ui/Money';
 import { IconSizes } from '@/constants/theme';
 import { formatDate, parseSafeDate } from '@/lib/dateUtils';
 import type { ReportListItem, SmartSearchEntry } from '@/lib/smartSearch';
 
-export function formatShortDate(dateStr: string): string {
+function formatShortDate(dateStr: string): string {
   const trimmed = (dateStr ?? '').trim();
   if (!trimmed) return '—';
   const parsed = parseSafeDate(trimmed);
@@ -83,25 +84,15 @@ export function SmartSearchResultRow({
           {entry.description}
         </Text>
 
-        <View className="flex-row items-start gap-xs">
-          <AppIcon name="location" size={IconSizes.xs} tone="brand" />
-          <Text className="text-caption font-semibold text-brand flex-1">
-            {entry.siteName}
-          </Text>
-        </View>
+        <MetadataItem icon="location" text={entry.siteName} />
 
         {hasMeta ? (
-          <View className="flex-row flex-wrap items-center gap-x-sm gap-y-0.5">
+          <View className="flex-row flex-wrap items-center gap-x-sm gap-y-0.5 min-w-0">
             {entry.sellerName ? (
-              <View className="flex-row items-center gap-xs shrink min-w-0">
-                <AppIcon name="supplier" size={IconSizes.xs} tone="secondary" />
-                <Text className="text-caption text-foreground-secondary shrink" numberOfLines={1}>
-                  {entry.sellerName}
-                </Text>
-              </View>
+              <MetadataItem icon="supplier" text={entry.sellerName} />
             ) : null}
             {quantityLabel ? (
-              <Text className="text-caption text-foreground-secondary shrink-0">
+              <Text className="text-caption font-normal text-muted shrink-0">
                 {entry.sellerName ? `· ${quantityLabel}` : quantityLabel}
               </Text>
             ) : null}

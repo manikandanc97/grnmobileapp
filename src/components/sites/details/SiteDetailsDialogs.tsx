@@ -1,70 +1,53 @@
 import React from 'react';
-import { Modal, Pressable, View } from 'react-native';
-import DateTimePicker from 'react-native-ui-datepicker';
-import dayjs from 'dayjs';
-import { CheckCircle2, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
+import { View } from 'react-native';
+import { CheckCircle2 } from 'lucide-react-native';
 import { Text } from '@/components/primitives/text';
 import { AppIcon } from '@/components/ui/AppIcon';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { DialogModal } from '@/components/ui/DialogModal';
 import { useTheme } from '@/hooks/use-theme';
-import { cn } from '@/lib/utils';
 import { SiteItem, MaterialItem } from '@/types/dashboard';
 import { ExpenseWithSite } from '@/services/expenses';
 import { CashTransactionRow } from '@/services/cashBook';
 import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
 import type { SiteLaborDailyRow } from '@/types/database';
 import { formatCurrency } from '@/lib/finance';
-import {
-  getTodayLocalDateStr,
-  getYesterdayLocalDateStr,
-  formatDateHuman,
-  formatDateDisplay,
-} from '@/lib/dateUtils';
+import { formatDateHuman, formatDateDisplay } from '@/lib/dateUtils';
 import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
-import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
-import { SiteImageActionSheet } from '@/components/sites/SiteImageActionSheet';
-import { datePickerStyles } from '@/constants/datePickerTheme';
-import { ButtonTokens, IconSizes } from '@/constants/theme';
+import { SiteDatePickerModal } from '@/components/sites/details/SiteDatePickerModal';
+import { SitePhotoDialogs } from '@/components/sites/details/SitePhotoDialogs';
+import { IconSizes } from '@/constants/theme';
 
 interface SiteDetailsDialogsProps {
   site: SiteItem;
   selectedDate: string;
   onSelectDate: (date: string) => void;
-  // Delete material
   materialToDelete: MaterialItem | null;
   isDeletingMaterial: boolean;
   onConfirmDeleteMaterial: () => void;
   onCancelDeleteMaterial: () => void;
-  // Delete expense
   expenseToDelete: ExpenseWithSite | null;
   isDeletingExpense: boolean;
   onConfirmDeleteExpense: () => void;
   onCancelDeleteExpense: () => void;
-  // Delete site account entry
   accountEntryToDelete?: UnifiedLedgerItem | null;
   isDeletingAccountEntry?: boolean;
   onConfirmDeleteAccountEntry?: () => void;
   onCancelDeleteAccountEntry?: () => void;
-  // Delete cash transaction
   cashToDelete?: CashTransactionRow | null;
   isDeletingCash?: boolean;
   onConfirmDeleteCash?: () => void;
   onCancelDeleteCash?: () => void;
-  // Delete role
   roleToDelete: { key: string; label: string } | null;
   isDeletingRole: boolean;
   onConfirmDeleteRole: () => void;
   onCancelDeleteRole: () => void;
-  // Delete daily labor attendance record
   laborToDelete?: SiteLaborDailyRow | null;
   isDeletingLabor?: boolean;
   onConfirmDeleteLabor?: () => void;
   onCancelDeleteLabor?: () => void;
-  // Delete site
   showConfirmDelete: boolean;
   isDeletingSite: boolean;
   onConfirmDeleteSite: () => void;
@@ -72,20 +55,16 @@ interface SiteDetailsDialogsProps {
   showDeleteSuccess: boolean;
   deletedSiteName: string;
   onCloseDeleteSuccess: () => void;
-  // Errors
   attendanceError: string | null;
   onCloseAttendanceError: () => void;
   deleteError: string | null;
   onCloseDeleteError: () => void;
-  // Complete site
   showCompleteConfirm: boolean;
   isUpdatingStatus: boolean;
   onCloseCompleteConfirm: () => void;
   onConfirmCompleteSite: () => void;
-  // Date picker
   showDatePickerModal: boolean;
   onCloseDatePicker: () => void;
-  // Photo sheet & preview
   photoSheetVisible: boolean;
   onClosePhotoSheet: () => void;
   onTakePhoto: () => void;
@@ -157,8 +136,6 @@ export function SiteDetailsDialogs({
   onClosePhotoPreview,
 }: SiteDetailsDialogsProps) {
   const theme = useTheme();
-  const todayStr = getTodayLocalDateStr();
-  const yesterdayStr = getYesterdayLocalDateStr();
 
   return (
     <>
@@ -253,16 +230,6 @@ export function SiteDetailsDialogs({
       )}
 
       <ConfirmDeleteDialog
-        visible={showRemovePhotoConfirm}
-        title="Remove Site Photo?"
-        message="This will remove the cover photo for this site."
-        confirmText="Remove"
-        loading={isRemovingPhoto}
-        onConfirm={onConfirmRemovePhoto}
-        onCancel={onCancelRemovePhoto}
-      />
-
-      <ConfirmDeleteDialog
         visible={showConfirmDelete}
         title="Delete Site?"
         message={`Are you sure you want to delete "${site.name}"?\nAll related site information will be safely preserved in history, but will no longer appear in the active project list.`}
@@ -331,124 +298,27 @@ export function SiteDetailsDialogs({
         </View>
       </DialogModal>
 
-      <BottomSheetModal
+      <SiteDatePickerModal
         visible={showDatePickerModal}
-        title="Select Site Date"
-        subtitle={formatDateDisplay(selectedDate)}
+        selectedDate={selectedDate}
+        onSelectDate={onSelectDate}
         onClose={onCloseDatePicker}
-        closeAccessibilityLabel="Close date picker"
-        maxHeight="85%"
-        keyboardAware={false}
-      >
-        <View className="py-sm">
-          <DateTimePicker
-            mode="single"
-            date={dayjs(selectedDate).toDate()}
-            maxDate={dayjs().toDate()}
-            styles={datePickerStyles}
-            components={{
-              IconNext: <ChevronRight size={18} color={theme.text} />,
-              IconPrev: <ChevronLeft size={18} color={theme.text} />,
-            }}
-            onChange={(params: any) => {
-              if (params.date) {
-                const chosen = dayjs(params.date).format('YYYY-MM-DD');
-                onSelectDate(chosen > todayStr ? todayStr : chosen);
-                onCloseDatePicker();
-              }
-            }}
-          />
-        </View>
+      />
 
-        <View className="flex-row items-center justify-end gap-sm pt-sm border-t border-border-subtle">
-          <Pressable
-            className={cn(
-              'px-smd py-1.5 rounded-full border',
-              selectedDate === todayStr
-                ? 'bg-brand-bg border-brand'
-                : 'bg-surface-muted border-border'
-            )}
-            onPress={() => {
-              onSelectDate(todayStr);
-              onCloseDatePicker();
-            }}
-          >
-            <Text
-              variant="muted"
-              className={cn(
-                'font-semibold',
-                selectedDate === todayStr ? 'text-brand font-bold' : 'text-foreground-secondary'
-              )}
-            >
-              Today
-            </Text>
-          </Pressable>
-
-          <Pressable
-            className={cn(
-              'px-smd py-1.5 rounded-full border',
-              selectedDate === yesterdayStr
-                ? 'bg-brand-bg border-brand'
-                : 'bg-surface-muted border-border'
-            )}
-            onPress={() => {
-              onSelectDate(yesterdayStr);
-              onCloseDatePicker();
-            }}
-          >
-            <Text
-              variant="muted"
-              className={cn(
-                'font-semibold',
-                selectedDate === yesterdayStr ? 'text-brand font-bold' : 'text-foreground-secondary'
-              )}
-            >
-              Yesterday
-            </Text>
-          </Pressable>
-
-          <Button
-            title="Cancel"
-            variant="ghost"
-            size="compact"
-            icon={<AppIcon name="close" size={ButtonTokens.compactIconSize} tone="brand" />}
-            onPress={onCloseDatePicker}
-          />
-        </View>
-      </BottomSheetModal>
-
-      <SiteImageActionSheet
-        visible={photoSheetVisible}
-        hasImage={Boolean(site.coverImagePath || site.imageUrl)}
-        onClose={onClosePhotoSheet}
+      <SitePhotoDialogs
+        site={site}
+        photoSheetVisible={photoSheetVisible}
+        onClosePhotoSheet={onClosePhotoSheet}
         onTakePhoto={onTakePhoto}
         onChooseGallery={onChooseGallery}
         onRemovePhoto={onRemovePhoto}
+        showRemovePhotoConfirm={showRemovePhotoConfirm}
+        isRemovingPhoto={isRemovingPhoto}
+        onConfirmRemovePhoto={onConfirmRemovePhoto}
+        onCancelRemovePhoto={onCancelRemovePhoto}
+        photoPreviewVisible={photoPreviewVisible}
+        onClosePhotoPreview={onClosePhotoPreview}
       />
-
-      <Modal
-        visible={photoPreviewVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={onClosePhotoPreview}
-      >
-        <View className="flex-1 bg-black/90 justify-center items-center p-md">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close full screen preview"
-            onPress={onClosePhotoPreview}
-            className="absolute top-12 right-5 w-11 h-11 rounded-full bg-white/15 items-center justify-center z-10"
-          >
-            <X size={24} color={theme.onPrimary} />
-          </Pressable>
-          <SiteCoverImage
-            coverImagePath={site.coverImagePath}
-            fallbackUrl={site.imageUrl}
-            contentFit="contain"
-            containerStyle={{ width: '100%', height: '75%' }}
-          />
-        </View>
-      </Modal>
     </>
   );
 }

@@ -1,42 +1,23 @@
 import React, { useCallback } from 'react';
-import {
-  FlatList,
-  Pressable,
-  RefreshControl,
-  View,
-} from 'react-native';
+import { FlatList, RefreshControl, View } from 'react-native';
 import { AppIcon } from '@/components/ui/AppIcon';
-import { getWorkGroupIcon } from '@/constants/icons';
 import { IconSizes } from '@/constants/theme';
 import { Card } from '@/components/primitives/card';
-import { Text } from '@/components/primitives/text';
-import { Button } from '@/components/ui/Button';
-import { Money } from '@/components/ui/Money';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { WeeklySalarySkeleton } from '@/components/skeletons/CoreScreenSkeletons';
-import { HelpInfoButton } from '@/components/help/HelpInfoButton';
-import type { HelpCalculationData } from '@/types/help';
 import { WeeklySalarySettingsSheet } from '@/components/labor/WeeklySalarySettingsSheet';
 import { WeeklySalaryExportSheet } from '@/components/labor/WeeklySalaryExportSheet';
 import { useTheme } from '@/hooks/use-theme';
 import { useSiteWeeklySalary } from '@/hooks/useSiteWeeklySalary';
 import type { SiteLaborDailyRow } from '@/services/siteLabor';
 import type { WeeklyLabourSettlementRow } from '@/types/database';
-import {
-  WEEKDAY_FULL_NAMES,
-  formatDayDateLabel,
-  formatMonthYearLabel,
-  formatShortDate,
-  getDailyCategoryBreakdowns,
-  getWeeklySummaryDisplayRows,
-  getWorkGroupCardDisplayState,
-  type TradeFilter,
-} from '@/lib/weeklySalaryCalculations';
+import { formatShortDate } from '@/lib/weeklySalaryCalculations';
 import { formatLocalDateStr } from '@/lib/dateUtils';
-import { formatCurrency, roundCurrency, sumCurrency } from '@/lib/finance';
-import { cn } from '@/lib/utils';
 import { WeeklySalaryConfirmPaySheet } from './WeeklySalaryConfirmPaySheet';
+import { WeeklySalaryPeriodControls } from './WeeklySalaryPeriodControls';
+import { WeeklySalaryWorkGroupCard } from './WeeklySalaryWorkGroupCard';
+import { WeeklySalarySummaryCard } from './WeeklySalarySummaryCard';
 
 interface SiteWeeklySalaryViewProps {
   siteId: string;
@@ -60,105 +41,6 @@ const WEEKLY_LIST_ROWS: readonly WeeklyListRow[] = [
   { id: '__sticky_controls__', type: 'sticky-controls' },
   { id: '__weekly_body__', type: 'weekly-body' },
 ];
-
-function SalarySummaryGrid({
-  grossWages,
-  advancesDeducted,
-  previouslyPaid,
-  netSalary,
-  excessAdvance,
-  className,
-}: {
-  grossWages: number;
-  advancesDeducted: number;
-  previouslyPaid: number;
-  netSalary: number;
-  excessAdvance: number;
-  className?: string;
-}) {
-  const hasAdvance = advancesDeducted > 0;
-  const cardState = getWorkGroupCardDisplayState({
-    grossWages,
-    advancesDeducted,
-    previouslyPaid,
-    netSalary,
-    excessAdvance,
-  });
-
-  const outcomeBgClass =
-    cardState.status === 'fully_paid'
-      ? 'bg-success-bg/60'
-      : cardState.status === 'covered_by_advances'
-        ? 'bg-surface-muted'
-        : 'bg-primary-bg/60';
-  const outcomeLabelClass =
-    cardState.status === 'fully_paid'
-      ? 'text-success font-semibold'
-      : cardState.status === 'covered_by_advances'
-        ? 'text-foreground-secondary font-semibold'
-        : 'text-primary font-semibold';
-  const outcomeAmountClass =
-    cardState.status === 'fully_paid'
-      ? 'text-success font-bold'
-      : 'text-primary font-bold';
-
-  return (
-    <View
-      className={cn(
-        'flex-row items-stretch bg-surface-muted rounded-md border border-border-subtle overflow-hidden',
-        className,
-      )}
-    >
-      <View className="flex-1 min-w-0 px-smd py-sm border-r border-border-subtle">
-        <Text className="text-label text-foreground-secondary" numberOfLines={1}>
-          Total Wages
-        </Text>
-        <Money
-          amount={grossWages}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.8}
-          className="text-financial-small font-bold text-heading mt-0.5"
-        />
-      </View>
-
-      {hasAdvance ? (
-        <View className="flex-1 min-w-0 px-smd py-sm border-r border-border-subtle items-center">
-          <Text className="text-label text-foreground-secondary" numberOfLines={1}>
-            Advance Deducted
-          </Text>
-          <Money
-            amount={advancesDeducted}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-            className="text-financial-small font-bold text-error mt-0.5"
-          />
-        </View>
-      ) : null}
-
-      <View className={cn('flex-1 min-w-0 px-smd py-sm items-end justify-center', outcomeBgClass)}>
-        <Text className={cn('text-label', outcomeLabelClass)} numberOfLines={1}>
-          {cardState.outcomeLabel}
-        </Text>
-        {cardState.outcomeAmount !== null ? (
-          <Money
-            amount={cardState.outcomeAmount}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.8}
-            className={cn('text-financial-small mt-0.5', outcomeAmountClass)}
-          />
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
-function renderWorkGroupIcon(key: string, label?: string) {
-  const IconComponent = getWorkGroupIcon(label || key);
-  return <AppIcon icon={IconComponent} size={IconSizes.sm} tone="brand" />;
-}
 
 export function SiteWeeklySalaryView({
   siteId,
@@ -252,146 +134,29 @@ export function SiteWeeklySalaryView({
         </View>
       ) : (
         <View className="gap-smd">
-          {/* Month Navigation + Settings Icon */}
-          <View className="flex-row items-center gap-sm">
-            <View className="flex-1 flex-row items-center bg-surface rounded-md border border-border min-h-touch-min px-xs">
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Previous month"
-                hitSlop={6}
-                onPress={() => shiftMonth(-1)}
-                className="w-10 h-10 items-center justify-center rounded-sm active:opacity-pressed"
-              >
-                <AppIcon name="prev" size={IconSizes.md} tone="brand" />
-              </Pressable>
-              <View className="flex-1 flex-row items-center justify-center gap-xs min-w-0 px-xs">
-                <Text className="text-secondary font-bold text-heading" numberOfLines={1}>
-                  {formatMonthYearLabel(selectedYear, selectedMonth)}
-                </Text>
-                {isCurrentMonth ? (
-                  <View className="bg-brand-bg px-sm py-0.5 rounded-full">
-                    <Text className="text-label font-bold text-brand">Current</Text>
-                  </View>
-                ) : null}
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Next month"
-                hitSlop={6}
-                onPress={() => shiftMonth(1)}
-                className="w-10 h-10 items-center justify-center rounded-sm active:opacity-pressed"
-              >
-                <AppIcon name="next" size={IconSizes.md} tone="brand" />
-              </Pressable>
-            </View>
+          <WeeklySalaryPeriodControls
+            selectedYear={selectedYear}
+            selectedMonth={selectedMonth}
+            isCurrentMonth={isCurrentMonth}
+            monthWeeks={monthWeeks}
+            selectedWeekNumber={selectedWeek?.weekNumber}
+            fromDate={fromDate}
+            toDate={toDate}
+            weekDaysCount={weekDates.length}
+            grossWages={advanceSummary.grossWages}
+            advancesDeducted={advanceSummary.advancesDeducted}
+            previouslyPaid={advanceSummary.previouslyPaid}
+            payableTotal={payableTotal}
+            excessAdvance={advanceSummary.excessAdvance}
+            salaryButtonStatusLabel={salaryButtonState.label}
+            onShiftMonth={shiftMonth}
+            onOpenSettings={() => setSettingsSheetOpen(true)}
+            onSelectWeek={(weekNumber) => {
+              setSelectedWeekNumber(weekNumber);
+              setExpandedGroups({});
+            }}
+          />
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Weekly salary settings"
-              onPress={() => setSettingsSheetOpen(true)}
-              className="w-12 min-h-touch-min rounded-md bg-surface border border-border items-center justify-center active:opacity-pressed shrink-0"
-            >
-              <AppIcon name="settings" size={IconSizes.md} tone="brand" />
-            </Pressable>
-          </View>
-
-          {/* Compact Equal-Width Week Selectors */}
-          <View className="flex-row items-stretch gap-xs">
-            {monthWeeks.map((wk) => {
-              const isSelected = wk.weekNumber === selectedWeek?.weekNumber;
-              return (
-                <Pressable
-                  key={wk.weekNumber}
-                  accessibilityRole="button"
-                  accessibilityLabel={wk.label}
-                  accessibilityState={{ selected: isSelected }}
-                  onPress={() => {
-                    setSelectedWeekNumber(wk.weekNumber);
-                    setExpandedGroups({});
-                  }}
-                  className={cn(
-                    'flex-1 min-w-0 min-h-touch-min py-xs px-xs rounded-md border items-center justify-center active:opacity-pressed',
-                    isSelected
-                      ? 'bg-primary border-primary'
-                      : 'bg-surface border-border',
-                  )}
-                >
-                  <Text
-                    numberOfLines={1}
-                    className={cn(
-                      'text-label font-medium',
-                      isSelected ? 'text-on-primary/80' : 'text-foreground-secondary',
-                    )}
-                  >
-                    Week
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    className={cn(
-                      'text-card-title font-bold leading-tight',
-                      isSelected ? 'text-on-primary' : 'text-heading',
-                    )}
-                  >
-                    {wk.weekNumber}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {/* Selected Date Range */}
-          {fromDate && toDate ? (
-            <View className="flex-row items-center justify-between bg-surface-muted rounded-sm px-smd py-xs border border-border-subtle">
-              <View className="flex-row items-center gap-sm">
-                <AppIcon name="calendar" size={IconSizes.sm} tone="brand" />
-                <Text className="text-caption font-semibold text-heading">
-                  {formatShortDate(fromDate)} – {formatShortDate(toDate)}
-                </Text>
-              </View>
-              <View className="flex-row items-center gap-xs">
-                <View className="bg-surface px-sm py-0.5 rounded-full border border-border-subtle">
-                  <Text className="text-label font-semibold text-foreground-secondary">
-                    {weekDates.length} {weekDates.length === 1 ? 'day' : 'days'}
-                  </Text>
-                </View>
-                <HelpInfoButton
-                  helpId="salary.weekly_overview"
-                  calculation={
-                    {
-                      heading: 'Weekly Salary Breakdown',
-                      formula: 'Salary to Pay = max(0, Total Wages − Advance Deducted − Salary Paid)',
-                      rows: [
-                        { label: 'Total Wages', value: formatCurrency(advanceSummary.grossWages) },
-                        {
-                          label: 'Advance Deducted',
-                          value: formatCurrency(advanceSummary.advancesDeducted),
-                          operator: '−',
-                        },
-                        {
-                          label: 'Salary Paid',
-                          value: formatCurrency(advanceSummary.previouslyPaid),
-                          operator: '−',
-                        },
-                        {
-                          label: 'Salary to Pay',
-                          value: formatCurrency(payableTotal),
-                          operator: '=',
-                          isResult: true,
-                        },
-                      ],
-                      note:
-                        advanceSummary.excessAdvance > 0
-                          ? `Remaining Advance carrying forward: ${formatCurrency(advanceSummary.excessAdvance)}`
-                          : `Button status: ${salaryButtonState.label}`,
-                    } satisfies HelpCalculationData
-                  }
-                  accessibilityLabel="Help for Weekly Salary calculation"
-                />
-              </View>
-            </View>
-          ) : null}
-
-          {/* Work-Group Salary Cards */}
           {visibleWorkGroups.length === 0 ? (
             <Card className="p-0 gap-0 shadow-none">
               <EmptyState
@@ -401,271 +166,24 @@ export function SiteWeeklySalaryView({
               />
             </Card>
           ) : (
-            visibleWorkGroups.map((group) => {
-              const isExpanded = Boolean(expandedGroups[group.key]);
-              const groupFilter = group.key as TradeFilter;
-
-              const groupDailyRows = weekDates.map((day) => {
-                const rec = recordByDate.get(day.ymd);
-                const categories = getDailyCategoryBreakdowns(rec, groupFilter);
-                const wages = roundCurrency(sumCurrency(categories.map((c) => c.wages)));
-                return {
-                  ymd: day.ymd,
-                  dayFullName: WEEKDAY_FULL_NAMES[day.dayIndex] || day.dayName,
-                  dateLabel: formatDayDateLabel(day.ymd),
-                  wages,
-                  categories,
-                  isFuture: day.ymd > todayYmd,
-                };
-              });
-
-              const activeDaysCount = groupDailyRows.filter((d) => d.wages > 0).length;
-              const groupCardState = getWorkGroupCardDisplayState(group);
-
-              return (
-                <Card key={group.key} className="p-0 gap-0 overflow-hidden shadow-none">
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${group.label} salary card`}
-                    accessibilityState={{ expanded: isExpanded }}
-                    onPress={() => toggleGroupExpanded(group.key)}
-                    className="p-card active:opacity-pressed"
-                  >
-                    <View className="flex-row items-center justify-between gap-sm">
-                      <View className="flex-row items-center gap-smd flex-1 min-w-0">
-                        <View className="w-9 h-9 rounded-sm bg-primary-bg items-center justify-center shrink-0">
-                          {renderWorkGroupIcon(group.key, group.label)}
-                        </View>
-                        <View className="flex-1 min-w-0">
-                          <Text
-                            className="text-card-title font-bold text-heading"
-                            numberOfLines={1}
-                          >
-                            {group.label}
-                          </Text>
-                          <Text className="text-label text-foreground-secondary mt-0.5">
-                            {activeDaysCount > 0
-                              ? `${activeDaysCount} ${activeDaysCount === 1 ? 'active day' : 'active days'}`
-                              : 'No attendance'}
-                          </Text>
-                        </View>
-                      </View>
-                      <View className="w-7 h-7 rounded-full bg-surface-muted items-center justify-center shrink-0">
-                        <AppIcon
-                          name={isExpanded ? 'collapse' : 'expand'}
-                          size={IconSizes.sm}
-                          tone="secondary"
-                        />
-                      </View>
-                    </View>
-
-                    <SalarySummaryGrid
-                      grossWages={group.grossWages}
-                      advancesDeducted={group.advancesDeducted}
-                      previouslyPaid={group.previouslyPaid}
-                      netSalary={group.netSalary}
-                      excessAdvance={group.excessAdvance}
-                      className="mt-smd"
-                    />
-
-                    {groupCardState.showPartialPaidRow ? (
-                      <View className="mt-sm bg-success-bg/60 rounded-sm px-smd py-xs border border-border-subtle flex-row items-center justify-between">
-                        <Text className="text-label font-semibold text-success">
-                          Salary Paid
-                        </Text>
-                        <Money
-                          amount={group.previouslyPaid}
-                          className="text-label font-bold text-success"
-                        />
-                      </View>
-                    ) : null}
-
-                    {groupCardState.showRemainingAdvanceRow ? (
-                      <View className="mt-sm bg-warning-bg rounded-sm px-smd py-xs border border-border-subtle flex-row items-center justify-between">
-                        <Text className="text-label font-semibold text-warning">
-                          Remaining Advance
-                        </Text>
-                        <Money
-                          amount={group.excessAdvance}
-                          className="text-label font-bold text-warning"
-                        />
-                      </View>
-                    ) : null}
-                  </Pressable>
-
-                  {isExpanded ? (
-                    <View className="border-t border-border bg-surface-muted/40 px-card py-smd gap-sm">
-                      {groupDailyRows.map((d) => {
-                        const hasWork = d.categories.length > 0;
-                        if (!hasWork) {
-                          return (
-                            <View
-                              key={d.ymd}
-                              className="bg-surface/70 rounded-sm border border-border-subtle px-smd py-xs flex-row items-center justify-between gap-sm"
-                            >
-                              <Text
-                                className="text-caption font-medium text-muted flex-1 min-w-0"
-                                numberOfLines={1}
-                              >
-                                {d.dayFullName}, {d.dateLabel}
-                              </Text>
-                              <Text className="text-label text-muted shrink-0">
-                                {d.isFuture ? 'Upcoming' : 'No attendance'}
-                              </Text>
-                            </View>
-                          );
-                        }
-
-                        return (
-                          <View
-                            key={d.ymd}
-                            className="bg-surface rounded-md border border-border-subtle overflow-hidden"
-                          >
-                            <View className="bg-primary-bg/50 px-smd py-xs border-b border-border-subtle flex-row items-center justify-between gap-sm">
-                              <Text
-                                className="text-caption font-bold text-heading flex-1 min-w-0"
-                                numberOfLines={1}
-                              >
-                                {d.dayFullName}, {d.dateLabel}
-                              </Text>
-                              <Money
-                                amount={d.wages}
-                                className="text-caption font-bold text-primary shrink-0 text-right"
-                              />
-                            </View>
-
-                            <View className="px-smd">
-                              {d.categories.map((cat, catIdx) => (
-                                <View
-                                  key={cat.key}
-                                  className={cn(
-                                    'flex-row items-center justify-between gap-smd py-sm',
-                                    catIdx < d.categories.length - 1 &&
-                                      'border-b border-border-subtle',
-                                  )}
-                                >
-                                  <View className="flex-1 min-w-0">
-                                    <Text
-                                      className="text-secondary font-semibold text-foreground"
-                                      numberOfLines={1}
-                                    >
-                                      {cat.label}
-                                    </Text>
-                                    <Text
-                                      className="text-label text-foreground-secondary mt-0.5"
-                                      numberOfLines={1}
-                                    >
-                                      {cat.count} {cat.count === 1 ? 'worker' : 'workers'} ·{' '}
-                                      {cat.shifts} {cat.shifts === 1 ? 'shift' : 'shifts'} ·{' '}
-                                      {formatCurrency(cat.rate)}
-                                    </Text>
-                                  </View>
-                                  <Money
-                                    amount={cat.wages}
-                                    className="text-financial-small font-semibold text-heading shrink-0 text-right"
-                                  />
-                                </View>
-                              ))}
-                            </View>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  ) : null}
-                </Card>
-              );
-            })
+            visibleWorkGroups.map((group) => (
+              <WeeklySalaryWorkGroupCard
+                key={group.key}
+                group={group}
+                isExpanded={Boolean(expandedGroups[group.key])}
+                weekDates={weekDates}
+                recordByDate={recordByDate}
+                todayYmd={todayYmd}
+                onToggleExpand={() => toggleGroupExpanded(group.key)}
+              />
+            ))
           )}
 
-          {/* Weekly Salary Summary & Combined Salary Action */}
-          <Card className="p-card gap-sm bg-surface border-border-strong shadow-none">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-card-title font-bold text-primary">
-                Weekly Salary Summary
-              </Text>
-            </View>
-            <View className="rounded-md bg-surface-muted border border-border-subtle overflow-hidden">
-              {getWeeklySummaryDisplayRows(advanceSummary).map((row, idx, arr) => {
-                const isLast = idx === arr.length - 1;
-                const labelToneClass =
-                  row.tone === 'success'
-                    ? 'text-success font-semibold'
-                    : row.tone === 'warning'
-                      ? 'text-warning font-semibold'
-                      : row.tone === 'primary'
-                        ? 'text-primary font-semibold'
-                        : 'text-foreground-secondary';
-                const amountToneClass =
-                  row.tone === 'error'
-                    ? 'text-error font-semibold'
-                    : row.tone === 'success'
-                      ? 'text-success font-bold'
-                      : row.tone === 'warning'
-                        ? 'text-warning font-bold'
-                        : row.tone === 'primary'
-                          ? 'text-primary font-bold'
-                          : 'text-heading font-semibold';
-
-                return (
-                  <View
-                    key={row.key}
-                    className={cn(
-                      'flex-row items-center justify-between px-md py-sm',
-                      !isLast && 'border-b border-border-subtle',
-                      row.tone === 'success' && 'bg-success-bg/50',
-                      row.tone === 'warning' && 'bg-warning-bg/70',
-                      row.tone === 'primary' && 'bg-primary-bg/50',
-                    )}
-                  >
-                    <Text className={cn('text-caption', labelToneClass)}>
-                      {row.label}
-                    </Text>
-                    <Text className={cn('text-financial-small tabular-nums', amountToneClass)}>
-                      {row.isNegative
-                        ? `-${formatCurrency(row.amount)}`
-                        : formatCurrency(row.amount)}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-
-            {salaryButtonState.status === 'pay_salary' ||
-            salaryButtonState.status === 'paying' ? (
-              <Button
-                testID="weekly-salary-action-button"
-                variant="primary"
-                fullWidth
-                title={salaryButtonState.label}
-                loading={salaryButtonState.loading}
-                disabled={salaryButtonState.disabled}
-                icon={<AppIcon name="salary" size={IconSizes.sm} tone="onPrimary" />}
-                onPress={handleOpenConfirmSheet}
-              />
-            ) : salaryButtonState.status === 'salary_paid' ? (
-              <Button
-                testID="weekly-salary-action-button"
-                variant="outline"
-                fullWidth
-                title={salaryButtonState.label}
-                disabled
-                icon={<AppIcon name="success" size={IconSizes.sm} tone="success" />}
-                onPress={() => {}}
-                className="bg-success-bg border-success/30"
-                textClassName="text-success"
-              />
-            ) : (
-              <Button
-                testID="weekly-salary-action-button"
-                variant="secondary"
-                fullWidth
-                title={salaryButtonState.label}
-                disabled
-                onPress={() => {}}
-                textClassName="text-foreground-secondary"
-              />
-            )}
-          </Card>
+          <WeeklySalarySummaryCard
+            advanceSummary={advanceSummary}
+            salaryButtonState={salaryButtonState}
+            onOpenConfirmSheet={handleOpenConfirmSheet}
+          />
         </View>
       )}
     </View>

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { AttendanceBreakdownSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
@@ -8,20 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { IconSizes } from '@/constants/theme';
 import { formatDateDisplay, formatDateHuman } from '@/lib/dateUtils';
 import { formatCurrency } from '@/lib/finance';
-import {
-  calculateRecordLaborCost,
-  calculateRecordLaborCount,
-  EXTRA_SHIFTS,
-  getDraftRoleTotals,
-  getRecordRoleRawRate,
-  LABOR_TRADES,
-  readCustomWorkEntries,
-  readCustomWorkShiftDraft,
-  readLaborShiftDraft,
-  readLumpSumEntries,
-  resolveWorkGroupDisplayName,
-  WORKER_ROLES,
-} from '@/lib/laborShifts';
+import { resolveWorkGroupDisplayName } from '@/lib/laborShifts';
 import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
 import {
   formatLedgerEntryTitle,
@@ -34,6 +20,14 @@ import { formatSalaryPeriodLabel } from '@/lib/weeklySalaryCalculations';
 import { getExpenseById, type ExpenseWithSite } from '@/services/expenses';
 import { getSiteLaborByDate } from '@/services/siteLabor';
 import type { SiteLaborDailyRow, WeeklyLabourSettlementRow } from '@/types/database';
+import {
+  buildAttendanceBreakdown,
+  parseSettlementBreakdown,
+} from '@/components/sites/details/entryDetailsHelpers';
+import {
+  AttendanceBreakdownCard,
+  SettlementBreakdownCard,
+} from '@/components/sites/details/EntryDetailBreakdowns';
 
 export interface SiteAccountEntryDetailsSheetProps {
   visible: boolean;
@@ -47,13 +41,15 @@ export interface SiteAccountEntryDetailsSheetProps {
   onReverseSettlement?: (settlement: WeeklyLabourSettlementRow) => void;
 }
 
-interface CompactRowProps {
+function CompactDetailRow({
+  label,
+  value,
+  isLast = false,
+}: {
   label: string;
   value: string;
   isLast?: boolean;
-}
-
-function CompactDetailRow({ label, value, isLast = false }: CompactRowProps) {
+}) {
   return (
     <View
       className={cn(
@@ -67,82 +63,6 @@ function CompactDetailRow({ label, value, isLast = false }: CompactRowProps) {
       </Text>
     </View>
   );
-}
-
-interface AttendanceLineItem {
-  key: string;
-  label: string;
-  detail: string;
-  amount: number;
-}
-
-function buildAttendanceBreakdown(row: SiteLaborDailyRow): {
-  lines: AttendanceLineItem[];
-  totalWorkers: number;
-  totalWages: number;
-} {
-  const lines: AttendanceLineItem[] = [];
-  const draft = readLaborShiftDraft(row);
-
-  for (const role of WORKER_ROLES) {
-    const rate = getRecordRoleRawRate(row, role.key) ?? 0;
-    const { workers, shifts } = getDraftRoleTotals(
-      draft.counts[role.key] || '0',
-      draft.extras[role.key],
-    );
-    if (workers <= 0 && shifts <= 0) continue;
-
-    const baseCount = parseInt(draft.counts[role.key] || '0', 10) || 0;
-    const extras = draft.extras[role.key] ?? {};
-    const shiftParts: string[] = [];
-    if (baseCount > 0) shiftParts.push(`${baseCount} × 1s`);
-    for (const shiftKey of EXTRA_SHIFTS) {
-      const c = parseInt(extras[shiftKey] || '0', 10) || 0;
-      if (c > 0) shiftParts.push(`${c} × ${shiftKey}s`);
-    }
-
-    lines.push({
-      key: `role:${role.key}`,
-      label: role.label,
-      detail: `${shiftParts.join(', ')} @ ${formatCurrency(rate)}`,
-      amount: shifts * rate,
-    });
-  }
-
-  const customEntries = readCustomWorkEntries(row);
-  const customDraft = readCustomWorkShiftDraft(row);
-  for (const cw of customEntries) {
-    const { workers, shifts } = getDraftRoleTotals(
-      customDraft.counts[cw.key] || '0',
-      customDraft.extras[cw.key],
-    );
-    if (workers <= 0 && shifts <= 0) continue;
-    lines.push({
-      key: `custom:${cw.key}`,
-      label: cw.name,
-      detail: `${workers} worker${workers === 1 ? '' : 's'} · ${shifts} shift${shifts === 1 ? '' : 's'} @ ${formatCurrency(cw.rate)}`,
-      amount: shifts * cw.rate,
-    });
-  }
-
-  const lumpSumMap = readLumpSumEntries(row);
-  for (const [tradeKey, ls] of Object.entries(lumpSumMap)) {
-    if (!ls || ls.amount <= 0) continue;
-    const tradeLabel =
-      LABOR_TRADES.find((t) => t.key === tradeKey)?.label ?? tradeKey;
-    lines.push({
-      key: `lump:${tradeKey}`,
-      label: `${tradeLabel} (Lump Sum)`,
-      detail: `${ls.persons} worker${ls.persons === 1 ? '' : 's'} · ${ls.labourDays} day${ls.labourDays === 1 ? '' : 's'}`,
-      amount: ls.amount,
-    });
-  }
-
-  return {
-    lines,
-    totalWorkers: calculateRecordLaborCount(row),
-    totalWages: calculateRecordLaborCost(row),
-  };
 }
 
 export function SiteAccountEntryDetailsSheet({
@@ -230,13 +150,8 @@ export function SiteAccountEntryDetailsSheet({
         : null;
 
   const detailRows: { key: string; label: string; value: string }[] = [
-    {
-      key: 'date',
-      label: 'Date',
-      value: formatDateDisplay(item.date),
-    },
+    { key: 'date', label: 'Date', value: formatDateDisplay(item.date) },
   ];
-
   if (presentation.quantityRateText) {
     detailRows.push({
       key: 'qty_rate',
@@ -244,15 +159,9 @@ export function SiteAccountEntryDetailsSheet({
       value: presentation.quantityRateText,
     });
   }
-
   if (workGroupLabel) {
-    detailRows.push({
-      key: 'work_group',
-      label: 'Work Group',
-      value: workGroupLabel,
-    });
+    detailRows.push({ key: 'work_group', label: 'Work Group', value: workGroupLabel });
   }
-
   if (item.supplierName) {
     detailRows.push({
       key: 'supplier',
@@ -264,37 +173,15 @@ export function SiteAccountEntryDetailsSheet({
       value: item.supplierName,
     });
   }
-
   if (cleanNotes) {
-    detailRows.push({
-      key: 'notes',
-      label: 'Notes',
-      value: cleanNotes,
-    });
+    detailRows.push({ key: 'notes', label: 'Notes', value: cleanNotes });
   }
 
   const linkedSettlement = capabilities?.linkedSettlement ?? null;
   const isWeeklySalary = item.entryKind === 'labour_settlement';
-  const rawBreakdown: unknown[] =
-    isWeeklySalary && linkedSettlement && Array.isArray(linkedSettlement.work_breakdown)
-      ? (linkedSettlement.work_breakdown as unknown[])
-      : [];
-  const settlementBreakdown = rawBreakdown
-    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)))
-    .map((entry, idx) => {
-      const key = typeof entry.key === 'string' && entry.key.trim() ? entry.key.trim() : `group_${idx}`;
-      const rawLabel = typeof entry.label === 'string' ? entry.label.trim() : '';
-      const label = rawLabel
-        ? resolveWorkGroupDisplayName(rawLabel)
-        : resolveWorkGroupDisplayName(key);
-      const grossWages = Number(entry.grossWages ?? entry.amount ?? 0) || 0;
-      const advancesDeducted = Number(entry.advancesDeducted ?? 0) || 0;
-      const salaryPayment =
-        entry.salaryPayment !== undefined || entry.netPaid !== undefined
-          ? Number(entry.salaryPayment ?? entry.netPaid ?? 0) || 0
-          : Math.max(0, grossWages - advancesDeducted);
-      return { key, label, grossWages, advancesDeducted, salaryPayment };
-    });
+  const settlementBreakdown = isWeeklySalary && linkedSettlement
+    ? parseSettlementBreakdown(linkedSettlement.work_breakdown)
+    : [];
 
   const effectiveDetailRows =
     isWeeklySalary && linkedSettlement
@@ -319,8 +206,7 @@ export function SiteAccountEntryDetailsSheet({
   const canEdit = !readOnly && Boolean(capabilities?.canEdit && onEdit);
   const canDelete = !readOnly && Boolean(capabilities?.canDelete && onDelete);
   const canDeleteSettlement =
-    !readOnly &&
-    Boolean(isWeeklySalary && linkedSettlement && onReverseSettlement);
+    !readOnly && Boolean(isWeeklySalary && linkedSettlement && onReverseSettlement);
 
   const footerNode = isWeeklySalary ? (
     <View className="flex-row gap-smd">
@@ -414,103 +300,14 @@ export function SiteAccountEntryDetailsSheet({
         </View>
 
         {isWeeklySalary && settlementBreakdown.length > 0 ? (
-          <View className="rounded-card bg-surface border border-border overflow-hidden">
-            <View className="px-md py-sm bg-surface-muted border-b border-border-subtle">
-              <Text className="text-caption font-bold text-foreground">
-                Work-Group Breakdown
-              </Text>
-            </View>
-            {settlementBreakdown.map((wg, index) => (
-              <View
-                key={wg.key}
-                className={cn(
-                  'px-md py-sm gap-xs',
-                  index < settlementBreakdown.length - 1 && 'border-b border-border-subtle',
-                )}
-              >
-                <Text className="text-body font-bold text-heading">{wg.label}</Text>
-                <View className="flex-row items-center justify-between">
-                  <Text className="text-caption text-foreground-secondary">Total Wages</Text>
-                  <Text className="text-caption font-semibold tabular-nums text-foreground">
-                    {formatCurrency(wg.grossWages)}
-                  </Text>
-                </View>
-                {wg.advancesDeducted > 0 ? (
-                  <View className="flex-row items-center justify-between">
-                    <Text className="text-caption text-foreground-secondary">Advance Deducted</Text>
-                    <Text className="text-caption font-semibold tabular-nums text-error">
-                      -{formatCurrency(wg.advancesDeducted)}
-                    </Text>
-                  </View>
-                ) : null}
-                <View className="flex-row items-center justify-between pt-0.5">
-                  <Text className="text-caption font-semibold text-primary">Salary Payment</Text>
-                  <Text className="text-financial-small font-bold tabular-nums text-primary">
-                    {formatCurrency(wg.salaryPayment)}
-                  </Text>
-                </View>
-              </View>
-            ))}
-          </View>
+          <SettlementBreakdownCard settlementBreakdown={settlementBreakdown} />
         ) : null}
 
         {item.source === 'site_labor_daily' ? (
-          <View className="rounded-card bg-surface border border-border overflow-hidden">
-            <View className="px-md py-sm bg-surface-muted border-b border-border-subtle flex-row items-center justify-between">
-              <Text className="text-caption font-bold text-foreground">
-                Attendance Breakdown
-              </Text>
-              {attendanceBreakdown ? (
-                <Text className="text-label text-foreground-secondary">
-                  {attendanceBreakdown.totalWorkers}{' '}
-                  {attendanceBreakdown.totalWorkers === 1 ? 'worker' : 'workers'}
-                </Text>
-              ) : null}
-            </View>
-
-            {laborLoading ? (
-              <AttendanceBreakdownSkeleton rows={3} />
-            ) : attendanceBreakdown && attendanceBreakdown.lines.length > 0 ? (
-              <>
-                {attendanceBreakdown.lines.map((line, index) => (
-                  <View
-                    key={line.key}
-                    className={cn(
-                      'flex-row items-center justify-between gap-sm px-md py-sm',
-                      index < attendanceBreakdown.lines.length - 1 &&
-                        'border-b border-border-subtle',
-                    )}
-                  >
-                    <View className="flex-1 min-w-0 gap-0.5">
-                      <Text className="text-body font-medium text-foreground">
-                        {line.label}
-                      </Text>
-                      <Text className="text-caption text-foreground-secondary">
-                        {line.detail}
-                      </Text>
-                    </View>
-                    <Text className="text-financial-small tabular-nums text-foreground shrink-0">
-                      {formatCurrency(line.amount)}
-                    </Text>
-                  </View>
-                ))}
-                <View className="flex-row items-center justify-between px-md py-sm bg-surface-muted border-t border-border-subtle">
-                  <Text className="text-caption font-semibold text-foreground-secondary">
-                    Total Daily Wages
-                  </Text>
-                  <Text className="text-financial-small tabular-nums font-bold text-foreground">
-                    {formatCurrency(attendanceBreakdown.totalWages)}
-                  </Text>
-                </View>
-              </>
-            ) : (
-              <View className="px-md py-sm">
-                <Text className="text-caption text-foreground-secondary">
-                  Detailed attendance breakdown is unavailable for this record.
-                </Text>
-              </View>
-            )}
-          </View>
+          <AttendanceBreakdownCard
+            laborLoading={laborLoading}
+            attendanceBreakdown={attendanceBreakdown}
+          />
         ) : null}
 
         {!readOnly && !isWeeklySalary && capabilities?.readOnlyReason ? (

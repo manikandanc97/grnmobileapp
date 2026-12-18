@@ -8,13 +8,13 @@ export const HELP_CONTENT_REGISTRY: Record<HelpId, HelpContentEntry> = {
     primaryType: 'calculation',
     types: ['information', 'calculation'],
     tooltipSummary:
-      'Combines lifetime project budgets and expenses across all your sites. Remaining Budget and Utilization % are shown when all sites have a budget set.',
+      'Combines lifetime project budgets and expenses across all your accessible sites. Remaining Budget equals Total Project Budget minus Total Expense whenever a combined budget is set.',
     tooltipFormula: 'Remaining Budget = Total Project Budget − Total Expense',
     details: [
       'Total Project Budget adds up the planned budget of every site you can access.',
       'Total Expense sums lifetime recorded site expenses across all sites.',
       'Budget Utilization shows the percentage of combined budget used so far.',
-      'If any site has no budget set (or zero budget), Remaining Budget stays hidden to avoid misleading totals.',
+      'Sites without a budget contribute ₹0 to Total Project Budget and are noted as unbudgeted while Remaining Budget still reflects Total Project Budget − Total Expense.',
     ],
     staticCalculation: {
       heading: 'Combined Budget & Utilization',

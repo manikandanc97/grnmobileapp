@@ -1,4 +1,6 @@
-import type { LucideIcon } from 'lucide-react-native';
+import { createElement, forwardRef } from 'react';
+import type { LucideIcon, LucideProps } from 'lucide-react-native';
+import Svg, { Path, Rect } from 'react-native-svg';
 import {
   Activity,
   AlertCircle,
@@ -85,6 +87,82 @@ import {
 } from 'lucide-react-native';
 
 /**
+ * Filled tab icon variants matching Lucide outline geometry (24x24 viewBox).
+ */
+const HomeFilled: LucideIcon = forwardRef<Svg, LucideProps>(
+  ({ size = 24, color = 'currentColor', strokeWidth = 2, ...props }, ref) =>
+    createElement(
+      Svg,
+      {
+        ref,
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        ...props,
+      },
+      createElement(Path, {
+        d: 'M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9.5 21v-8a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v8z',
+        fill: color,
+        fillRule: 'evenodd',
+        clipRule: 'evenodd',
+        stroke: color,
+        strokeWidth: Math.min(Number(strokeWidth) || 1.5, 1.5),
+        strokeLinejoin: 'round',
+      }),
+    ),
+);
+HomeFilled.displayName = 'HomeFilled';
+
+const Building2Filled: LucideIcon = forwardRef<Svg, LucideProps>(
+  ({ size = 24, color = 'currentColor', ...props }, ref) =>
+    createElement(
+      Svg,
+      {
+        ref,
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        ...props,
+      },
+      createElement(Path, {
+        d: 'M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h2zM10 7.25a.75.75 0 0 0 0 1.5h4a.75.75 0 0 0 0-1.5h-4zM10 11.25a.75.75 0 0 0 0 1.5h4a.75.75 0 0 0 0-1.5h-4zM10 21v-3a2 2 0 0 1 4 0v3h-4z',
+        fill: color,
+        fillRule: 'evenodd',
+        clipRule: 'evenodd',
+      }),
+    ),
+);
+Building2Filled.displayName = 'Building2Filled';
+
+const BarChart3Filled: LucideIcon = forwardRef<Svg, LucideProps>(
+  ({ size = 24, color = 'currentColor', strokeWidth = 2, ...props }, ref) =>
+    createElement(
+      Svg,
+      {
+        ref,
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        ...props,
+      },
+      createElement(Path, {
+        d: 'M3 3v16a2 2 0 0 0 2 2h16',
+        stroke: color,
+        strokeWidth,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+      }),
+      createElement(Rect, { x: 6.75, y: 13, width: 2.5, height: 4.5, rx: 0.75, fill: color }),
+      createElement(Rect, { x: 11.75, y: 4.5, width: 2.5, height: 13, rx: 0.75, fill: color }),
+      createElement(Rect, { x: 16.75, y: 8.5, width: 2.5, height: 9, rx: 0.75, fill: color }),
+    ),
+);
+BarChart3Filled.displayName = 'BarChart3Filled';
+
+/**
  * Centralized semantic icon mapping for GRN Construction.
  *
  * All UI icons must come from `lucide-react-native` via these semantic keys
@@ -94,8 +172,11 @@ import {
 export const AppIcons = {
   // Primary Navigation & Chrome
   home: Home,
+  homeFilled: HomeFilled,
   sites: Building2,
+  sitesFilled: Building2Filled,
   reports: BarChart3,
+  reportsFilled: BarChart3Filled,
   profile: User,
   back: ArrowLeft,
   close: X,

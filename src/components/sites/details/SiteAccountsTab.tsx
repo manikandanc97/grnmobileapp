@@ -1,16 +1,7 @@
 import React, { useMemo, useCallback, useState } from 'react';
-import {
-  View,
-  FlatList,
-  RefreshControl,
-  Pressable,
-  Keyboard,
-} from 'react-native';
-import { AppIcon } from '@/components/ui/AppIcon';
-import { IconSizes } from '@/constants/theme';
+import { View, FlatList, RefreshControl, Pressable, Keyboard } from 'react-native';
 import { Text } from '@/components/primitives/text';
 import { useTheme } from '@/hooks/use-theme';
-import { HelpInfoButton } from '@/components/help/HelpInfoButton';
 import type { SiteAccountSummary, UnifiedLedgerItem } from '@/lib/siteAccounts';
 import {
   buildGroupedLedgerRows,
@@ -25,19 +16,20 @@ import {
   type SiteAccountLedgerFilters,
 } from '@/lib/siteAccountsLedger';
 import type { SiteLaborDailyRow, WeeklyLabourSettlementRow } from '@/types/database';
-import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { Money } from '@/components/ui/Money';
 import { SiteAccountsSummaryCard } from './SiteAccountsSummaryCard';
 import type { BudgetSummary } from '@/lib/finance';
-import { SearchBar } from '@/components/ui/SearchBar';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { ErrorState } from '@/components/ui/ErrorState';
 import { SiteCostCashTabSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { SiteAccountLedgerRow } from './SiteAccountLedgerRow';
 import { SiteAccountEntryDetailsSheet } from './SiteAccountEntryDetailsSheet';
 import { SiteAccountsFilterSheet } from './SiteAccountsFilterSheet';
 import { SiteAccountsExportSheet } from './SiteAccountsExportSheet';
 import { SiteWeeklySalaryView } from './SiteWeeklySalaryView';
+import {
+  SiteAccountsStickyControls,
+  type AccountsSubTab,
+} from './SiteAccountsStickyControls';
+import { SiteAccountsFilteredSummary } from './SiteAccountsFilteredSummary';
+import { SiteAccountsEmptyState } from './SiteAccountsEmptyState';
 import { router } from 'expo-router';
 import { safePush } from '@/lib/navigationHistory';
 import { createSiteAccountsReportSnapshot, type ReportFormat } from '@/lib/reportExport';
@@ -47,24 +39,7 @@ import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 
-export type AccountsSubTab = 'all' | 'weekly';
-
-const ACCOUNTS_SUB_TABS = [
-  {
-    key: 'all' as const,
-    label: 'All Entries',
-    icon: (active: boolean) => (
-      <AppIcon name="segmentAllEntries" size={IconSizes.sm} tone={active ? 'onPrimary' : 'secondary'} />
-    ),
-  },
-  {
-    key: 'weekly' as const,
-    label: 'Weekly Salary',
-    icon: (active: boolean) => (
-      <AppIcon name="segmentWeeklySalary" size={IconSizes.sm} tone={active ? 'onPrimary' : 'secondary'} />
-    ),
-  },
-];
+export type { AccountsSubTab };
 
 type AccountsListRow =
   | { type: 'sticky-controls'; id: '__sticky_controls__' }
@@ -293,82 +268,28 @@ export function SiteAccountsTab({
     );
   }, [summary, budgetSummary, isCached, cachedAt, onRetry, activeSubTab, filteredSummary]);
 
-  const renderStickyControls = useCallback(
+  const stickyControlsNode = useMemo(
     () => (
-      <View
-        collapsable={false}
-        className="bg-background px-screen-x pt-smd pb-smd gap-smd border-b border-border-subtle"
-      >
-        <View className="flex-row items-center gap-xs">
-          <SegmentedControl
-            options={ACCOUNTS_SUB_TABS}
-            value={activeSubTab}
-            onChange={handleSelectSubTab}
-            className="flex-1"
-          />
-          <HelpInfoButton
-            helpId="site.accounts_entries_vs_salary"
-            accessibilityLabel="Help for All Entries and Weekly Salary"
-          />
-        </View>
-
-        {activeSubTab === 'all' ? (
-          <View className="flex-row items-center gap-sm">
-            <SearchBar
-              value={searchQuery}
-              onChangeText={onSearchQueryChange}
-              placeholder="Search Cement, JCB, supplier..."
-              className="flex-1 bg-surface"
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                activeFacetCount > 0
-                  ? `Filter accounts, ${activeFacetCount} active`
-                  : 'Filter accounts'
-              }
-              onPress={handleOpenFilters}
-              className={cn(
-                'w-12 h-input-height rounded-input border border-border bg-surface items-center justify-center active:opacity-pressed',
-                activeFacetCount > 0 && 'border-brand bg-brand-bg',
-              )}
-            >
-              <AppIcon name="filter" size={IconSizes.md} tone="brand" />
-              {activeFacetCount > 0 ? (
-                <View className="absolute -top-1 -right-1 min-w-5 h-5 rounded-full bg-primary items-center justify-center px-xs">
-                  <Text className="text-label font-bold text-on-primary">{activeFacetCount}</Text>
-                </View>
-              ) : null}
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Export site accounts report"
-              disabled={fullExportEntries.length === 0}
-              onPress={handleOpenExport}
-              className={cn(
-                'w-12 h-input-height rounded-input border border-border bg-surface items-center justify-center active:opacity-pressed',
-                fullExportEntries.length === 0 && 'opacity-disabled',
-              )}
-            >
-              <AppIcon
-                name="exportPdf"
-                size={IconSizes.md}
-                tone={fullExportEntries.length === 0 ? 'muted' : 'brand'}
-              />
-            </Pressable>
-          </View>
-        ) : null}
-      </View>
+      <SiteAccountsStickyControls
+        activeSubTab={activeSubTab}
+        onSelectSubTab={handleSelectSubTab}
+        searchQuery={searchQuery}
+        onSearchQueryChange={onSearchQueryChange}
+        activeFacetCount={activeFacetCount}
+        canExport={fullExportEntries.length > 0}
+        onOpenFilters={handleOpenFilters}
+        onOpenExport={handleOpenExport}
+      />
     ),
     [
       activeSubTab,
+      handleSelectSubTab,
       searchQuery,
       onSearchQueryChange,
       activeFacetCount,
+      fullExportEntries.length,
       handleOpenFilters,
       handleOpenExport,
-      fullExportEntries.length,
-      handleSelectSubTab,
     ],
   );
 
@@ -398,117 +319,19 @@ export function SiteAccountsTab({
     return items;
   }, [filteredSummary, rows]);
 
-  const renderEmpty = useCallback(() => {
-    if (error) {
-      return (
-        <View className="mt-smd bg-surface rounded-card border border-border p-sm">
-          <ErrorState
-            title="Unable to load accounts"
-            message={error}
-            onRetry={onRetry}
-            retryLabel="Retry"
-          />
-        </View>
-      );
-    }
-
-    if (hasActiveFilters) {
-      return (
-        <View className="mt-smd bg-surface rounded-card border border-border p-sm">
-          <EmptyState
-            icon={<AppIcon name="searchEmpty" size={IconSizes.xl} tone="muted" />}
-            title="No matching transactions"
-            description="No entries match your search or selected filters. Try adjusting or resetting filters."
-            actionLabel="Reset Filters"
-            onAction={onResetFilters}
-          />
-        </View>
-      );
-    }
-
-    return (
-      <View className="mt-smd flex-row items-center gap-smd bg-surface rounded-card border border-border px-md py-smd">
-        <View className="w-9 h-9 rounded-md bg-brand-bg items-center justify-center shrink-0">
-          <AppIcon name="segmentAllEntries" size={IconSizes.md} tone="brand" />
-        </View>
-        <View className="flex-1 gap-0.5">
-          <Text className="text-body font-semibold text-foreground">
-            No account entries yet
-          </Text>
-          <Text className="text-caption text-foreground-secondary">
-            Use Add Receipt or Add Expense below to record {siteName} entries.
-          </Text>
-        </View>
-      </View>
-    );
-  }, [error, onRetry, hasActiveFilters, onResetFilters, siteName]);
-
   const renderItem = useCallback(
     ({ item }: { item: AccountsListRow }) => {
       if (item.type === 'sticky-controls') {
-        return renderStickyControls();
+        return stickyControlsNode;
       }
 
       if (item.type === 'filtered-summary' && filteredSummary) {
         return (
-          <View className="px-screen-x mt-smd">
-            <View className="bg-brand-bg border border-border-strong rounded-card px-md py-smd gap-xs">
-              <View className="flex-row items-center justify-between gap-sm">
-                <View className="flex-row items-center gap-xs flex-1">
-                  <Text className="text-caption font-bold text-brand">Filtered Results</Text>
-                  <View className="bg-surface rounded-full px-sm py-0.5 border border-border">
-                    <Text className="text-label text-foreground">
-                      {filteredSummary.matchingCount}{' '}
-                      {filteredSummary.matchingCount === 1 ? 'match' : 'matches'}
-                    </Text>
-                  </View>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Reset Filters"
-                  onPress={onResetFilters}
-                  className="flex-row items-center gap-xs px-sm py-xs rounded-full bg-surface border border-border active:opacity-pressed"
-                >
-                  <AppIcon name="reset" size={IconSizes.xs} tone="brand" />
-                  <Text className="text-label font-bold text-brand">Reset Filters</Text>
-                </Pressable>
-              </View>
-
-              {activeFilterChips.length > 0 ? (
-                <Text className="text-label font-medium text-foreground-secondary" numberOfLines={1}>
-                  {activeFilterChips.join(' · ')}
-                </Text>
-              ) : null}
-
-              <View className="flex-row items-center justify-between bg-surface rounded-md border border-border py-xs px-sm mt-0.5">
-                <Text className="text-caption font-semibold text-foreground-secondary">
-                  Filtered Total
-                </Text>
-                <Money
-                  amount={filteredSummary.expensesTotal}
-                  className="text-caption font-bold text-foreground"
-                />
-              </View>
-
-              {filteredSummary.quantityTotalsByUnit.length > 0 ? (
-                <View className="flex-row items-center flex-wrap gap-xs mt-0.5">
-                  <Text className="text-label text-foreground-secondary">Quantities:</Text>
-                  <View className="flex-row flex-wrap gap-xs">
-                    {filteredSummary.quantityTotalsByUnit.map((q) => (
-                      <View
-                        key={q.unit.toLowerCase()}
-                        className="bg-surface rounded-full border border-border px-sm py-0.5"
-                      >
-                        <Text className="text-label text-foreground">
-                          {q.totalQuantity} {q.unit}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-              ) : null}
-            </View>
-          </View>
+          <SiteAccountsFilteredSummary
+            filteredSummary={filteredSummary}
+            activeFilterChips={activeFilterChips}
+            onResetFilters={onResetFilters}
+          />
         );
       }
 
@@ -526,7 +349,17 @@ export function SiteAccountsTab({
       }
 
       if (item.type === 'empty') {
-        return <View className="px-screen-x">{renderEmpty()}</View>;
+        return (
+          <View className="px-screen-x">
+            <SiteAccountsEmptyState
+              error={error}
+              hasActiveFilters={hasActiveFilters}
+              siteName={siteName}
+              onRetry={onRetry}
+              onResetFilters={onResetFilters}
+            />
+          </View>
+        );
       }
 
       if (item.type === 'header') {
@@ -569,12 +402,15 @@ export function SiteAccountsTab({
       );
     },
     [
-      renderStickyControls,
+      stickyControlsNode,
       filteredSummary,
-      onResetFilters,
       activeFilterChips,
+      onResetFilters,
       totalEntriesCount,
-      renderEmpty,
+      error,
+      hasActiveFilters,
+      siteName,
+      onRetry,
       isSiteReadOnly,
       settlements,
       allocatedAdvanceIds,
@@ -657,7 +493,7 @@ export function SiteAccountsTab({
             onCloseExportSheet={onCloseWeeklyExportSheet ?? (() => {})}
             onExportAvailabilityChange={onWeeklyExportAvailabilityChange}
             summaryHeaderComponent={renderSummaryHeader()}
-            stickyHeaderComponent={renderStickyControls()}
+            stickyHeaderComponent={stickyControlsNode}
           />
         </View>
       ) : null}

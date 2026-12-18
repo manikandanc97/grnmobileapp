@@ -8,7 +8,6 @@ import React, {
   useRef,
   ReactNode,
 } from 'react';
-import { supabase } from '@/lib/supabase';
 import {
   NotificationItem,
   CreateNotificationParams,
@@ -24,6 +23,13 @@ import {
 import { dataSync } from '@/lib/dataSync';
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/providers/AuthProvider';
+import {
+  applyNotificationDelete,
+  applyNotificationUpdate,
+  mergeNotificationItem,
+} from '@/providers/notifications/notificationStateHelpers';
+import { useNotificationBanner } from '@/providers/notifications/useNotificationBanner';
+import { useNotificationSubscriptions } from '@/providers/notifications/useNotificationSubscriptions';
 
 interface NotificationContextType {
   notifications: NotificationItem[];
@@ -55,9 +61,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [hasMore, setHasMore] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [activeBanner, setActiveBanner] = useState<NotificationItem | null>(null);
 
-  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { activeBanner, triggerBanner, dismissBanner, resetBanner } = useNotificationBanner();
+
   const requestIdRef = useRef(0);
   const activeUserIdRef = useRef<string | undefined>(currentUserId);
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
@@ -68,52 +74,41 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     hasMoreRef.current = hasMore;
   }, [hasMore]);
 
-  // Trigger temporary popup banner
-  const triggerBanner = useCallback((item: NotificationItem) => {
-    if (bannerTimerRef.current) {
-      clearTimeout(bannerTimerRef.current);
-    }
-    setActiveBanner(item);
-    bannerTimerRef.current = setTimeout(() => {
-      setActiveBanner(null);
-      bannerTimerRef.current = null;
-    }, 4500);
+  const upsertIncomingNotification = useCallback(
+    (row: NotificationItem, options?: { suppressBanner?: boolean }) => {
+      const isDuplicate = seenNotificationIdsRef.current.has(row.id);
+      seenNotificationIdsRef.current.add(row.id);
+
+      setNotifications((prev) => mergeNotificationItem(prev, row));
+
+      if (!isDuplicate) {
+        if (!row.read) {
+          setUnreadCount((prev) => prev + 1);
+        }
+        if (
+          !options?.suppressBanner &&
+          !isLocallyCreatedNotification(row.id) &&
+          !(dataSync as any).isLocalNotification?.(row.id)
+        ) {
+          triggerBanner(row);
+        }
+      }
+    },
+    [triggerBanner],
+  );
+
+  const handleUpdateNotification = useCallback((row: NotificationItem) => {
+    setNotifications((prev) =>
+      applyNotificationUpdate(prev, row, hasMoreRef.current, setUnreadCount),
+    );
   }, []);
 
-  const upsertIncomingNotification = useCallback((row: NotificationItem, options?: { suppressBanner?: boolean }) => {
-    const isDuplicate = seenNotificationIdsRef.current.has(row.id);
-    seenNotificationIdsRef.current.add(row.id);
-
-    setNotifications((prev) => {
-      if (prev.some((n) => n.id === row.id)) {
-        return prev.map((n) => (n.id === row.id ? { ...n, ...row } : n));
-      }
-      return [row, ...prev];
-    });
-
-    if (!isDuplicate) {
-      if (!row.read) {
-        setUnreadCount((prev) => prev + 1);
-      }
-      if (
-        !options?.suppressBanner &&
-        !isLocallyCreatedNotification(row.id) &&
-        !(dataSync as any).isLocalNotification?.(row.id)
-      ) {
-        triggerBanner(row);
-      }
-    }
-  }, [triggerBanner]);
-
-  const dismissBanner = useCallback(() => {
-    if (bannerTimerRef.current) {
-      clearTimeout(bannerTimerRef.current);
-      bannerTimerRef.current = null;
-    }
-    setActiveBanner(null);
+  const handleDeleteNotification = useCallback((id: string) => {
+    setNotifications((prev) =>
+      applyNotificationDelete(prev, id, hasMoreRef.current, setUnreadCount),
+    );
   }, []);
 
-  // Fetch notifications scoped to the current authenticated user
   const loadNotifications = useCallback(
     async (isRefresh = false, targetUserId: string | undefined = currentUserId) => {
       if (!targetUserId) {
@@ -137,7 +132,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         const page = await getNotificationsPage({ limit: 20 });
         const items = page.items;
 
-        // Discard stale responses if user changed or a newer request started
         if (
           requestIdRef.current !== myRequestId ||
           activeUserIdRef.current !== targetUserId
@@ -146,7 +140,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         }
 
         const scopedItems = items.filter((item) => item.user_id === targetUserId);
-        // Only query exact count if there are more pages; otherwise we already have all rows.
         const count = page.hasMore
           ? await getUnreadNotificationsCount()
           : scopedItems.filter((item) => !item.read).length;
@@ -182,7 +175,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [currentUserId]
+    [currentUserId],
   );
 
   // Immediately clear previous-account state and reload when authenticated user changes or signs out
@@ -190,11 +183,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     activeUserIdRef.current = currentUserId;
     requestIdRef.current += 1;
 
-    if (bannerTimerRef.current) {
-      clearTimeout(bannerTimerRef.current);
-      bannerTimerRef.current = null;
-    }
-
+    resetBanner();
     seenNotificationIdsRef.current.clear();
     clearLocallyCreatedNotifications();
     (dataSync as any).clearLocalNotifications?.();
@@ -204,7 +193,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     setHasMore(false);
     setNotifications([]);
     setUnreadCount(0);
-    setActiveBanner(null);
     setStateUserId(currentUserId);
     setRefreshing(false);
 
@@ -224,143 +212,34 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       cancelAnimationFrame(rafId);
     };
-  }, [currentUserId, loadNotifications]);
+  }, [currentUserId, loadNotifications, resetBanner]);
 
-  // Realtime Supabase Channel Subscription (strictly isolated to currentUserId)
-  useEffect(() => {
-    if (!currentUserId) {
-      return;
-    }
+  useNotificationSubscriptions({
+    currentUserId,
+    activeUserIdRef,
+    upsertIncomingNotification,
+    handleUpdateNotification,
+    handleDeleteNotification,
+    loadNotifications,
+  });
 
-    let cancelled = false;
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    const rafId = requestAnimationFrame(() => {
-      if (cancelled || activeUserIdRef.current !== currentUserId) return;
-      channel = supabase
-        .channel(`public:notifications:${currentUserId}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'notifications',
-            filter: `user_id=eq.${currentUserId}`,
-          },
-          (payload: any) => {
-            if (activeUserIdRef.current !== currentUserId) return;
-            const { eventType, new: newRecord, old: oldRecord } = payload;
+  const markAsRead = useCallback(
+    async (id: string) => {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read: true } : n)),
+      );
+      setUnreadCount((prev) => Math.max(0, prev - 1));
 
-            if (eventType === 'INSERT') {
-              const row = newRecord as NotificationItem;
-              if (row.user_id === currentUserId) {
-                upsertIncomingNotification(row);
-              }
-            } else if (eventType === 'UPDATE') {
-              const row = newRecord as NotificationItem;
-              if (row.user_id === currentUserId) {
-                setNotifications((prev) => {
-                  const existing = prev.find((n) => n.id === row.id);
-                  const next = prev.map((n) => (n.id === row.id ? { ...n, ...row } : n));
-                  if (!hasMoreRef.current) {
-                    setUnreadCount(next.filter((n) => !n.read).length);
-                  } else if (existing && existing.read !== row.read) {
-                    setUnreadCount((c) => Math.max(0, c + (row.read ? -1 : 1)));
-                  }
-                  return next;
-                });
-              }
-            } else if (eventType === 'DELETE') {
-              const id = oldRecord?.id;
-              if (id) {
-                setNotifications((prev) => {
-                  const existing = prev.find((n) => n.id === id);
-                  const next = prev.filter((n) => n.id !== id);
-                  if (!hasMoreRef.current) {
-                    setUnreadCount(next.filter((n) => !n.read).length);
-                  } else if (existing && !existing.read) {
-                    setUnreadCount((c) => Math.max(0, c - 1));
-                  }
-                  return next;
-                });
-              }
-            }
-          }
-        )
-        .subscribe();
-    });
-
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(rafId);
-      if (channel) {
-        supabase.removeChannel(channel);
+      try {
+        await apiMarkAsRead(id);
+      } catch (err) {
+        console.warn('[NotificationProvider] Failed to mark as read:', err);
+        loadNotifications(true);
       }
-    };
-  }, [currentUserId, upsertIncomingNotification]);
+    },
+    [loadNotifications],
+  );
 
-  // In-app DataSync Event Bus Subscription (client-side zero-latency fallback)
-  useEffect(() => {
-    if (!currentUserId) {
-      return;
-    }
-
-    const unsubscribe = dataSync.subscribe('notifications', (event) => {
-      if (activeUserIdRef.current !== currentUserId) return;
-
-      if (event.action === 'create') {
-        const item = event.payload as NotificationItem;
-        if (item.user_id && item.user_id !== currentUserId) return;
-        upsertIncomingNotification(item, { suppressBanner: event.suppressBanner });
-      } else if (event.action === 'update') {
-        const item = event.payload as NotificationItem;
-        if (item.user_id && item.user_id !== currentUserId) return;
-        setNotifications((prev) => {
-          const existing = prev.find((n) => n.id === item.id);
-          const next = prev.map((n) => (n.id === item.id ? { ...n, ...item } : n));
-          if (!hasMoreRef.current) {
-            setUnreadCount(next.filter((n) => !n.read).length);
-          } else if (existing && existing.read !== item.read) {
-            setUnreadCount((c) => Math.max(0, c + (item.read ? -1 : 1)));
-          }
-          return next;
-        });
-      } else if (event.action === 'delete') {
-        const { id } = event.payload as { id: string };
-        setNotifications((prev) => {
-          const existing = prev.find((n) => n.id === id);
-          const next = prev.filter((n) => n.id !== id);
-          if (!hasMoreRef.current) {
-            setUnreadCount(next.filter((n) => !n.read).length);
-          } else if (existing && !existing.read) {
-            setUnreadCount((c) => Math.max(0, c - 1));
-          }
-          return next;
-        });
-      } else if (event.action === 'invalidate') {
-        void loadNotifications(true, currentUserId);
-      }
-    });
-
-    return unsubscribe;
-  }, [currentUserId, upsertIncomingNotification, loadNotifications]);
-
-  // Mark single as read
-  const markAsRead = useCallback(async (id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
-    setUnreadCount((prev) => Math.max(0, prev - 1));
-
-    try {
-      await apiMarkAsRead(id);
-    } catch (err) {
-      console.warn('[NotificationProvider] Failed to mark as read:', err);
-      // Rollback if needed
-      loadNotifications(true);
-    }
-  }, [loadNotifications]);
-
-  // Mark all as read
   const markAllAsRead = useCallback(async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
     setUnreadCount(0);
@@ -373,34 +252,31 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     }
   }, [loadNotifications]);
 
-  // Delete notification
-  const deleteNotification = useCallback(async (id: string) => {
-    const target = notifications.find((n) => n.id === id);
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
-    if (target && !target.read) {
-      setUnreadCount((prev) => Math.max(0, prev - 1));
-    }
+  const deleteNotification = useCallback(
+    async (id: string) => {
+      const target = notifications.find((n) => n.id === id);
+      setNotifications((prev) => prev.filter((n) => n.id !== id));
+      if (target && !target.read) {
+        setUnreadCount((prev) => Math.max(0, prev - 1));
+      }
 
-    try {
-      await apiDeleteNotification(id);
-    } catch (err) {
-      console.warn('[NotificationProvider] Failed to delete notification:', err);
-      loadNotifications(true);
-    }
-  }, [notifications, loadNotifications]);
+      try {
+        await apiDeleteNotification(id);
+      } catch (err) {
+        console.warn('[NotificationProvider] Failed to delete notification:', err);
+        loadNotifications(true);
+      }
+    },
+    [notifications, loadNotifications],
+  );
 
-  // Refetch
   const refetch = useCallback(async () => {
     await loadNotifications(true);
   }, [loadNotifications]);
 
-  // Send new notification
-  const sendNotification = useCallback(
-    async (params: CreateNotificationParams) => {
-      await apiCreateNotification(params);
-    },
-    []
-  );
+  const sendNotification = useCallback(async (params: CreateNotificationParams) => {
+    await apiCreateNotification(params);
+  }, []);
 
   const isOwnerAligned = Boolean(currentUserId && stateUserId === currentUserId);
 

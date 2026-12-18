@@ -1,18 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { router } from 'expo-router';
 import { getSiteLaborHistory, type SiteLaborDailyRow } from '@/services/siteLabor';
 import { getSiteLabourAdvanceExpenses } from '@/services/expenses';
 import {
   getSiteSalarySetting,
   getWeeklyLabourSettlements,
-  recordWeeklyLabourSettlement,
-  saveSiteSalarySetting,
 } from '@/services/weeklySalary';
-import { generateUUID } from '@/services/offlineQueue';
 import type {
   ExpenseRow,
-  SalaryWeekPreset,
-  SiteSalarySettingRow,
   WeeklyLabourSettlementRow,
 } from '@/types/database';
 import {
@@ -27,15 +21,12 @@ import {
   getWeeksForMonth,
   type WorkGroupDeductionSummary,
 } from '@/lib/weeklySalaryCalculations';
-import type { WeeklySalaryExportFormat } from '@/components/labor/WeeklySalaryExportSheet';
-import { formatLocalDateStr, getTodayLocalDateStr } from '@/lib/dateUtils';
+import { formatLocalDateStr } from '@/lib/dateUtils';
 import { dataSync } from '@/lib/dataSync';
-import { formatCurrency, roundCurrency, sumCurrency } from '@/lib/finance';
-import { safePush } from '@/lib/navigationHistory';
-import { createWeeklySalaryReportSnapshot } from '@/lib/reportExport';
-import { registerReportSnapshot } from '@/lib/reportPreviewStore';
+import { roundCurrency, sumCurrency } from '@/lib/finance';
 import { parseAppError } from '@/lib/errorHandler';
-import { toast } from '@/lib/toast';
+import { useWeeklySalarySettings } from '@/hooks/labor/useWeeklySalarySettings';
+import { useWeeklySalaryActions } from '@/hooks/labor/useWeeklySalaryActions';
 
 export function useSiteWeeklySalary(params: {
   siteId: string;
@@ -59,27 +50,7 @@ export function useSiteWeeklySalary(params: {
   } = params;
 
   const mountedRef = useRef(true);
-  const exportingRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
-  const payingRef = useRef(false);
-
-  const [salarySetting, setSalarySetting] = useState<SiteSalarySettingRow | null>(null);
-  const salarySettingRef = useRef<SiteSalarySettingRow | null>(null);
-  const settingLoadedRef = useRef(false);
-  const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
-  const [savingSetting, setSavingSetting] = useState(false);
-
-  const activeConfig = useMemo(
-    () =>
-      salarySetting
-        ? {
-            weekPreset: salarySetting.week_preset,
-            startWeekday: salarySetting.start_weekday,
-            endWeekday: salarySetting.end_weekday,
-          }
-        : getPresetWeekConfig('monday_saturday'),
-    [salarySetting],
-  );
 
   const initialWeekSelection = useMemo(
     () => findCurrentWeekInMonthSystem(new Date(), getPresetWeekConfig('monday_saturday')),
@@ -102,10 +73,6 @@ export function useSiteWeeklySalary(params: {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
-  const [confirmSheetOpen, setConfirmSheetOpen] = useState(false);
-  const [confirmIdempotencyKey, setConfirmIdempotencyKey] = useState<string>('');
-  const [paying, setPaying] = useState(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -113,6 +80,31 @@ export function useSiteWeeklySalary(params: {
       mountedRef.current = false;
     };
   }, []);
+
+  const handleConfigApplied = useCallback(
+    (target: { year: number; monthIndex: number; weekNumber: number }) => {
+      setSelectedYear(target.year);
+      setSelectedMonth(target.monthIndex);
+      setSelectedWeekNumber(target.weekNumber);
+      setExpandedGroups({});
+    },
+    [],
+  );
+
+  const {
+    activeConfig,
+    salarySettingRef,
+    settingLoadedRef,
+    settingsSheetOpen,
+    setSettingsSheetOpen,
+    savingSetting,
+    applyInitialSetting,
+    handleSaveSettings,
+  } = useWeeklySalarySettings({
+    siteId,
+    mountedRef,
+    onConfigApplied: handleConfigApplied,
+  });
 
   const effectiveRecords = useMemo(
     () =>
@@ -168,23 +160,7 @@ export function useSiteWeeklySalary(params: {
 
         if (!mountedRef.current) return;
 
-        if (!settingLoadedRef.current) {
-          salarySettingRef.current = setting;
-          settingLoadedRef.current = true;
-          setSalarySetting(setting);
-          const nextConfig = setting
-            ? {
-                weekPreset: setting.week_preset,
-                startWeekday: setting.start_weekday,
-                endWeekday: setting.end_weekday,
-              }
-            : getPresetWeekConfig('monday_saturday');
-          const currentTarget = findCurrentWeekInMonthSystem(new Date(), nextConfig);
-          setSelectedYear(currentTarget.year);
-          setSelectedMonth(currentTarget.monthIndex);
-          setSelectedWeekNumber(currentTarget.weekNumber);
-        }
-
+        applyInitialSetting(setting);
         setRecords(laborData);
         setExpenses(advanceExpenses);
         setSettlements(settlementList);
@@ -200,7 +176,7 @@ export function useSiteWeeklySalary(params: {
         }
       }
     },
-    [siteId],
+    [siteId, settingLoadedRef, salarySettingRef, applyInitialSetting],
   );
 
   useEffect(() => {
@@ -227,46 +203,6 @@ export function useSiteWeeklySalary(params: {
     await loadWeeklyData({ silent: true });
     if (mountedRef.current) setRefreshing(false);
   }, [loadWeeklyData]);
-
-  const handleSaveSettings = async (next: {
-    weekPreset: SalaryWeekPreset;
-    startWeekday: number;
-    endWeekday: number;
-  }) => {
-    if (!siteId || savingSetting) return;
-    setSavingSetting(true);
-    try {
-      const saved = await saveSiteSalarySetting({
-        siteId,
-        weekPreset: next.weekPreset,
-        startWeekday: next.weekPreset === 'custom' ? next.startWeekday : undefined,
-        endWeekday: next.weekPreset === 'custom' ? next.endWeekday : undefined,
-      });
-      if (!mountedRef.current) return;
-      salarySettingRef.current = saved;
-      settingLoadedRef.current = true;
-      setSalarySetting(saved);
-      const nextConfig = {
-        weekPreset: saved.week_preset,
-        startWeekday: saved.start_weekday,
-        endWeekday: saved.end_weekday,
-      };
-      const currentTarget = findCurrentWeekInMonthSystem(new Date(), nextConfig);
-      setSelectedYear(currentTarget.year);
-      setSelectedMonth(currentTarget.monthIndex);
-      setSelectedWeekNumber(currentTarget.weekNumber);
-      setExpandedGroups({});
-      setSettingsSheetOpen(false);
-      toast.success('Settings Updated', 'Weekly salary cycle saved for this site.');
-    } catch (err) {
-      toast.error(
-        'Failed to Save Settings',
-        parseAppError(err, 'Could not save salary settings.').message,
-      );
-    } finally {
-      if (mountedRef.current) setSavingSetting(false);
-    }
-  };
 
   const shiftMonth = (delta: number) => {
     const nextDate = new Date(selectedYear, selectedMonth + delta, 1);
@@ -343,138 +279,8 @@ export function useSiteWeeklySalary(params: {
     [eligibleWorkGroups],
   );
 
-  const salaryButtonState = useMemo(
-    () =>
-      getWeeklySalaryButtonState({
-        grossWages: advanceSummary.grossWages,
-        advancesDeducted: advanceSummary.advancesDeducted,
-        previouslyPaid: advanceSummary.previouslyPaid,
-        payableTotal,
-        hasEligibleWorkGroups: eligibleWorkGroups.length > 0,
-        paying,
-      }),
-    [
-      advanceSummary.grossWages,
-      advanceSummary.advancesDeducted,
-      advanceSummary.previouslyPaid,
-      payableTotal,
-      eligibleWorkGroups.length,
-      paying,
-    ],
-  );
-
-  const handleOpenConfirmSheet = useCallback(() => {
-    if (eligibleWorkGroups.length === 0 || payableTotal <= 0 || paying) return;
-    setConfirmIdempotencyKey(`wls_${generateUUID()}`);
-    setConfirmSheetOpen(true);
-  }, [eligibleWorkGroups.length, payableTotal, paying]);
-
-  const handleConfirmPayment = useCallback(async () => {
-    if (
-      payingRef.current ||
-      paying ||
-      !siteId ||
-      !fromDate ||
-      !toDate ||
-      eligibleWorkGroups.length === 0 ||
-      payableTotal <= 0
-    ) {
-      return;
-    }
-
-    payingRef.current = true;
-    setPaying(true);
-
-    try {
-      const eligibleKeys = new Set(eligibleWorkGroups.map((g) => g.key));
-      const workBreakdownPayload = workBreakdown.workGroups
-        .filter((wg) => eligibleKeys.has(wg.key))
-        .map((wg) => {
-          const summaryGroup = advanceSummary.byWorkGroup[wg.key];
-          return {
-            ...wg,
-            grossWages: summaryGroup?.grossWages ?? wg.amount,
-            advancesDeducted: summaryGroup?.newAdvancesDeducted ?? 0,
-            salaryPayment: summaryGroup?.netSalary ?? 0,
-          };
-        });
-
-      const batchAdvanceDeductions = eligibleWorkGroups.flatMap(
-        (g) => g.newDeductions ?? [],
-      );
-      const batchGrossWages = roundCurrency(
-        sumCurrency(eligibleWorkGroups.map((g) => g.grossWages)),
-      );
-      const batchAdvancesDeducted = roundCurrency(
-        sumCurrency(eligibleWorkGroups.map((g) => g.newAdvancesDeducted ?? 0)),
-      );
-      const batchExcessAdvance = roundCurrency(
-        sumCurrency(eligibleWorkGroups.map((g) => g.excessAdvance)),
-      );
-      const joinedKeys = eligibleWorkGroups.map((g) => g.key).join(',');
-      const workGroupParam =
-        joinedKeys.length > 0 && joinedKeys.length <= 80 ? joinedKeys : 'all';
-
-      await recordWeeklyLabourSettlement({
-        siteId,
-        siteName,
-        weekStart: fromDate,
-        weekEnd: toDate,
-        weekPreset: activeConfig.weekPreset,
-        startWeekday: activeConfig.startWeekday,
-        endWeekday: activeConfig.endWeekday,
-        workGroup: workGroupParam,
-        grossWages: batchGrossWages,
-        advancesDeducted: batchAdvancesDeducted,
-        netPaid: payableTotal,
-        excessAdvance: batchExcessAdvance,
-        settlementDate: getTodayLocalDateStr(),
-        paymentMethod: 'Cash',
-        advanceDeductions: batchAdvanceDeductions,
-        workBreakdown: workBreakdownPayload,
-        dailySnapshot: workBreakdown.dailyBreakdown,
-        idempotencyKey: confirmIdempotencyKey || `wls_${generateUUID()}`,
-      });
-
-      if (!mountedRef.current) return;
-      setConfirmSheetOpen(false);
-      await loadWeeklyData({ silent: true });
-      if (!mountedRef.current) return;
-
-      const namesLabel = eligibleWorkGroups.map((g) => g.label).join(' & ');
-      toast.success(
-        'Salary Payment Recorded',
-        `${formatCurrency(payableTotal)} recorded for ${namesLabel}.`,
-      );
-    } catch (err) {
-      if (mountedRef.current) {
-        toast.error(
-          'Payment Failed',
-          parseAppError(err, 'Could not record salary payment.').message,
-        );
-      }
-    } finally {
-      payingRef.current = false;
-      if (mountedRef.current) setPaying(false);
-    }
-  }, [
-    paying,
-    siteId,
-    siteName,
-    fromDate,
-    toDate,
-    eligibleWorkGroups,
-    payableTotal,
-    workBreakdown.workGroups,
-    workBreakdown.dailyBreakdown,
-    advanceSummary.byWorkGroup,
-    activeConfig,
-    confirmIdempotencyKey,
-    loadWeeklyData,
-  ]);
-
-  const todayYmdForMemo = formatLocalDateStr(new Date());
   const allDailyRows = useMemo(() => {
+    const todayYmdForMemo = formatLocalDateStr(new Date());
     return weekDates.map((day) => {
       const rec = recordByDate.get(day.ymd);
       const categories = getDailyCategoryBreakdowns(rec, 'all');
@@ -489,55 +295,50 @@ export function useSiteWeeklySalary(params: {
         categories,
       };
     });
-  }, [weekDates, recordByDate, todayYmdForMemo]);
+  }, [weekDates, recordByDate]);
 
   useEffect(() => {
     onExportAvailabilityChange?.(!loading && !error && Boolean(fromDate && toDate));
   }, [loading, error, fromDate, toDate, onExportAvailabilityChange]);
 
-  const handleExport = async (format: WeeklySalaryExportFormat) => {
-    if (exportingRef.current || exporting || !siteId || !fromDate || !toDate) return;
-    exportingRef.current = true;
-    setExporting(true);
-    const weekLabel = selectedWeek?.label || 'Week';
-    try {
-      const snapshot = createWeeklySalaryReportSnapshot({
-        format,
-        siteName,
-        siteLocation,
-        weekLabel,
-        fromDate,
-        toDate,
-        workFilterLabel: 'All Works',
-        days: allDailyRows,
-        totalWages: advanceSummary.grossWages,
+  const actions = useWeeklySalaryActions({
+    siteId,
+    siteName,
+    siteLocation,
+    fromDate,
+    toDate,
+    selectedWeekLabel: selectedWeek?.label || 'Week',
+    activeConfig,
+    workBreakdown,
+    advanceSummary,
+    visibleWorkGroups,
+    eligibleWorkGroups,
+    payableTotal,
+    allDailyRows,
+    loadWeeklyData,
+    onCloseExportSheet,
+    mountedRef,
+  });
+
+  const salaryButtonState = useMemo(
+    () =>
+      getWeeklySalaryButtonState({
+        grossWages: advanceSummary.grossWages,
         advancesDeducted: advanceSummary.advancesDeducted,
         previouslyPaid: advanceSummary.previouslyPaid,
-        excessAdvance: advanceSummary.excessAdvance,
-        salaryToPay: advanceSummary.netSalary,
-        deductions: advanceSummary.deductions,
-        workGroups: visibleWorkGroups,
-      });
-      const snapshotId = registerReportSnapshot(snapshot);
-      if (mountedRef.current) {
-        onCloseExportSheet();
-      }
-      safePush(router, {
-        pathname: '/reports/preview',
-        params: { id: snapshotId },
-      });
-    } catch (err) {
-      if (mountedRef.current) {
-        toast.error(
-          'Preview Failed',
-          parseAppError(err, `Could not prepare ${format.toUpperCase()} preview.`).message,
-        );
-      }
-    } finally {
-      exportingRef.current = false;
-      if (mountedRef.current) setExporting(false);
-    }
-  };
+        payableTotal,
+        hasEligibleWorkGroups: eligibleWorkGroups.length > 0,
+        paying: actions.paying,
+      }),
+    [
+      advanceSummary.grossWages,
+      advanceSummary.advancesDeducted,
+      advanceSummary.previouslyPaid,
+      payableTotal,
+      eligibleWorkGroups.length,
+      actions.paying,
+    ],
+  );
 
   const toggleGroupExpanded = (key: string) => {
     setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -565,10 +366,10 @@ export function useSiteWeeklySalary(params: {
     loading,
     refreshing,
     error,
-    exporting,
-    confirmSheetOpen,
-    setConfirmSheetOpen,
-    paying,
+    exporting: actions.exporting,
+    confirmSheetOpen: actions.confirmSheetOpen,
+    setConfirmSheetOpen: actions.setConfirmSheetOpen,
+    paying: actions.paying,
     loadWeeklyData,
     onRefresh,
     shiftMonth,
@@ -578,8 +379,8 @@ export function useSiteWeeklySalary(params: {
     eligibleWorkGroups,
     payableTotal,
     salaryButtonState,
-    handleOpenConfirmSheet,
-    handleConfirmPayment,
-    handleExport,
+    handleOpenConfirmSheet: actions.handleOpenConfirmSheet,
+    handleConfirmPayment: actions.handleConfirmPayment,
+    handleExport: actions.handleExport,
   };
 }

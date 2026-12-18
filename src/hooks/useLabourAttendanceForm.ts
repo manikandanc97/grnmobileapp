@@ -7,12 +7,9 @@ import {
   LaborShiftDraft,
   LumpSumEntriesMap,
   LumpSumEntry,
-  CustomWorkPreset,
   readLaborShiftDraft,
   readLumpSumEntries,
   readCustomWorkEntries,
-  readCustomWorkShiftDraft,
-  mergeCustomWorkPresets,
   normalizeCustomWorkName,
   makeCustomWorkKey,
   buildCustomWorkEntriesFromDraft,
@@ -33,11 +30,17 @@ import { appDialog } from '@/lib/appDialog';
 import { networkStatus } from '@/services/networkStatus';
 import { offlineQueue } from '@/services/offlineQueue';
 import { useAuth } from '@/providers/AuthProvider';
+import {
+  buildCustomWorkDraftFromRecord,
+  useCustomWorkState,
+} from '@/hooks/labor/useCustomWorkState';
+import {
+  buildAttendanceSnapshot,
+  parseWholeInt,
+  validateAttendanceForm,
+} from '@/hooks/labor/attendanceFormValidation';
 
-export function parseWholeInt(val: string | undefined): number {
-  const n = parseInt((val || '').replace(/[^0-9]/g, ''), 10);
-  return Number.isFinite(n) && n >= 0 ? n : 0;
-}
+export { parseWholeInt };
 
 interface UseLabourAttendanceFormParams {
   sites: SiteItem[];
@@ -116,32 +119,21 @@ export function useLabourAttendanceForm({
 
   const [shiftCounts, setShiftCounts] = useState<LaborShiftDraft>({});
   const [lumpSumEntries, setLumpSumEntries] = useState<LumpSumEntriesMap>({});
-  const [customWorkPresets, setCustomWorkPresets] = useState<CustomWorkPreset[]>([]);
-  const [customWorkCounts, setCustomWorkCounts] = useState<Record<string, string>>({});
-  const [customWorkRates, setCustomWorkRates] = useState<Record<string, string>>({});
-  const [customWorkShiftCounts, setCustomWorkShiftCounts] = useState<LaborShiftDraft>({});
+  const {
+    customWorkPresets,
+    setCustomWorkPresets,
+    customWorkCounts,
+    setCustomWorkCounts,
+    customWorkRates,
+    setCustomWorkRates,
+    customWorkShiftCounts,
+    setCustomWorkShiftCounts,
+    applyCustomWorkDraft,
+    updateCustomWorkShiftCount,
+    resetCustomWorkCounts,
+    persistCustomWorkRates,
+  } = useCustomWorkState();
   const [initialSnapshot, setInitialSnapshot] = useState<string | null>(null);
-
-  const buildSnapshot = useCallback(
-    (
-      c: Record<string, string>,
-      r: Record<string, string>,
-      sc: LaborShiftDraft,
-      ls: LumpSumEntriesMap,
-      cwPresets: readonly CustomWorkPreset[] = customWorkPresets,
-      cwCounts: Record<string, string> = customWorkCounts,
-      cwRates: Record<string, string> = customWorkRates,
-      cwExtras: LaborShiftDraft = customWorkShiftCounts
-    ) => {
-      try {
-        const customEntries = buildCustomWorkEntriesFromDraft(cwPresets, cwCounts, cwRates, cwExtras);
-        return JSON.stringify(buildLaborPayload(c, r, sc, ls, customEntries));
-      } catch {
-        return JSON.stringify({ c, r, sc, ls, cwCounts, cwRates, cwExtras });
-      }
-    },
-    [customWorkPresets, customWorkCounts, customWorkRates, customWorkShiftCounts]
-  );
 
   const hydrateForm = useCallback(async () => {
     if (!selectedSiteId) return;
@@ -153,39 +145,24 @@ export function useLabourAttendanceForm({
         nextRates[role.key] = String(getRecordRoleRateOrDefault(labor, role.key));
       });
       const nextLumpSum = readLumpSumEntries(labor);
-      const customDraft = readCustomWorkShiftDraft(labor);
-      const mergedPresets = mergeCustomWorkPresets(
-        savedWorks,
-        customDraft.entries.map((e) => ({ key: e.key, name: e.name, defaultRate: e.rate }))
-      );
-      const nextCustomCounts: Record<string, string> = {};
-      const nextCustomRates: Record<string, string> = {};
-      const nextCustomExtras: LaborShiftDraft = {};
-      for (const preset of mergedPresets) {
-        nextCustomCounts[preset.key] = customDraft.counts[preset.key] ?? '0';
-        nextCustomRates[preset.key] = customDraft.rates[preset.key] ?? String(preset.defaultRate || 800);
-        nextCustomExtras[preset.key] = customDraft.extras[preset.key] ?? {};
-      }
-      setCustomWorkPresets(mergedPresets);
-      setCustomWorkCounts(nextCustomCounts);
-      setCustomWorkRates(nextCustomRates);
-      setCustomWorkShiftCounts(nextCustomExtras);
+      const customDraft = buildCustomWorkDraftFromRecord(savedWorks, labor);
+      applyCustomWorkDraft(customDraft);
       setCounts(draft.counts);
       setShiftCounts(draft.extras);
       setRates(nextRates);
       setLumpSumEntries(nextLumpSum);
       setSelectedShift('1');
       setInitialSnapshot(
-        buildSnapshot(
+        buildAttendanceSnapshot(
           draft.counts,
           nextRates,
           draft.extras,
           nextLumpSum,
-          mergedPresets,
-          nextCustomCounts,
-          nextCustomRates,
-          nextCustomExtras
-        )
+          customDraft.presets,
+          customDraft.counts,
+          customDraft.rates,
+          customDraft.extras,
+        ),
       );
     } else {
       const emptyDraft = readLaborShiftDraft(null);
@@ -193,18 +170,8 @@ export function useLabourAttendanceForm({
       setShiftCounts({});
       setLumpSumEntries({});
       setSelectedShift('1');
-      const nextCustomCounts: Record<string, string> = {};
-      const nextCustomRates: Record<string, string> = {};
-      const nextCustomExtras: LaborShiftDraft = {};
-      for (const preset of savedWorks) {
-        nextCustomCounts[preset.key] = '0';
-        nextCustomRates[preset.key] = String(preset.defaultRate || 800);
-        nextCustomExtras[preset.key] = {};
-      }
-      setCustomWorkPresets(savedWorks);
-      setCustomWorkCounts(nextCustomCounts);
-      setCustomWorkRates(nextCustomRates);
-      setCustomWorkShiftCounts(nextCustomExtras);
+      const customDraft = buildCustomWorkDraftFromRecord(savedWorks, null);
+      applyCustomWorkDraft(customDraft);
       let resolvedRates: Record<string, string> = {};
       WORKER_ROLES.forEach((role) => {
         resolvedRates[role.key] = String(role.defaultRate);
@@ -214,7 +181,7 @@ export function useLabourAttendanceForm({
         const nextRates: Record<string, string> = {};
         WORKER_ROLES.forEach((role) => {
           nextRates[role.key] = String(
-            getRecordRoleRateOrDefault(null, role.key, recent as Record<string, unknown> | null)
+            getRecordRoleRateOrDefault(null, role.key, recent as Record<string, unknown> | null),
           );
         });
         resolvedRates = nextRates;
@@ -223,28 +190,32 @@ export function useLabourAttendanceForm({
         // Keep default rates
       }
       setInitialSnapshot(
-        buildSnapshot(
+        buildAttendanceSnapshot(
           emptyDraft.counts,
           resolvedRates,
           {},
           {},
-          savedWorks,
-          nextCustomCounts,
-          nextCustomRates,
-          nextCustomExtras
-        )
+          customDraft.presets,
+          customDraft.counts,
+          customDraft.rates,
+          customDraft.extras,
+        ),
       );
     }
-  }, [labor, selectedSiteId, getRecentRates, buildSnapshot]);
+  }, [labor, selectedSiteId, getRecentRates, applyCustomWorkDraft]);
 
   useEffect(() => {
-    void hydrateForm();
+    void Promise.resolve().then(() => {
+      if (mountedRef.current) {
+        void hydrateForm();
+      }
+    });
   }, [hydrateForm]);
 
   const hasChanges = useMemo(() => {
     if (!selectedSiteId || initialSnapshot === null) return false;
     return (
-      buildSnapshot(
+      buildAttendanceSnapshot(
         counts,
         rates,
         shiftCounts,
@@ -252,13 +223,12 @@ export function useLabourAttendanceForm({
         customWorkPresets,
         customWorkCounts,
         customWorkRates,
-        customWorkShiftCounts
+        customWorkShiftCounts,
       ) !== initialSnapshot
     );
   }, [
     selectedSiteId,
     initialSnapshot,
-    buildSnapshot,
     counts,
     rates,
     shiftCounts,
@@ -282,7 +252,7 @@ export function useLabourAttendanceForm({
           { text: 'Cancel', style: 'cancel' },
           { text: 'Discard', style: 'destructive', onPress: onProceed },
         ],
-        'warning'
+        'warning',
       );
     },
     [hasChanges],
@@ -320,21 +290,11 @@ export function useLabourAttendanceForm({
   const updateRoleShiftCount = (
     roleKey: string,
     shiftKey: '1' | '2' | '0.5' | '1.5',
-    nextVal: number
+    nextVal: number,
   ) => {
     const clamped = Math.max(0, Math.trunc(nextVal));
     if (roleKey.startsWith('custom:')) {
-      if (shiftKey === '1') {
-        setCustomWorkCounts((prev) => ({ ...prev, [roleKey]: String(clamped) }));
-      } else {
-        setCustomWorkShiftCounts((prev) => ({
-          ...prev,
-          [roleKey]: {
-            ...(prev[roleKey] || {}),
-            [shiftKey]: String(clamped),
-          },
-        }));
-      }
+      updateCustomWorkShiftCount(roleKey, shiftKey, clamped);
       return;
     }
     if (shiftKey === '1') {
@@ -352,7 +312,7 @@ export function useLabourAttendanceForm({
 
   const getRoleShiftCount = (
     roleKey: string,
-    shiftKey: '1' | '2' | '0.5' | '1.5'
+    shiftKey: '1' | '2' | '0.5' | '1.5',
   ): number => {
     if (roleKey.startsWith('custom:')) {
       if (shiftKey === '1') return parseWholeInt(customWorkCounts[roleKey]);
@@ -364,7 +324,7 @@ export function useLabourAttendanceForm({
 
   const addCustomWork = async (
     rawName: string,
-    rawRate: string
+    rawRate: string,
   ): Promise<{ ok: boolean; error?: string }> => {
     if (!selectedSiteId) return { ok: false, error: 'Select a site first.' };
     const cleanName = normalizeCustomWorkName(rawName);
@@ -395,8 +355,7 @@ export function useLabourAttendanceForm({
     setCounts(emptyDraft.counts);
     setShiftCounts({});
     setLumpSumEntries({});
-    setCustomWorkCounts((prev) => Object.fromEntries(Object.keys(prev).map((k) => [k, '0'])));
-    setCustomWorkShiftCounts({});
+    resetCustomWorkCounts();
     toast.info('Cleared', 'Attendance counts reset. Tap Save to persist.');
   };
 
@@ -406,7 +365,7 @@ export function useLabourAttendanceForm({
         customWorkPresets,
         customWorkCounts,
         customWorkRates,
-        customWorkShiftCounts
+        customWorkShiftCounts,
       );
       return buildLaborPayload(counts, rates, shiftCounts, lumpSumEntries, customEntries);
     } catch {
@@ -437,7 +396,7 @@ export function useLabourAttendanceForm({
     if (isCustomTrade) {
       return readCustomWorkEntries(previewRecord).reduce(
         (sum, cw) => sum + getCustomWorkShifts(cw) * cw.rate,
-        0
+        0,
       );
     }
     return calculateTradeCost(previewRecord, currentTradeConfig.key as TradeKey);
@@ -471,32 +430,10 @@ export function useLabourAttendanceForm({
   const handleSave = async () => {
     if (savingRef.current || saving || !selectedSiteId) return;
 
-    // Validate all entered wage rates (do not silently convert cleared inputs into 0)
-    for (const role of WORKER_ROLES) {
-      const rawRate = (rates[role.key] ?? '').trim();
-      if (!rawRate || !/^\d+(\.\d+)?$/.test(rawRate)) {
-        appDialog.warning('Invalid Wage Rate', `Please enter a valid wage rate for ${role.label}.`);
-        return;
-      }
-      const numRate = Number(rawRate);
-      if (!Number.isFinite(numRate) || numRate < 0) {
-        appDialog.warning('Invalid Wage Rate', `Wage rate for ${role.label} cannot be negative.`);
-        return;
-      }
-    }
-
-    // Validate lump sum entries
-    for (const [tradeKey, ls] of Object.entries(lumpSumEntries)) {
-      if (ls?.enabled) {
-        if (!Number.isFinite(ls.amount) || ls.amount < 0) {
-          appDialog.warning('Invalid Lump Sum', `Lump sum amount for ${tradeKey} cannot be negative.`);
-          return;
-        }
-        if (!Number.isFinite(ls.labourDays) || ls.labourDays < 0) {
-          appDialog.warning('Invalid Lump Sum', `Labour days for ${tradeKey} cannot be negative.`);
-          return;
-        }
-      }
+    const validationError = validateAttendanceForm(rates, lumpSumEntries);
+    if (validationError) {
+      appDialog.warning(validationError.title, validationError.message);
+      return;
     }
 
     const startUserId = activeUserIdRef.current;
@@ -508,7 +445,7 @@ export function useLabourAttendanceForm({
         customWorkPresets,
         customWorkCounts,
         customWorkRates,
-        customWorkShiftCounts
+        customWorkShiftCounts,
       );
       const payload = buildLaborPayload(counts, rates, shiftCounts, lumpSumEntries, customEntries);
       if (labor) {
@@ -516,14 +453,7 @@ export function useLabourAttendanceForm({
       } else {
         await addLabor(payload);
       }
-      if (customWorkPresets.length > 0) {
-        const updatedPresets = customWorkPresets.map((p) => {
-          const r = Number(customWorkRates[p.key] ?? p.defaultRate);
-          return Number.isFinite(r) && r > 0 ? { ...p, defaultRate: r } : p;
-        });
-        setCustomWorkPresets(updatedPresets);
-        await saveSiteCustomWorks(selectedSiteId, updatedPresets, startUserId);
-      }
+      await persistCustomWorkRates(selectedSiteId, startUserId);
       if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
       setInitialSnapshot(JSON.stringify(payload));
       const isOfflineSave =
@@ -536,7 +466,7 @@ export function useLabourAttendanceForm({
           ? 'Attendance will sync when online.'
           : `${formatDateHuman(selectedDate)} • ${totalAllWorkers} workers`,
         undefined,
-        attemptId
+        attemptId,
       );
     } catch (err: unknown) {
       if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;

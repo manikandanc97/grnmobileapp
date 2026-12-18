@@ -1,14 +1,24 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect } from 'expo-router';
-import { ExpenseWithSite, getExpensesWithCache, getExpensesPage, getExpenseById } from '@/services/expenses';
+import {
+  ExpenseWithSite,
+  getExpensesWithCache,
+  getExpensesPage,
+  getExpenseSummaryStats,
+} from '@/services/expenses';
 import { offlineStorage } from '@/services/offlineStorage';
 import { dataSync } from '@/lib/dataSync';
 import { networkStatus } from '@/services/networkStatus';
-import { fetchAllSupabasePages } from '@/lib/requestCache';
-import { supabase } from '@/lib/supabase';
 import { isDateInCurrentMonth } from '@/lib/dateUtils';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from './useNetworkStatus';
+import {
+  useExpenseDetails,
+  type UseExpenseDetailsResult,
+} from '@/hooks/expenses/useExpenseDetails';
+
+export { useExpenseDetails };
+export type { UseExpenseDetailsResult };
 
 export interface ExpenseSummaryStats {
   totalAmount: number;
@@ -110,41 +120,18 @@ export function useExpenses(siteId?: string, options?: UseExpensesOptions): UseE
       try {
         if (paginated && networkStatus.getNetworkState().isConnected) {
           try {
-            const page = await getExpensesPage({
-              siteId: targetSiteId,
-              category,
-              paymentStatus,
-              fromDate,
-              toDate,
-              searchQuery,
-              limit: pageSize,
-            });
-            const rows = await fetchAllSupabasePages<{
-              amount: number;
-              expense_date: string;
-              payment_status: string;
-              site_id: string;
-            }>(() => {
-              let q = supabase
-                .from('expenses')
-                .select('amount, expense_date, payment_status, site_id, sites!inner(deleted_at)')
-                .is('deleted_at', null)
-                .is('sites.deleted_at', null)
-                .order('id', { ascending: true });
-              if (targetSiteId) {
-                q = q.eq('site_id', targetSiteId);
-              }
-              return q;
-            });
-            const totalAmount = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
-            const thisMonthAmount = rows
-              .filter((r) => isDateInCurrentMonth(r.expense_date))
-              .reduce((s, r) => s + Number(r.amount || 0), 0);
-            const pendingAmount = rows
-              .filter((r) => r.payment_status === 'Pending')
-              .reduce((s, r) => s + Number(r.amount || 0), 0);
-            const activeSites = new Set(rows.map((r) => r.site_id).filter(Boolean)).size;
-            const computedSummary: ExpenseSummaryStats = { totalAmount, thisMonthAmount, pendingAmount, activeSites };
+            const [page, computedSummary] = await Promise.all([
+              getExpensesPage({
+                siteId: targetSiteId,
+                category,
+                paymentStatus,
+                fromDate,
+                toDate,
+                searchQuery,
+                limit: pageSize,
+              }),
+              getExpenseSummaryStats(targetSiteId, isDateInCurrentMonth),
+            ]);
             if (
               isMountedRef.current &&
               requestIdRef.current === myRequestId &&
@@ -203,7 +190,6 @@ export function useExpenses(siteId?: string, options?: UseExpensesOptions): UseE
     [siteId, userId, paginated, pageSize, category, paymentStatus, fromDate, toDate, searchQuery],
   );
 
-  // Initial load — single authoritative fetch path with latest-request-wins
   useEffect(() => {
     activeSiteIdRef.current = siteId;
     requestIdRef.current += 1;
@@ -217,8 +203,6 @@ export function useExpenses(siteId?: string, options?: UseExpensesOptions): UseE
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteId, enabled]);
 
-
-  // Live synchronization subscription
   useEffect(() => {
     if (!enabled) return;
     const unsubscribeExpenses = dataSync.subscribe('expenses', (event) => {
@@ -237,7 +221,7 @@ export function useExpenses(siteId?: string, options?: UseExpensesOptions): UseE
         const updated = event.payload;
         if (!siteId || updated.site_id === siteId) {
           setExpenses((prev) =>
-            prev.map((e) => (e.id === updated.id ? updated : e))
+            prev.map((e) => (e.id === updated.id ? updated : e)),
           );
         } else {
           setExpenses((prev) => prev.filter((e) => e.id !== updated.id));
@@ -263,13 +247,12 @@ export function useExpenses(siteId?: string, options?: UseExpensesOptions): UseE
     };
   }, [siteId, enabled, loadData]);
 
-  // Intelligent navigation focus revalidation (only if marked stale)
   useFocusEffect(
     useCallback(() => {
       if (enabled && dataSync.isStale('expenses')) {
         loadData(false, true);
       }
-    }, [enabled, loadData])
+    }, [enabled, loadData]),
   );
 
   const onRefresh = useCallback(async () => {
@@ -341,101 +324,3 @@ export function useExpenses(siteId?: string, options?: UseExpensesOptions): UseE
     loadMore,
   };
 }
-
-export interface UseExpenseDetailsResult {
-  expense: ExpenseWithSite | null;
-  loading: boolean;
-  error: string | null;
-  refetch: (isSilent?: boolean) => Promise<void>;
-}
-
-export function useExpenseDetails(id: string | undefined): UseExpenseDetailsResult {
-  const [expense, setExpense] = useState<ExpenseWithSite | null>(null);
-  const [loading, setLoading] = useState<boolean>(Boolean(id));
-  const [error, setError] = useState<string | null>(id ? null : 'Invalid expense ID.');
-
-  const detailRequestIdRef = useRef(0);
-  const isMountedRef = useRef(true);
-
-  const loadDetail = useCallback(async (targetId: string, isSilent = false) => {
-    const myRequestId = ++detailRequestIdRef.current;
-
-    if (!isSilent) {
-      setLoading(true);
-    }
-    setError(null);
-
-    try {
-      const data = await getExpenseById(targetId);
-      if (isMountedRef.current && detailRequestIdRef.current === myRequestId) {
-        if (!data) {
-          setExpense(null);
-          setError('Expense not found.');
-        } else {
-          setExpense(data);
-        }
-      }
-    } catch (err) {
-      if (isMountedRef.current && detailRequestIdRef.current === myRequestId) {
-        const message = err instanceof Error ? err.message : 'Unable to load expense details.';
-        setError(message);
-      }
-    } finally {
-      if (isMountedRef.current && detailRequestIdRef.current === myRequestId) {
-        setLoading(false);
-      }
-    }
-  }, []);
-
-  // Initial load — single authoritative fetch path
-  useEffect(() => {
-    if (!id) return;
-    isMountedRef.current = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadDetail(id);
-    return () => {
-      isMountedRef.current = false;
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
-
-
-  // Live synchronization for detail view
-  useEffect(() => {
-    if (!id) return;
-
-    const unsubscribe = dataSync.subscribe('expenses', (event) => {
-      if (event.action === 'update' && event.payload.id === id) {
-        setExpense(event.payload);
-      } else if (event.action === 'delete' && event.payload.id === id) {
-        setExpense(null);
-        setError('Expense has been deleted.');
-      } else if (event.action === 'invalidate') {
-        loadDetail(id, true);
-      }
-    });
-
-    return unsubscribe;
-  }, [id, loadDetail]);
-
-  // Revalidate on focus if stale
-  useFocusEffect(
-    useCallback(() => {
-      if (id && dataSync.isStale('expenses')) {
-        loadDetail(id, true);
-      }
-    }, [id, loadDetail])
-  );
-
-  const refetch = useCallback(
-    async (isSilent?: boolean) => {
-      if (!id) return;
-      const silent = isSilent ?? (expense !== null);
-      await loadDetail(id, silent);
-    },
-    [id, loadDetail, expense],
-  );
-
-  return { expense, loading, error, refetch };
-}
-

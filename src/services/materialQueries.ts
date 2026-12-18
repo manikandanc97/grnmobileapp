@@ -8,6 +8,7 @@ import { resolveMaterialTotalCost } from '@/lib/finance';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue } from './offlineQueue';
 import { networkStatus } from './networkStatus';
+import { resolveUserId } from '@/lib/supabaseHelpers';
 
 export function buildIlikeOr(columns: string[], rawQuery: string): string | null {
   const safe = rawQuery.trim().replace(/[%_,()]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -73,20 +74,7 @@ export function transformMaterialRow(row: MaterialRow & { sites?: { name: string
   };
 }
 
-export async function resolveUserId(userId?: string): Promise<string> {
-  try {
-    const authApi = (supabase as unknown as { auth?: { getSession?: () => Promise<{ data?: { session?: { user?: { id?: string } } } }> } })?.auth;
-    if (!authApi?.getSession) return userId || '';
-    const { data } = await authApi.getSession();
-    const sessionUserId = data?.session?.user?.id || '';
-    if (userId && sessionUserId && userId !== sessionUserId) {
-      return '';
-    }
-    return sessionUserId || userId || '';
-  } catch {
-    return '';
-  }
-}
+export { resolveUserId };
 
 export interface MaterialsFetchResult {
   data: MaterialItem[];

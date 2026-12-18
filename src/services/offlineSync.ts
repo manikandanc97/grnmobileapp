@@ -1,104 +1,29 @@
 import { supabase } from '@/lib/supabase';
 import { networkStatus } from './networkStatus';
-import { offlineQueue } from './offlineQueue';
+import { offlineQueue, type QueuedOperation } from './offlineQueue';
 import { dataSync } from '@/lib/dataSync';
-import type { OperationErrorCategory, QueuedOperation } from './offlineQueue';
 import { executeQueuedOperation, getSiteImagesSafe } from './offlineSyncExecutors';
+import {
+  MAX_RETRIES,
+  SYNC_BATCH_SIZE,
+  classifySyncError,
+  getOperationPriority,
+  isAuthExpiredError,
+  isPermanentSyncError,
+  sortQueuedOperationsForSync,
+  type SyncResult,
+  type SyncStateListener,
+} from './offlineSyncPolicies';
 
-export interface SyncResult {
-  synced: number;
-  failed: number;
-  remaining: number;
-  authExpired?: boolean;
-  abortedReason?: string;
-}
-
-export type SyncStateListener = (isSyncing: boolean, pendingCount: number) => void;
-
-export const MAX_RETRIES = 5;
-export const SYNC_BATCH_SIZE = 10;
-
-export function isAuthExpiredError(err: any): boolean {
-  if (!err) return false;
-  const status = Number(err?.status || err?.code || 0);
-  const code = String(err?.code || '');
-  const msg = String(err?.message || '').toLowerCase();
-  return (
-    status === 401 ||
-    code === 'PGRST301' ||
-    msg.includes('jwt expired') ||
-    msg.includes('invalid jwt') ||
-    msg.includes('authsessionmissing') ||
-    msg.includes('session_not_found') ||
-    msg.includes('refresh_token_not_found') ||
-    msg.includes('not authenticated')
-  );
-}
-
-export function isPermanentSyncError(err: any): boolean {
-  if (!err) return false;
-  const code = String(err?.code || '');
-  const status = Number(err?.status || 0);
-  const msg = String(err?.message || '').toLowerCase();
-  return (
-    code === '23503' ||
-    code === '23502' ||
-    code === '23514' ||
-    code === '42501' ||
-    code === '22P02' ||
-    code === 'P0001' ||
-    code === '42883' ||
-    code === 'PGRST202' ||
-    code === 'PGRST116' ||
-    status === 400 ||
-    status === 403 ||
-    status === 404 ||
-    status === 406 ||
-    status === 422 ||
-    msg.includes('violates foreign key') ||
-    msg.includes('row-level security') ||
-    msg.includes('permission denied') ||
-    msg.includes('not-null constraint') ||
-    msg.includes('invalid input') ||
-    msg.includes('insufficient stock') ||
-    msg.includes('insufficient_stock') ||
-    msg.includes('required database rpc') ||
-    msg.includes('ownership verification failed') ||
-    msg.includes('cross-account offline sync blocked') ||
-    msg.includes('unsupported entity type') ||
-    msg.includes('duplicate_settlement') ||
-    msg.includes('settled_week_locked') ||
-    msg.includes('0 rows')
-  );
-}
-
-export function classifySyncError(err: any): OperationErrorCategory {
-  if (isAuthExpiredError(err)) return 'auth';
-  if (isPermanentSyncError(err)) return 'permanent';
-  return 'transient';
-}
-
-export function getOperationPriority(op: QueuedOperation): number {
-  if (op.entity_type === 'sites') {
-    return op.operation_type === 'delete' ? 4 : 1;
-  }
-  if (
-    op.entity_type === 'materials' ||
-    op.entity_type === 'expenses' ||
-    op.entity_type === 'site_labor' ||
-    op.entity_type === 'site_cash' ||
-    op.entity_type === 'site_salary_settings' ||
-    op.entity_type === 'weekly_labour_settlements'
-  ) {
-    return 2;
-  }
-  if (op.entity_type === 'material_movements') {
-    return 3;
-  }
-  return 5;
-}
-
-
+export {
+  MAX_RETRIES,
+  SYNC_BATCH_SIZE,
+  classifySyncError,
+  getOperationPriority,
+  isAuthExpiredError,
+  isPermanentSyncError,
+};
+export type { SyncResult, SyncStateListener };
 
 function getAppStateSafe(): typeof import('react-native').AppState | null {
   try {
@@ -168,7 +93,6 @@ class OfflineSyncEngine {
       }
 
       if (state.isConnected && state.status === 'connected') {
-        // Debounce slightly to ensure connection is steady and coalesce rapid reconnect events
         if (this.autoSyncTimer) {
           clearTimeout(this.autoSyncTimer);
         }
@@ -321,11 +245,16 @@ class OfflineSyncEngine {
     let resolvedUserId = '';
 
     try {
-      // Authenticate session
       const { data: sessionData } = await supabase.auth.getSession();
       const currentUserId = sessionData.session?.user?.id;
       if (!currentUserId) {
-        return { synced: 0, failed: 0, remaining: 0, authExpired: true, abortedReason: 'No active session' };
+        return {
+          synced: 0,
+          failed: 0,
+          remaining: 0,
+          authExpired: true,
+          abortedReason: 'No active session',
+        };
       }
 
       const userId = targetUserId || currentUserId;
@@ -337,7 +266,6 @@ class OfflineSyncEngine {
       }
       resolvedUserId = userId;
 
-      // Recover any operations stuck in 'syncing' from an interrupted run
       await offlineQueue.recoverInterruptedSync?.(userId);
 
       const queue = await offlineQueue.getQueue(userId);
@@ -348,23 +276,7 @@ class OfflineSyncEngine {
 
       this.notify(true, pendingOps.length);
 
-      // Dependency Ordering:
-      // 1: sites (create/update)
-      // 2: materials, expenses, site_labor, site_cash
-      // 3: material_movements (after materials)
-      // 4: sites (delete)
-      // 5: notifications
-      const opTypeOrder: Record<string, number> = { create: 1, update: 2, delete: 3 };
-      const sortedOps = [...pendingOps].sort((a, b) => {
-        const orderA = getOperationPriority(a);
-        const orderB = getOperationPriority(b);
-        if (orderA !== orderB) return orderA - orderB;
-        const typeA = opTypeOrder[a.operation_type] || 2;
-        const typeB = opTypeOrder[b.operation_type] || 2;
-        if (typeA !== typeB) return typeA - typeB;
-        return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
-      });
-
+      const sortedOps = sortQueuedOperationsForSync(pendingOps);
       const failedParentIds = new Set<string>();
       let scheduleTransientRetryAttempt: number | null = null;
       const supportsBatchMutations = typeof offlineQueue.applyBatchMutations === 'function';
@@ -374,10 +286,14 @@ class OfflineSyncEngine {
         const batchRemoveIds = new Set<string>();
         const batchUpdates = new Map<
           string,
-          Partial<Pick<QueuedOperation, 'status' | 'retry_count' | 'last_error' | 'last_attempt_at' | 'error_category'>>
+          Partial<
+            Pick<
+              QueuedOperation,
+              'status' | 'retry_count' | 'last_error' | 'last_attempt_at' | 'error_category'
+            >
+          >
         >();
 
-        // Verify active session once per batch (and still check owner_id per operation)
         const { data: liveSession } = await supabase.auth.getSession();
         const liveUserId = liveSession.session?.user?.id;
         if (!liveUserId) {
@@ -396,7 +312,6 @@ class OfflineSyncEngine {
             break;
           }
 
-          // If dependent on a parent site/material that failed, skip for this run
           if (op.parent_id && failedParentIds.has(op.parent_id)) {
             continue;
           }
@@ -455,7 +370,6 @@ class OfflineSyncEngine {
                 failedParentIds.add(op.entity_id);
               }
             } else {
-              // Transient network failure: keep as pending, increment retry count, schedule backoff
               const nextRetry = op.retry_count + 1;
               const patch = {
                 status: 'pending' as const,
@@ -486,7 +400,6 @@ class OfflineSyncEngine {
           break;
         }
 
-        // Yield briefly between batches to keep UI responsive on large queues
         if (batchStart + SYNC_BATCH_SIZE < sortedOps.length) {
           await new Promise<void>((resolve) => setTimeout(resolve, 0));
         }
@@ -500,7 +413,6 @@ class OfflineSyncEngine {
         await getSiteImagesSafe()?.flushPendingSiteImageDeletions(userId).catch(() => {});
       }
 
-      // Notify dataSync subscribers if changes were made
       if (synced > 0) {
         dataSync.invalidate('dashboard');
         dataSync.invalidate('sites');
@@ -526,8 +438,6 @@ class OfflineSyncEngine {
       ...(abortedReason ? { abortedReason } : {}),
     };
   }
-
 }
 
 export const offlineSync = new OfflineSyncEngine();
-

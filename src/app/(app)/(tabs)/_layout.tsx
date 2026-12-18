@@ -1,14 +1,7 @@
-import { Radius, IconSizes, IconStrokeWidths, Spacing } from '@/constants/theme';
-import { MotionDurations, MotionScales, MotionEasings } from '@/constants/motion';
-import React, { useEffect, useMemo } from 'react';
+import { IconSizes, IconStrokeWidths, Spacing } from '@/constants/theme';
+import React, { useMemo } from 'react';
 import { Tabs } from 'expo-router';
 import { View, Text, StyleSheet, Platform } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
 import type { LucideIcon } from 'lucide-react-native';
 import { AppIcons } from '@/constants/icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,62 +18,26 @@ import {
 } from '@/lib/navigationHistory';
 import { resetExitAttempt } from '@/lib/doubleBackExit';
 
-function TabIconPill({
+function TabIcon({
   focused,
-  isAvatar = false,
-  children,
+  OutlineIcon,
+  FilledIcon,
 }: {
   focused: boolean;
-  isAvatar?: boolean;
-  children: React.ReactNode;
+  OutlineIcon: LucideIcon;
+  FilledIcon: LucideIcon;
 }) {
   const theme = useTheme();
-  const reducedMotion = useReducedMotion();
-  const progress = useSharedValue(focused ? 1 : 0);
-
-  useEffect(() => {
-    const duration = reducedMotion ? MotionDurations.reducedMotion : MotionDurations.tabIndicator;
-    progress.value = withTiming(focused ? 1 : 0, {
-      duration,
-      easing: MotionEasings.standard,
-    });
-  }, [focused, reducedMotion, progress]);
-
-  const pillAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: progress.value,
-    transform: [
-      {
-        scaleX: MotionScales.tabPillInactive + (1 - MotionScales.tabPillInactive) * progress.value,
-      },
-    ],
-  }));
+  const IconComponent = focused ? FilledIcon : OutlineIcon;
 
   return (
-    <View style={[styles.iconPill, isAvatar && styles.avatarIconPill]}>
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          styles.iconPillBackdrop,
-          { backgroundColor: theme.selectedBg },
-          pillAnimatedStyle,
-        ]}
-      />
-      {children}
-    </View>
-  );
-}
-
-function TabIcon({ focused, IconComponent }: { focused: boolean; IconComponent: LucideIcon }) {
-  const theme = useTheme();
-  return (
-    <TabIconPill focused={focused}>
+    <View style={styles.iconContainer}>
       <IconComponent
         size={IconSizes.lg}
-        color={focused ? theme.brand : theme.textSecondary}
+        color={focused ? theme.primary : theme.textMuted}
         strokeWidth={IconStrokeWidths.regular}
       />
-    </TabIconPill>
+    </View>
   );
 }
 
@@ -96,7 +53,7 @@ function ProfileTabIcon({
   const theme = useTheme();
 
   return (
-    <TabIconPill focused={focused} isAvatar>
+    <View style={[styles.iconContainer, styles.avatarIconContainer]}>
       <UserAvatar
         avatarUrl={avatarUrl}
         initials={initials}
@@ -104,7 +61,7 @@ function ProfileTabIcon({
         borderColor={focused ? theme.primary : theme.borderStrong}
         initialsColor={focused ? theme.primary : theme.brand}
       />
-    </TabIconPill>
+    </View>
   );
 }
 
@@ -137,14 +94,14 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarHideOnKeyboard: true,
-        tabBarActiveTintColor: theme.brand,
-        tabBarInactiveTintColor: theme.textSecondary,
+        tabBarActiveTintColor: theme.primary,
+        tabBarInactiveTintColor: theme.textMuted,
         tabBarStyle,
         tabBarLabel: ({ focused, children }) => (
           <Text
             style={[
               styles.tabLabel,
-              { color: focused ? theme.brand : theme.textSecondary },
+              { color: focused ? theme.primary : theme.textMuted },
               focused && styles.tabLabelActive,
             ]}
             numberOfLines={1}
@@ -164,7 +121,13 @@ export default function TabsLayout() {
         }}
         options={{
           title: 'Home',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={AppIcons.home} />,
+          tabBarIcon: ({ focused }) => (
+            <TabIcon
+              focused={focused}
+              OutlineIcon={AppIcons.home}
+              FilledIcon={AppIcons.homeFilled}
+            />
+          ),
         }}
       />
       <Tabs.Screen
@@ -177,7 +140,13 @@ export default function TabsLayout() {
         })}
         options={{
           title: 'Sites',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={AppIcons.sites} />,
+          tabBarIcon: ({ focused }) => (
+            <TabIcon
+              focused={focused}
+              OutlineIcon={AppIcons.sites}
+              FilledIcon={AppIcons.sitesFilled}
+            />
+          ),
         }}
       />
       <Tabs.Screen
@@ -190,7 +159,13 @@ export default function TabsLayout() {
         })}
         options={{
           title: 'Reports',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={AppIcons.reports} />,
+          tabBarIcon: ({ focused }) => (
+            <TabIcon
+              focused={focused}
+              OutlineIcon={AppIcons.reports}
+              FilledIcon={AppIcons.reportsFilled}
+            />
+          ),
         }}
       />
       <Tabs.Screen
@@ -213,19 +188,14 @@ export default function TabsLayout() {
 }
 
 const styles = StyleSheet.create({
-  iconPill: {
+  iconContainer: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 14,
     paddingVertical: 4,
-    borderRadius: Radius.full,
     backgroundColor: 'transparent',
-    overflow: 'hidden',
   },
-  iconPillBackdrop: {
-    borderRadius: Radius.full,
-  },
-  avatarIconPill: {
+  avatarIconContainer: {
     paddingVertical: 2,
   },
   tabLabel: {

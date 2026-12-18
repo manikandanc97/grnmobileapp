@@ -1,16 +1,11 @@
 import React, {
   ComponentRef,
-  createContext,
-  forwardRef,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
 } from 'react';
 import {
-  FlatList,
-  FlatListProps,
   KeyboardAvoidingView,
   LayoutChangeEvent,
   Modal,
@@ -20,7 +15,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  ScrollViewProps,
   StyleProp,
   useWindowDimensions,
   View,
@@ -36,9 +30,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppIcon } from '@/components/ui/AppIcon';
-import { Text } from '@/components/primitives/text';
-import { IconSizes, SheetMotionTokens, Spacing } from '@/constants/theme';
+import { SheetMotionTokens, Spacing } from '@/constants/theme';
 import { resetExitAttempt } from '@/lib/doubleBackExit';
 import {
   inputFocusManager,
@@ -46,6 +38,32 @@ import {
   useOutsideTapDismiss,
 } from '@/lib/inputFocusManager';
 import { cn } from '@/lib/utils';
+import {
+  computeBackdropProgressFromDrag,
+  computeSheetDismissThreshold,
+  shouldCaptureBodyDrag,
+  shouldCaptureHeaderDrag,
+  shouldDismissSheet,
+} from '@/components/ui/bottomSheet/bottomSheetGestures';
+import { BottomSheetHeader } from '@/components/ui/bottomSheet/BottomSheetHeader';
+import {
+  BottomSheetFlatList,
+  BottomSheetScrollContext,
+  BottomSheetScrollContextValue,
+  BottomSheetScrollView,
+  useBottomSheetScroll,
+} from '@/components/ui/bottomSheet/BottomSheetScroll';
+
+export {
+  BottomSheetFlatList,
+  BottomSheetScrollView,
+  computeBackdropProgressFromDrag,
+  computeSheetDismissThreshold,
+  shouldCaptureBodyDrag,
+  shouldCaptureHeaderDrag,
+  shouldDismissSheet,
+  useBottomSheetScroll,
+};
 
 export interface BottomSheetModalProps {
   visible: boolean;
@@ -71,116 +89,6 @@ export interface BottomSheetModalProps {
   dismissOnBackdropPress?: boolean;
   confirmOnDismiss?: boolean;
   testID?: string;
-}
-
-interface BottomSheetScrollContextValue {
-  updateScrollOffset: (y: number) => void;
-}
-
-const BottomSheetScrollContext = createContext<BottomSheetScrollContextValue | null>(null);
-
-export function computeSheetDismissThreshold(sheetHeight: number): number {
-  if (!Number.isFinite(sheetHeight) || sheetHeight <= 0) {
-    return SheetMotionTokens.dismissDistancePx;
-  }
-  const scaled = Math.round(sheetHeight * SheetMotionTokens.dismissDistanceRatio);
-  return Math.min(
-    SheetMotionTokens.maxDismissDistancePx,
-    Math.max(SheetMotionTokens.minDismissDistancePx, scaled),
-  );
-}
-
-export function shouldDismissSheet(dy: number, vy: number, sheetHeight: number): boolean {
-  const threshold = computeSheetDismissThreshold(sheetHeight);
-  return (
-    dy > threshold ||
-    (vy > SheetMotionTokens.dismissVelocity && dy > SheetMotionTokens.minVelocityDragPx)
-  );
-}
-
-export function computeBackdropProgressFromDrag(translateY: number, sheetHeight: number): number {
-  const effectiveHeight = Math.max(Number.isFinite(sheetHeight) ? sheetHeight : 0, 240);
-  const clampedY = Math.max(0, translateY);
-  return Math.max(0, Math.min(1, 1 - clampedY / effectiveHeight));
-}
-
-export function shouldCaptureHeaderDrag(
-  dx: number,
-  dy: number,
-  activeTouches: number,
-  dismissible: boolean,
-  isClosing: boolean,
-): boolean {
-  if (!dismissible || isClosing || activeTouches > 1) return false;
-  return (
-    dy > SheetMotionTokens.headerDragThresholdPx &&
-    Math.abs(dy) > Math.abs(dx) * SheetMotionTokens.headerDirectionalRatio
-  );
-}
-
-export function shouldCaptureBodyDrag(params: {
-  dx: number;
-  dy: number;
-  activeTouches: number;
-  dismissible: boolean;
-  isClosing: boolean;
-  scrollOffsetY: number;
-  isInputFocused: boolean;
-}): boolean {
-  const { dx, dy, activeTouches, dismissible, isClosing, scrollOffsetY, isInputFocused } = params;
-  if (!dismissible || isClosing || activeTouches > 1 || isInputFocused) return false;
-  if (scrollOffsetY > SheetMotionTokens.topScrollTolerancePx) return false;
-  return (
-    dy > SheetMotionTokens.bodyDragThresholdPx &&
-    Math.abs(dy) > Math.abs(dx) * SheetMotionTokens.bodyDirectionalRatio
-  );
-}
-
-export function useBottomSheetScroll(options?: {
-  onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
-}) {
-  const ctx = useContext(BottomSheetScrollContext);
-  const externalOnScroll = options?.onScroll;
-
-  useEffect(() => {
-    return () => {
-      ctx?.updateScrollOffset(0);
-    };
-  }, [ctx]);
-
-  const onScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      ctx?.updateScrollOffset(event.nativeEvent.contentOffset.y);
-      externalOnScroll?.(event);
-    },
-    [ctx, externalOnScroll],
-  );
-
-  return useMemo(
-    () => ({
-      onScroll,
-      scrollEventThrottle: 16 as const,
-      bounces: false as const,
-      overScrollMode: 'never' as const,
-    }),
-    [onScroll],
-  );
-}
-
-export const BottomSheetScrollView = forwardRef<
-  ComponentRef<typeof ScrollView>,
-  ScrollViewProps
->(function BottomSheetScrollView({ onScroll, ...props }, ref) {
-  const scrollProps = useBottomSheetScroll({ onScroll });
-  return <ScrollView ref={ref} {...props} {...scrollProps} />;
-});
-
-export function BottomSheetFlatList<ItemT>({
-  onScroll,
-  ...props
-}: FlatListProps<ItemT>) {
-  const scrollProps = useBottomSheetScroll({ onScroll });
-  return <FlatList {...props} {...scrollProps} />;
 }
 
 export function BottomSheetModal({
@@ -553,65 +461,19 @@ export function BottomSheetModal({
           contentStyle,
         ]}
       >
-        <View collapsable={false} className="shrink-0" {...headerPanResponder.panHandlers}>
-          <View className="py-xs mb-xs items-center">
-            <View className="w-11 h-1 rounded-full bg-border-strong" />
-          </View>
-          {showHeader ? (
-            <View className="flex-row items-start justify-between pb-smd border-b border-border-subtle mb-sm gap-xs">
-              {onBack ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={backAccessibilityLabel}
-                  disabled={!dismissible}
-                  onPress={onBack}
-                  className={cn(
-                    'w-touch-min h-touch-min items-center justify-center -ml-sm active:opacity-pressed',
-                    !dismissible && 'opacity-disabled',
-                  )}
-                >
-                  <AppIcon name="back" size={IconSizes.md} tone="brand" />
-                </Pressable>
-              ) : null}
-              <View className="flex-1 min-w-0 pt-0.5">
-                <View className="flex-row items-center gap-xs">
-                  {titleIcon ? <View className="shrink-0">{titleIcon}</View> : null}
-                  <Text
-                    variant="h4"
-                    className="text-heading flex-1 min-w-0"
-                    accessibilityRole="header"
-                    numberOfLines={titleNumberOfLines > 0 ? titleNumberOfLines : undefined}
-                  >
-                    {title}
-                  </Text>
-                </View>
-                {subtitle ? (
-                  <Text
-                    variant="muted"
-                    className="text-foreground-secondary mt-0.5"
-                    numberOfLines={2}
-                  >
-                    {subtitle}
-                  </Text>
-                ) : null}
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={closeAccessibilityLabel}
-                disabled={!dismissible}
-                onPress={requestDismiss}
-                className={cn(
-                  'w-touch-min h-touch-min items-center justify-center -mr-sm active:opacity-pressed',
-                  !dismissible && 'opacity-disabled',
-                )}
-              >
-                <View className="w-touch-compact h-touch-compact rounded-full bg-surface-muted border border-border-subtle items-center justify-center">
-                  <AppIcon name="close" size={IconSizes.sm} tone="secondary" />
-                </View>
-              </Pressable>
-            </View>
-          ) : null}
-        </View>
+        <BottomSheetHeader
+          title={title}
+          titleIcon={titleIcon}
+          subtitle={subtitle}
+          showHeader={showHeader}
+          titleNumberOfLines={titleNumberOfLines}
+          dismissible={dismissible}
+          onBack={onBack}
+          backAccessibilityLabel={backAccessibilityLabel}
+          closeAccessibilityLabel={closeAccessibilityLabel}
+          onClosePress={requestDismiss}
+          panHandlers={headerPanResponder.panHandlers}
+        />
 
         <View collapsable={false} className="shrink min-h-0" {...bodyPanResponder.panHandlers}>
           <BottomSheetScrollContext.Provider value={scrollContextValue}>

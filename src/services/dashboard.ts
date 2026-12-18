@@ -1,241 +1,59 @@
 import { supabase } from '@/lib/supabase';
-import { ActivityItem } from '@/types/dashboard';
 import { calculateRecordLaborCount } from '@/services/siteLabor';
 import { fromPaise, toPaise } from '@/lib/finance';
 import { mapExpenseToLedgerItem } from '@/lib/siteAccounts';
 import { offlineStorage } from './offlineStorage';
 import { networkStatus } from './networkStatus';
-import { formatDatabaseError, getSitesWithCache, parseBudgetInput } from './sites';
-import { normalizeSiteStatus } from '@/lib/siteStatus';
+import { formatDatabaseError, getSitesWithCache } from './sites';
 import { dataSync } from '@/lib/dataSync';
 import { fetchAllSupabasePages, getWithShortTtl } from '@/lib/requestCache';
+import { resolveUserId } from '@/lib/supabaseHelpers';
+import { getRecentActivity } from './dashboardActivity';
+import {
+  type BudgetCoverageStatus,
+  computeLifetimeBudgetOverview,
+  computeSiteStatusCounts,
+  type DashboardMetrics,
+  type DashboardMetricsResult,
+  type DashboardPeriod,
+  getPeriodRange,
+  type LifetimeBudgetOverview,
+  normalizeBusinessDateStr,
+  type SiteCostBreakdownItem,
+  type SiteStatusCountItem,
+} from '@/lib/dashboardCalculations';
 
-export type DashboardPeriod = 'today' | 'week' | 'month' | 'all';
-
-export type BudgetCoverageStatus = 'none' | 'partial' | 'complete';
-
-export interface SiteStatusCountItem {
-  status: string;
-  count: number;
-}
-
-export interface LifetimeBudgetOverview {
-  totalBudget: number;
-  totalExpense: number;
-  remainingBudget: number | null;
-  utilizationPercent: number | null;
-  isOverBudget: boolean;
-  budgetCoverage: BudgetCoverageStatus;
-  sitesWithBudgetCount: number;
-  missingBudgetCount: number;
-  zeroBudgetCount: number;
-}
-
-export interface SiteCostBreakdownItem {
-  siteId: string;
-  siteName: string;
-  laborCost: number;
-  materialCost: number;
-  expenseCost: number;
-  totalCost: number;
-}
-
-export interface DashboardMetrics {
-  period: DashboardPeriod;
-  activeSites: number;
-  totalProjects: number;
-  totalActiveLabor: number; // Headcount (today or latest)
-  laborWorkerDays: number;  // Sum of worker-days in period
-  laborCost: number;        // Total labour cost in period
-  materialCost: number;     // Total material purchase cost in period
-  thisMonthExpenses: number; // Other expenses in period
-  siteBreakdown: SiteCostBreakdownItem[];
-  totalBudget: number;
-  totalExpense: number;
-  remainingBudget: number | null;
-  utilizationPercent: number | null;
-  isOverBudget: boolean;
-  budgetCoverage: BudgetCoverageStatus;
-  sitesWithBudgetCount: number;
-  missingBudgetCount: number;
-  zeroBudgetCount: number;
-  statusCounts: SiteStatusCountItem[];
-}
-
-async function resolveUserId(userId?: string): Promise<string> {
-  try {
-    const { data } = await supabase.auth.getSession();
-    const sessionUserId = data.session?.user?.id || '';
-    if (userId && sessionUserId && userId !== sessionUserId) {
-      return '';
-    }
-    return sessionUserId || userId || '';
-  } catch {
-    return '';
-  }
-}
-
-export interface DashboardMetricsResult {
-  data: DashboardMetrics;
-  isCached: boolean;
-  cachedAt: string | null;
-}
-
-function isValidCalendarDateIst(year: number, month: number, day: number): boolean {
-  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
-  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return false;
-  const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-  const daysInMonth = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return day <= daysInMonth[month - 1];
-}
-
-function getTodayIstString(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
-}
-
-export function normalizeBusinessDateStr(dateStr?: string | null): string | null {
-  if (!dateStr || typeof dateStr !== 'string') return null;
-  const trimmed = dateStr.trim();
-  if (!trimmed) return null;
-  const exactMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (exactMatch) {
-    const year = parseInt(exactMatch[1], 10);
-    const month = parseInt(exactMatch[2], 10);
-    const day = parseInt(exactMatch[3], 10);
-    return isValidCalendarDateIst(year, month, day) ? `${exactMatch[1]}-${exactMatch[2]}-${exactMatch[3]}` : null;
-  }
-  const parsed = new Date(trimmed);
-  if (isNaN(parsed.getTime())) {
-    return null;
-  }
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(parsed);
-}
-
-export function getPeriodRange(period: DashboardPeriod): { startDate: string | null; endDate: string | null; todayStr: string } {
-  const todayStr = getTodayIstString();
-  const [y, m, d] = todayStr.split('-').map(Number);
-
-  if (period === 'today') {
-    return { startDate: todayStr, endDate: todayStr, todayStr };
-  }
-  if (period === 'week') {
-    const istMiddayUtc = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
-    const dayOfWeek = istMiddayUtc.getUTCDay(); // 0=Sun..6=Sat
-    const diffToMon = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-    istMiddayUtc.setUTCDate(istMiddayUtc.getUTCDate() - diffToMon);
-    const startStr = `${istMiddayUtc.getUTCFullYear()}-${String(istMiddayUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(istMiddayUtc.getUTCDate()).padStart(2, '0')}`;
-    return { startDate: startStr, endDate: todayStr, todayStr };
-  }
-  if (period === 'month') {
-    return { startDate: `${y}-${String(m).padStart(2, '0')}-01`, endDate: todayStr, todayStr };
-  }
-  return { startDate: null, endDate: null, todayStr };
-}
-
-const STATUS_DISPLAY_ORDER: Record<string, number> = {
-  'In Progress': 1,
-  Completed: 2,
-  'On Hold': 3,
+export {
+  type BudgetCoverageStatus,
+  computeLifetimeBudgetOverview,
+  computeSiteStatusCounts,
+  type DashboardMetrics,
+  type DashboardMetricsResult,
+  type DashboardPeriod,
+  getPeriodRange,
+  getRecentActivity,
+  type LifetimeBudgetOverview,
+  normalizeBusinessDateStr,
+  type SiteCostBreakdownItem,
+  type SiteStatusCountItem,
 };
 
-function resolveNumericBudget(raw: number | string | null | undefined): number | null {
-  if (raw === null || raw === undefined || raw === '') return null;
-  if (typeof raw === 'number') {
-    return Number.isFinite(raw) && raw >= 0 ? fromPaise(toPaise(raw)) : null;
+export function normalizeCachedDashboardMetrics(metrics: DashboardMetrics): DashboardMetrics {
+  const totalBudgetPaise = toPaise(metrics.totalBudget);
+  const totalExpensePaise = toPaise(metrics.totalExpense);
+  if (totalBudgetPaise <= 0 || metrics.remainingBudget !== null) {
+    return metrics;
   }
-  if (typeof raw === 'string') {
-    return parseBudgetInput(raw);
-  }
-  return null;
-}
-
-export function computeLifetimeBudgetOverview(
-  sites: readonly { budget?: number | string | null; deleted_at?: string | null }[],
-  totalExpense: number,
-): LifetimeBudgetOverview {
-  const accessibleSites = sites.filter((s) => !s.deleted_at);
-  let totalBudgetPaise = 0;
-  let sitesWithBudgetCount = 0;
-  let missingBudgetCount = 0;
-  let zeroBudgetCount = 0;
-
-  for (const site of accessibleSites) {
-    const budget = resolveNumericBudget(site.budget);
-    if (budget === null) {
-      missingBudgetCount += 1;
-      continue;
-    }
-    if (budget === 0) {
-      zeroBudgetCount += 1;
-      continue;
-    }
-    sitesWithBudgetCount += 1;
-    totalBudgetPaise += toPaise(budget);
-  }
-
-  const totalBudget = fromPaise(totalBudgetPaise);
-  const expensePaise = toPaise(totalExpense);
-  const resolvedExpense = fromPaise(expensePaise);
-
-  let budgetCoverage: BudgetCoverageStatus = 'none';
-  if (accessibleSites.length > 0 && sitesWithBudgetCount === accessibleSites.length) {
-    budgetCoverage = 'complete';
-  } else if (sitesWithBudgetCount > 0) {
-    budgetCoverage = 'partial';
-  }
-
-  // Do not present incomplete or missing budget coverage as an accurate remaining balance
-  const hasCompleteBudget = budgetCoverage === 'complete' && totalBudgetPaise > 0;
-  const remainingBudget = hasCompleteBudget
-    ? fromPaise(totalBudgetPaise - expensePaise)
-    : null;
-  const utilizationPercent =
-    totalBudget > 0
-      ? Math.round(((resolvedExpense / totalBudget) * 100) * 10) / 10
-      : null;
-  const isOverBudget = totalBudget > 0 && resolvedExpense > totalBudget;
-
+  const resolvedBudget = fromPaise(totalBudgetPaise);
+  const resolvedExpense = fromPaise(totalExpensePaise);
   return {
-    totalBudget,
-    totalExpense: resolvedExpense,
-    remainingBudget,
-    utilizationPercent,
-    isOverBudget,
-    budgetCoverage,
-    sitesWithBudgetCount,
-    missingBudgetCount,
-    zeroBudgetCount,
+    ...metrics,
+    remainingBudget: fromPaise(totalBudgetPaise - totalExpensePaise),
+    utilizationPercent:
+      metrics.utilizationPercent ??
+      Math.round(((resolvedExpense / resolvedBudget) * 100) * 10) / 10,
+    isOverBudget: totalExpensePaise > totalBudgetPaise,
   };
-}
-
-export function computeSiteStatusCounts(
-  sites: readonly { status?: string | null; deleted_at?: string | null }[],
-): SiteStatusCountItem[] {
-  const counts = new Map<string, number>();
-  for (const site of sites) {
-    if (site.deleted_at) continue;
-    const status = normalizeSiteStatus(site.status);
-    counts.set(status, (counts.get(status) ?? 0) + 1);
-  }
-  return Array.from(counts.entries())
-    .map(([status, count]) => ({ status, count }))
-    .sort((a, b) => {
-      const orderA = STATUS_DISPLAY_ORDER[a.status] ?? 99;
-      const orderB = STATUS_DISPLAY_ORDER[b.status] ?? 99;
-      if (orderA !== orderB) return orderA - orderB;
-      if (b.count !== a.count) return b.count - a.count;
-      return a.status.localeCompare(b.status);
-    });
 }
 
 export async function getDashboardMetricsWithCache(
@@ -306,7 +124,9 @@ export async function getDashboardMetricsWithCache(
           };
 
           const fetchDashboardSummaryRpc = async (): Promise<any[] | null> => {
-            const rpcFn = (supabase as unknown as { rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }> }).rpc;
+            const rpcFn = (supabase as unknown as {
+              rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+            }).rpc;
             if (typeof rpcFn !== 'function') {
               return null;
             }
@@ -330,7 +150,9 @@ export async function getDashboardMetricsWithCache(
             totalWorkerDays: number;
             todayActiveLabor: number;
           } | null> => {
-            const rpcFn = (supabase as unknown as { rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }> }).rpc;
+            const rpcFn = (supabase as unknown as {
+              rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+            }).rpc;
             if (typeof rpcFn !== 'function') {
               return null;
             }
@@ -343,7 +165,10 @@ export async function getDashboardMetricsWithCache(
               if (error || !Array.isArray(data)) {
                 return null;
               }
-              const row = data[0] as { total_worker_days?: number | string; today_active_labor?: number | string } | undefined;
+              const row = data[0] as {
+                total_worker_days?: number | string;
+                today_active_labor?: number | string;
+              } | undefined;
               return {
                 totalWorkerDays: Number(row?.total_worker_days || 0),
                 todayActiveLabor: Number(row?.today_active_labor || 0),
@@ -353,11 +178,7 @@ export async function getDashboardMetricsWithCache(
             }
           };
 
-          const [
-            sitesResult,
-            rpcSummaryRows,
-            rpcLaborSummary,
-          ] = await Promise.all([
+          const [sitesResult, rpcSummaryRows, rpcLaborSummary] = await Promise.all([
             typeof getSitesWithCache === 'function'
               ? getSitesWithCache(currentUserId, forceRefresh)
               : fetchAllSupabasePages<any>(() => {
@@ -369,14 +190,15 @@ export async function getDashboardMetricsWithCache(
             fetchDashboardLaborSummaryRpc(),
           ]);
 
-          const laborRows = rpcLaborSummary === null
-            ? await fetchAllSupabasePages<any>(buildLaborQuery)
-            : [];
+          const laborRows =
+            rpcLaborSummary === null ? await fetchAllSupabasePages<any>(buildLaborQuery) : [];
           const laborResult = { data: laborRows };
 
           const sitesList = sitesResult.data || [];
           const totalProjects = sitesList.length;
-          const activeSites = sitesList.filter((s) => s.status !== 'Completed' && s.status !== 'On Hold').length;
+          const activeSites = sitesList.filter(
+            (s) => s.status !== 'Completed' && s.status !== 'On Hold',
+          ).length;
 
           const siteMap = new Map<string, SiteCostBreakdownItem>();
           sitesList.forEach((s) => {
@@ -511,7 +333,7 @@ export async function getDashboardMetricsWithCache(
           if (currentUserId) {
             const cached = await offlineStorage.get<DashboardMetrics>(currentUserId, cacheKey);
             if (cached && cached.data) {
-              return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
+              return { data: normalizeCachedDashboardMetrics(cached.data), isCached: true, cachedAt: cached.cachedAt };
             }
           }
           throw new Error(formatDatabaseError(err, 'Failed to fetch dashboard metrics.'));
@@ -525,101 +347,17 @@ export async function getDashboardMetricsWithCache(
   if (currentUserId) {
     const cached = await offlineStorage.get<DashboardMetrics>(currentUserId, cacheKey);
     if (cached && cached.data) {
-      return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
+      return { data: normalizeCachedDashboardMetrics(cached.data), isCached: true, cachedAt: cached.cachedAt };
     }
   }
 
   throw new Error('Unable to connect. No cached dashboard metrics available.');
 }
 
-export async function getDashboardMetrics(userId?: string, period: DashboardPeriod = 'all'): Promise<DashboardMetrics> {
+export async function getDashboardMetrics(
+  userId?: string,
+  period: DashboardPeriod = 'all',
+): Promise<DashboardMetrics> {
   const res = await getDashboardMetricsWithCache(userId, period);
   return res.data;
-}
-
-export async function getRecentActivity(userId?: string): Promise<ActivityItem[]> {
-  const currentUserId = await resolveUserId(userId);
-  const isConnected = networkStatus.getNetworkState().isConnected;
-
-  if (isConnected) {
-    try {
-      const RECENT_LABOR_COLUMNS =
-        'id, site_id, work_date, updated_at, mason_count, men_helper_count, women_helper_count, painter_count, carpenter_count, plumber_count, electrician_count, bar_bender_count, welder_count, flooring_count, shift_counts, lump_sum_entries';
-
-      const [
-        materialsResult,
-        expensesResult,
-        laborResult,
-      ] = await Promise.all([
-        supabase.from('materials').select('id, name, created_at, sites!inner(name, deleted_at)').is('deleted_at', null).is('sites.deleted_at', null).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(3),
-        supabase.from('expenses').select('id, title, created_at, sites!inner(name, deleted_at)').is('deleted_at', null).is('sites.deleted_at', null).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(3),
-        supabase.from('site_labor_daily').select(`${RECENT_LABOR_COLUMNS}, sites!inner(name, deleted_at)`).is('sites.deleted_at', null).order('updated_at', { ascending: false }).order('id', { ascending: false }).limit(3),
-      ]);
-
-      const activities: ActivityItem[] = [];
-
-      if (materialsResult.data) {
-        materialsResult.data.forEach((m) => {
-          activities.push({
-            id: `mat-${m.id}`,
-            title: `Material added: ${m.name}`,
-            siteName: (m.sites as any)?.name || 'Unknown Site',
-            timestamp: m.created_at,
-            type: 'material',
-          });
-        });
-      }
-
-      if (expensesResult.data) {
-        expensesResult.data.forEach((e) => {
-          activities.push({
-            id: `exp-${e.id}`,
-            title: `Expense logged: ${e.title}`,
-            siteName: (e.sites as any)?.name || 'Unknown Site',
-            timestamp: e.created_at,
-            type: 'progress',
-          });
-        });
-      }
-
-      if (laborResult.data) {
-        laborResult.data.forEach((l) => {
-          const totalWorkers = calculateRecordLaborCount(l);
-          activities.push({
-            id: `lab-${l.id}`,
-            title: `${totalWorkers} Workers present`,
-            siteName: (l.sites as any)?.name || 'Unknown Site',
-            timestamp: l.updated_at,
-            type: 'labor',
-          });
-        });
-      }
-
-      const sorted = activities
-        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-        .slice(0, 5);
-
-      if (currentUserId) {
-        await offlineStorage.set(currentUserId, 'recent_activity', sorted);
-      }
-
-      return sorted;
-    } catch (err) {
-      if (__DEV__) {
-        console.warn('[dashboard] Recent activity fetch failed, trying cache:', err);
-      }
-      if (currentUserId) {
-        const cached = await offlineStorage.get<ActivityItem[]>(currentUserId, 'recent_activity');
-        if (cached && cached.data) return cached.data;
-      }
-      return [];
-    }
-  }
-
-  if (currentUserId) {
-    const cached = await offlineStorage.get<ActivityItem[]>(currentUserId, 'recent_activity');
-    if (cached && cached.data) return cached.data;
-  }
-
-  return [];
 }

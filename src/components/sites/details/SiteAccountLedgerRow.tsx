@@ -173,7 +173,11 @@ export const SiteAccountLedgerRow = React.memo(function SiteAccountLedgerRow({
           {displayTitle}
         </Text>
         {displaySubtitle ? (
-          <Text className="text-caption text-foreground-secondary" numberOfLines={1}>
+          <Text
+            className="text-caption font-normal text-muted"
+            numberOfLines={1}
+            ellipsizeMode="tail"
+          >
             {displaySubtitle}
           </Text>
         ) : null}

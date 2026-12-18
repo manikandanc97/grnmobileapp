@@ -2,6 +2,7 @@ import { EntityActionMenu } from '@/components/actions/EntityActionMenu';
 import React from 'react';
 import { View, Pressable } from 'react-native';
 import { AppIcon } from '@/components/ui/AppIcon';
+import { MetadataItem } from '@/components/ui/MetadataItem';
 import { IconSizes } from '@/constants/theme';
 import { Text } from '@/components/primitives/text';
 import { SiteItem } from '@/types/dashboard';
@@ -35,7 +36,11 @@ export const SiteCard = React.memo(function SiteCard({ site, onPress, onEdit, on
         {/* Center + Bottom Status */}
         <View className="flex-1 min-w-0 justify-between gap-sm">
           <View className="flex-row items-center justify-between gap-sm">
-            <Text className="flex-1 text-card-title font-bold text-foreground" numberOfLines={1}>
+            <Text
+              className="flex-1 text-card-title font-bold text-foreground"
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
               {site.name}
             </Text>
             {onEdit || onDelete ? (
@@ -49,18 +54,20 @@ export const SiteCard = React.memo(function SiteCard({ site, onPress, onEdit, on
                 onDelete={onDelete ? () => onDelete(site) : undefined}
               />
             ) : (
-              <AppIcon name="next" size={IconSizes.sm} tone="muted" />
+              <View className="shrink-0">
+                <AppIcon name="next" size={IconSizes.sm} tone="muted" />
+              </View>
             )}
           </View>
 
           <View className="flex-row items-center justify-between gap-smd">
-            <View className="flex-1 flex-row items-center gap-xs min-w-0">
-              <AppIcon name="location" size={IconSizes.xs} tone="secondary" />
-              <Text className="flex-1 text-secondary text-foreground-secondary" numberOfLines={1}>
-                {site.location || site.type}
-              </Text>
-            </View>
-            <StatusBadge status={site.status} />
+            <MetadataItem
+              icon="location"
+              text={site.location || site.type}
+              className="flex-1"
+              textClassName="flex-1"
+            />
+            <StatusBadge status={site.status} className="shrink-0" />
           </View>
         </View>
       </View>
