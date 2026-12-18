@@ -26,7 +26,14 @@ import {
 } from '@/lib/laborShifts';
 import { formatCurrency, fromPaise, roundCurrency, sumCurrency, toPaise } from '@/lib/finance';
 import { formatLocalDateStr, normalizeExpenseDateStr } from '@/lib/dateUtils';
-import { escapeHtml } from '@/lib/exportUtils';
+import { GRN_LOGO_BASE64 } from '@/constants/logoDataUri';
+import {
+  REPORT_PDF_THEME,
+  buildSharedReportPdfHeaderHtml,
+  escapeHtml,
+  formatReportDateLabel,
+  getSharedReportPdfStyles,
+} from '@/lib/exportUtils';
 
 export { resolveWorkGroupDisplayName, formatWorkGroupListDisplay };
 
@@ -1572,17 +1579,21 @@ export function buildWeeklySalaryPdfHtml(params: {
       ? customWorksSummary
       : customWorksSummary.filter((c) => c.key === tradeFilter);
 
+  const styles =
+    typeof getSharedReportPdfStyles === 'function' ? getSharedReportPdfStyles() : '';
+  const secondaryTextColor = REPORT_PDF_THEME?.textSecondary ?? '#607376';
+
   const masonryHtml = masonryRows.rows
     .map((r) => {
       if (r.isHoliday && !r.hasMasonryWork) {
-        return `<tr><td>${escapeHtml(r.dayName)} (${escapeHtml(r.displayDate)})</td><td colspan="4" style="text-align:center;color:#607376;">Holiday (${escapeHtml(WEEKDAYS[holidayDay])} Off)</td></tr>`;
+        return `<tr><td>${escapeHtml(r.dayName)} (${escapeHtml(r.displayDate)})</td><td colspan="4" style="text-align:center;color:${secondaryTextColor};">Holiday (${escapeHtml(WEEKDAYS[holidayDay])} Off)</td></tr>`;
       }
       return `<tr>
         <td>${escapeHtml(r.dayName)} (${escapeHtml(r.displayDate)})</td>
-        <td style="text-align:right;">${r.masonCount}</td>
-        <td style="text-align:right;">${r.maleCount}</td>
-        <td style="text-align:right;">${r.femaleCount}</td>
-        <td style="text-align:right;font-weight:bold;">${escapeHtml(formatCurrency(r.cost))}</td>
+        <td class="num">${r.masonCount}</td>
+        <td class="num">${r.maleCount}</td>
+        <td class="num">${r.femaleCount}</td>
+        <td class="num amount">${escapeHtml(formatCurrency(r.cost))}</td>
       </tr>`;
     })
     .join('');
@@ -1591,10 +1602,10 @@ export function buildWeeklySalaryPdfHtml(params: {
     .map(
       (t) => `<tr>
         <td>${escapeHtml(t.label)} (${t.isLumpSum ? 'Lump Sum' : 'Wage'})</td>
-        <td style="text-align:right;">${t.persons}</td>
-        <td style="text-align:right;">${escapeHtml(t.shiftLabel)}</td>
-        <td style="text-align:right;">${t.labourDays}</td>
-        <td style="text-align:right;font-weight:bold;">${escapeHtml(formatCurrency(t.amount))}</td>
+        <td class="num">${t.persons}</td>
+        <td class="num">${escapeHtml(t.shiftLabel)}</td>
+        <td class="num">${t.labourDays}</td>
+        <td class="num amount">${escapeHtml(formatCurrency(t.amount))}</td>
       </tr>`
     )
     .join('');
@@ -1603,56 +1614,67 @@ export function buildWeeklySalaryPdfHtml(params: {
     .map(
       (c) => `<tr>
         <td>${escapeHtml(c.label)}</td>
-        <td style="text-align:right;">${c.persons}</td>
-        <td style="text-align:right;">${c.shifts}</td>
-        <td style="text-align:right;">${c.daysWorked}</td>
-        <td style="text-align:right;font-weight:bold;">${escapeHtml(formatCurrency(c.amount))}</td>
+        <td class="num">${c.persons}</td>
+        <td class="num">${c.shifts}</td>
+        <td class="num">${c.daysWorked}</td>
+        <td class="num amount">${escapeHtml(formatCurrency(c.amount))}</td>
       </tr>`
     )
     .join('');
 
-  return `
+  const legacyRecordCount =
+    (includeMasonry ? masonryRows.rows.length : 0) +
+    (includePainting && paintingSummary.daysWorked > 0 ? 1 : 0) +
+    (includeOthers ? filteredOthers.length : 0) +
+    filteredCustom.length;
+  const legacyHeaderHtml =
+    typeof buildSharedReportPdfHeaderHtml === 'function'
+      ? buildSharedReportPdfHeaderHtml({
+          reportTitle: 'Weekly Labour Salary',
+          logoSrc: GRN_LOGO_BASE64,
+          recordCount: legacyRecordCount,
+          recordLabel: 'Entries',
+        })
+      : '';
+
+  return `<!DOCTYPE html>
     <html>
       <head>
-        <style>
-          body { font-family: sans-serif; padding: 20px; color: #173C43; }
-          h1 { color: #0F5D71; margin-bottom: 4px; }
-          .meta { color: #607376; font-size: 13px; margin-bottom: 16px; }
-          table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12px; }
-          th, td { border: 1px solid #DFE7E3; padding: 8px; }
-          th { background: #0F5D71; color: #FFFFFF; text-align: left; }
-          .summary { background: #E7F0F2; padding: 12px; border-radius: 6px; font-weight: bold; font-size: 15px; color: #0F5D71; }
-        </style>
+        <meta charset="utf-8" />
+        <style>${styles}</style>
       </head>
       <body>
-        <h1>GRN Construction — Weekly Labour Salary</h1>
-        <div class="meta">Site: ${escapeHtml(siteName)} | Period: ${escapeHtml(formatShortDate(fromDate))} to ${escapeHtml(formatShortDate(toDate))}${tradeFilter !== 'all' ? ` | Filter: ${escapeHtml(tradeFilter.toUpperCase())}` : ''}</div>
+        ${legacyHeaderHtml}
+        <div class="meta-box">
+          <strong>Site:</strong> ${escapeHtml(siteName)} &nbsp;|&nbsp;
+          <strong>Period:</strong> ${escapeHtml(formatShortDate(fromDate))} to ${escapeHtml(formatShortDate(toDate))}${tradeFilter !== 'all' ? ` &nbsp;|&nbsp; <strong>Filter:</strong> ${escapeHtml(tradeFilter.toUpperCase())}` : ''}
+        </div>
         ${includeMasonry ? `
-        <h3>Masonry Weekly Attendance</h3>
+        <div class="section-title">Masonry Weekly Attendance</div>
         <table>
-          <thead><tr><th>Day</th><th>Mason</th><th>Male Helper</th><th>Female Helper</th><th>Cost</th></tr></thead>
+          <thead><tr><th>Day</th><th class="num">Mason</th><th class="num">Male Helper</th><th class="num">Female Helper</th><th class="num">Cost</th></tr></thead>
           <tbody>${masonryHtml}</tbody>
         </table>
         <p><strong>Masonry Working Days:</strong> ${masonryRows.workingDays} | <strong>Masonry Total:</strong> ${escapeHtml(formatCurrency(masonryRows.totalMasonryCost))}</p>` : ''}
         ${includePainting ? `
-        <h3>Painting Labour</h3>
+        <div class="section-title">Painting Labour</div>
         <p>Days Worked: ${paintingSummary.daysWorked} | Worker-Shifts: ${paintingSummary.totalPainterShifts} | Total: <strong>${escapeHtml(formatCurrency(paintingSummary.totalCost))}</strong></p>` : ''}
         ${includeOthers ? `
-        <h3>Other Trades</h3>
+        <div class="section-title">Other Trades</div>
         <table>
-          <thead><tr><th>Trade</th><th>Persons</th><th>Shift</th><th>Labour Days</th><th>Amount</th></tr></thead>
+          <thead><tr><th>Trade</th><th class="num">Persons</th><th class="num">Shift</th><th class="num">Labour Days</th><th class="num">Amount</th></tr></thead>
           <tbody>${othersHtml}</tbody>
         </table>` : ''}
         ${filteredCustom.length > 0 ? `
-        <h3>Custom Works</h3>
+        <div class="section-title">Custom Works</div>
         <table>
-          <thead><tr><th>Work</th><th>Persons</th><th>Shifts</th><th>Days</th><th>Amount</th></tr></thead>
+          <thead><tr><th>Work</th><th class="num">Persons</th><th class="num">Shifts</th><th class="num">Days</th><th class="num">Amount</th></tr></thead>
           <tbody>${customHtml}</tbody>
         </table>` : ''}
-        <div class="summary">
-          Gross Wages: ${escapeHtml(formatCurrency(grandTotalCost))} |
-          Advances Deducted: ${escapeHtml(formatCurrency(advancesDeducted))} |
-          Net Salary: ${escapeHtml(formatCurrency(netSalary))}
+        <div class="summary-box">
+          <div class="summary-row"><span>Gross Wages</span><span>${escapeHtml(formatCurrency(grandTotalCost))}</span></div>
+          <div class="summary-row"><span>Advances Deducted</span><span class="amt-out">${escapeHtml(formatCurrency(advancesDeducted))}</span></div>
+          <div class="summary-row summary-total"><span>Net Salary</span><span>${escapeHtml(formatCurrency(netSalary))}</span></div>
         </div>
       </body>
     </html>
@@ -1794,6 +1816,7 @@ export function buildWeeklySalaryReportPdfHtml(params: {
   salaryToPay: number;
   deductions?: AdvanceDeductionItem[];
   workGroups?: WorkGroupDeductionSummary[];
+  generatedAtLabel?: string;
 }): string {
   const {
     siteName,
@@ -1810,39 +1833,53 @@ export function buildWeeklySalaryReportPdfHtml(params: {
     salaryToPay,
     deductions = [],
     workGroups = [],
+    generatedAtLabel,
   } = params;
+
+  const styles =
+    typeof getSharedReportPdfStyles === 'function' ? getSharedReportPdfStyles() : '';
+  const secondaryTextColor = REPORT_PDF_THEME?.textSecondary ?? '#607376';
+  const amountInColor = REPORT_PDF_THEME?.amountIn ?? '#247252';
+  const amountOutColor = REPORT_PDF_THEME?.amountOut ?? '#B8413D';
+  const fmtDate = (d: string) =>
+    typeof formatReportDateLabel === 'function'
+      ? formatReportDateLabel(d)
+      : formatShortDate(d);
 
   const dayRowsHtml = days
     .map((d) => {
       const statusText = d.hasAttendance
         ? d.categories
-            .map((c) => `${escapeHtml(c.label)}: ${c.count} (${c.shifts} shifts × ${escapeHtml(formatCurrency(c.rate))})`)
+            .map(
+              (c) =>
+                `${escapeHtml(c.label)}: ${c.count} (${c.shifts} shifts × ${escapeHtml(formatCurrency(c.rate))})`,
+            )
             .join('<br/>')
         : d.isFuture
-          ? '<span style="color:#607376;">Upcoming</span>'
-          : '<span style="color:#607376;">No attendance</span>';
+          ? `<span style="color:${secondaryTextColor};">Upcoming</span>`
+          : `<span style="color:${secondaryTextColor};">No attendance</span>`;
       return `<tr>
-        <td><strong>${escapeHtml(d.dayFullName)}</strong><br/><span style="color:#607376;">${escapeHtml(d.dateLabel)}</span></td>
+        <td style="white-space:nowrap;"><strong>${escapeHtml(d.dayFullName)}</strong><br/><span style="color:${secondaryTextColor};">${escapeHtml(fmtDate(d.ymd))}</span></td>
         <td>${statusText}</td>
-        <td style="text-align:right;font-weight:bold;">${escapeHtml(formatCurrency(d.wages))}</td>
+        <td class="num amount">${escapeHtml(formatCurrency(d.wages))}</td>
       </tr>`;
     })
     .join('');
 
   const advancesHtml =
     deductions.length > 0
-      ? `<h3>Applicable Advances Deducted</h3>
+      ? `<div class="section-title">Applicable Advances Deducted</div>
         <table>
-          <thead><tr><th>Date</th><th>Description</th><th>Work Group</th><th style="text-align:right;">Deducted</th></tr></thead>
+          <thead><tr><th>Date</th><th>Description</th><th>Work Group</th><th class="num">Deducted</th></tr></thead>
           <tbody>
             ${deductions
               .map(
                 (adv) => `<tr>
-                  <td>${escapeHtml(formatShortDate(adv.date))}</td>
+                  <td style="white-space:nowrap;">${escapeHtml(fmtDate(adv.date))}</td>
                   <td>${escapeHtml(adv.description)}</td>
                   <td>${escapeHtml(adv.workGroup)}</td>
-                  <td style="text-align:right;">-${escapeHtml(formatCurrency(adv.deductedAmount))}</td>
-                </tr>`
+                  <td class="num amt-out">-${escapeHtml(formatCurrency(adv.deductedAmount))}</td>
+                </tr>`,
               )
               .join('')}
           </tbody>
@@ -1851,63 +1888,95 @@ export function buildWeeklySalaryReportPdfHtml(params: {
 
   const workGroupsHtml =
     workGroups.length > 0
-      ? `<h3>Work-Group Breakdown</h3>
+      ? `<div class="section-title">Work-Group Breakdown</div>
         <table>
-          <thead><tr><th>Work Group</th><th style="text-align:right;">Total Wages</th><th style="text-align:right;">Advance Given</th><th style="text-align:right;">Paid</th><th style="text-align:right;">Salary to Pay</th></tr></thead>
+          <thead><tr><th>Work Group</th><th class="num">Total Wages</th><th class="num">Advance Given</th><th class="num">Already Paid</th><th class="num">Salary to Pay</th></tr></thead>
           <tbody>
             ${workGroups
               .map(
                 (wg) => `<tr>
                   <td><strong>${escapeHtml(wg.label)}</strong></td>
-                  <td style="text-align:right;">${escapeHtml(formatCurrency(wg.grossWages))}</td>
-                  <td style="text-align:right;">- ${escapeHtml(formatCurrency(wg.advancesDeducted))}</td>
-                  <td style="text-align:right;">${escapeHtml(formatCurrency(wg.previouslyPaid ?? 0))}</td>
-                  <td style="text-align:right;font-weight:bold;">${escapeHtml(formatCurrency(wg.netSalary))}</td>
-                </tr>`
+                  <td class="num">${escapeHtml(formatCurrency(wg.grossWages))}</td>
+                  <td class="num amt-out">-${escapeHtml(formatCurrency(wg.advancesDeducted))}</td>
+                  <td class="num">${escapeHtml(formatCurrency(wg.previouslyPaid ?? 0))}</td>
+                  <td class="num amt-in">${escapeHtml(formatCurrency(wg.netSalary))}</td>
+                </tr>`,
               )
               .join('')}
           </tbody>
         </table>`
       : '';
 
-  return `
-    <html>
-      <head>
-        <style>
-          body { font-family: sans-serif; padding: 20px; color: #173C43; }
-          h1 { color: #0F5D71; margin-bottom: 4px; }
-          .meta { color: #607376; font-size: 13px; margin-bottom: 16px; line-height: 1.5; }
-          table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12px; }
-          th, td { border: 1px solid #DFE7E3; padding: 8px; vertical-align: top; }
-          th { background: #0F5D71; color: #FFFFFF; text-align: left; }
-          .summary-box { background: #E7F0F2; padding: 14px; border-radius: 8px; border: 1px solid #0F5D71; }
-          .summary-row { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 14px; }
-          .summary-total { font-weight: bold; font-size: 16px; color: #0F5D71; border-top: 1px solid #BFD5DA; padding-top: 8px; margin-top: 6px; margin-bottom: 0; }
-        </style>
-      </head>
-      <body>
-        <h1>GRN Construction — Weekly Salary Report</h1>
-        <div class="meta">
-          <strong>Site:</strong> ${escapeHtml(siteName)}${siteLocation ? ` (${escapeHtml(siteLocation)})` : ''}<br/>
-          <strong>Period:</strong> ${escapeHtml(weekLabel)} (${escapeHtml(formatShortDate(fromDate))} to ${escapeHtml(formatShortDate(toDate))})<br/>
-          <strong>Work Filter:</strong> ${escapeHtml(workFilterLabel)}
-        </div>
-        ${workGroupsHtml}
-        <table>
-          <thead><tr><th>Day &amp; Date</th><th>Attendance Breakdown</th><th style="text-align:right;">Daily Wages</th></tr></thead>
-          <tbody>${dayRowsHtml}</tbody>
-        </table>
-        ${advancesHtml}
-        <div class="summary-box">
-          <div class="summary-row"><span>Total Wages</span><span>${escapeHtml(formatCurrency(totalWages))}</span></div>
-          <div class="summary-row"><span>Advance Given</span><span>- ${escapeHtml(formatCurrency(advancesDeducted))}</span></div>
-          ${previouslyPaid > 0 ? `<div class="summary-row"><span>Recorded Salary Payments</span><span>- ${escapeHtml(formatCurrency(previouslyPaid))}</span></div>` : ''}
-          ${excessAdvance > 0 ? `<div class="summary-row" style="color:#607376;font-size:12px;"><span>Carry-Forward Advance</span><span>${escapeHtml(formatCurrency(excessAdvance))}</span></div>` : ''}
-          <div class="summary-row summary-total"><span>Salary to Pay</span><span>${escapeHtml(formatCurrency(salaryToPay))}</span></div>
-        </div>
-      </body>
-    </html>
-  `;
+  const reportHeaderHtml =
+    typeof buildSharedReportPdfHeaderHtml === 'function'
+      ? buildSharedReportPdfHeaderHtml({
+          reportTitle: 'Weekly Salary Report',
+          logoSrc: GRN_LOGO_BASE64,
+          generatedAtLabel,
+          recordCount: days.length,
+          recordLabel: 'Entries',
+        })
+      : '';
+
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>${styles}</style>
+  </head>
+  <body>
+    ${reportHeaderHtml}
+
+    <div class="meta-box">
+      <strong>Site:</strong> ${escapeHtml(siteName)}${siteLocation ? ` (${escapeHtml(siteLocation)})` : ''} &nbsp;|&nbsp;
+      <strong>Period:</strong> ${escapeHtml(weekLabel)} (${escapeHtml(fmtDate(fromDate))} to ${escapeHtml(fmtDate(toDate))}) &nbsp;|&nbsp;
+      <strong>Work Filter:</strong> ${escapeHtml(workFilterLabel)}
+    </div>
+
+    <div class="summary-grid">
+      <div class="summary-card">
+        <div class="summary-label">Total Wages</div>
+        <div class="summary-value">${escapeHtml(formatCurrency(totalWages))}</div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-label">Advance Given</div>
+        <div class="summary-value" style="color:${amountOutColor};">${escapeHtml(formatCurrency(advancesDeducted))}</div>
+      </div>
+      ${
+        previouslyPaid > 0
+          ? `<div class="summary-card">
+              <div class="summary-label">Already Paid</div>
+              <div class="summary-value">${escapeHtml(formatCurrency(previouslyPaid))}</div>
+            </div>`
+          : ''
+      }
+      <div class="summary-card">
+        <div class="summary-label">Salary to Pay</div>
+        <div class="summary-value" style="color:${amountInColor};">${escapeHtml(formatCurrency(salaryToPay))}</div>
+      </div>
+    </div>
+
+    ${workGroupsHtml}
+
+    <div class="section-title">Daily Attendance Breakdown</div>
+    <table>
+      <thead><tr><th>Day &amp; Date</th><th>Attendance Breakdown</th><th class="num">Daily Wages</th></tr></thead>
+      <tbody>${dayRowsHtml}</tbody>
+    </table>
+
+    ${advancesHtml}
+
+    <div class="summary-box">
+      <div class="summary-row"><span>Total Wages</span><span>${escapeHtml(formatCurrency(totalWages))}</span></div>
+      <div class="summary-row"><span>Advance Given</span><span class="amt-out">- ${escapeHtml(formatCurrency(advancesDeducted))}</span></div>
+      ${previouslyPaid > 0 ? `<div class="summary-row"><span>Recorded Salary Payments</span><span class="amt-out">- ${escapeHtml(formatCurrency(previouslyPaid))}</span></div>` : ''}
+      ${excessAdvance > 0 ? `<div class="summary-row" style="color:${secondaryTextColor};font-size:10.5px;"><span>Carry-Forward Advance</span><span>${escapeHtml(formatCurrency(excessAdvance))}</span></div>` : ''}
+      <div class="summary-row summary-total"><span>Salary to Pay</span><span>${escapeHtml(formatCurrency(salaryToPay))}</span></div>
+    </div>
+
+    <div class="footer">GRN Construction · Weekly Salary Report</div>
+  </body>
+</html>`;
 }
 
 export function buildWeeklySalaryReportCsvRows(params: {

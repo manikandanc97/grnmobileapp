@@ -113,6 +113,7 @@ export function SignOutConfirmDialog({
           variant="secondary"
           onPress={onCancel}
           disabled={loading}
+          icon={<AppIcon name="close" size={IconSizes.sm} tone="default" />}
           className="flex-1"
         />
         <AppButton
@@ -123,6 +124,7 @@ export function SignOutConfirmDialog({
           loading={loading}
           loadingText="Signing out…"
           disabled={loading}
+          icon={<AppIcon name="signOut" size={IconSizes.sm} tone="onPrimary" />}
           className="flex-1"
         />
       </View>

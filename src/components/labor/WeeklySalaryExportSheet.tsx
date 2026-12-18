@@ -43,6 +43,8 @@ export function WeeklySalaryExportSheet({
       subtitle={siteName}
       onClose={onClose}
       closeAccessibilityLabel="Close export options"
+      dismissible={!exporting}
+      dismissOnBackdropPress={!exporting}
       keyboardAware={false}
     >
       <View className="gap-md pb-sm pt-xs">

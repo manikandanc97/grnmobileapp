@@ -1,9 +1,9 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { RotateCcw, CheckCircle2 } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Money } from '@/components/ui/Money';
 import { Button } from '@/components/ui/Button';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { Colors, IconSizes, Spacing, Typography } from '@/constants/theme';
 
 interface LabourDailyFooterProps {
   totalAllWorkers: number;
@@ -39,7 +39,7 @@ export function LabourDailyFooter({
           title="Reset"
           variant="outline"
           onPress={onReset}
-          icon={<RotateCcw size={16} color={Colors.light.brand} />}
+          icon={<AppIcon name="reset" size={IconSizes.sm} tone="brand" />}
           style={styles.resetBtn}
           disabled={saving}
         />
@@ -47,7 +47,7 @@ export function LabourDailyFooter({
           title={saving ? 'Saving...' : 'Save Attendance'}
           onPress={onSave}
           loading={saving}
-          icon={<CheckCircle2 size={16} color={Colors.light.onPrimary} />}
+          icon={<AppIcon name="save" size={IconSizes.sm} tone="onPrimary" />}
           style={styles.saveBtn}
           disabled={saving || disabled}
         />

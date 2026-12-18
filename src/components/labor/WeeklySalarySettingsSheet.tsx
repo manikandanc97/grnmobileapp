@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
-import { Check } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/primitives/text';
-import { useTheme } from '@/hooks/use-theme';
+import { IconSizes } from '@/constants/theme';
 import { WEEKDAYS } from '@/lib/weeklySalaryCalculations';
 import type { SalaryWeekPreset } from '@/types/database';
 import { cn } from '@/lib/utils';
@@ -51,7 +51,12 @@ const PRESET_OPTIONS: {
   },
 ];
 
-export function WeeklySalarySettingsSheet({
+export function WeeklySalarySettingsSheet(props: WeeklySalarySettingsSheetProps) {
+  if (!props.visible) return null;
+  return <SettingsSheetContent {...props} />;
+}
+
+function SettingsSheetContent({
   visible,
   siteName,
   initialPreset,
@@ -61,54 +66,89 @@ export function WeeklySalarySettingsSheet({
   onClose,
   onSave,
 }: WeeklySalarySettingsSheetProps) {
-  return (
-    <BottomSheetModal
-      visible={visible}
-      title="Weekly Salary Settings"
-      subtitle={siteName}
-      onClose={onClose}
-      closeAccessibilityLabel="Close weekly salary settings"
-      scrollable
-      keyboardAware={false}
-    >
-      {visible ? (
-        <SettingsSheetContent
-          initialPreset={initialPreset}
-          initialStartWeekday={initialStartWeekday}
-          initialEndWeekday={initialEndWeekday}
-          saving={saving}
-          onSave={onSave}
-        />
-      ) : null}
-    </BottomSheetModal>
-  );
-}
-
-function SettingsSheetContent({
-  initialPreset,
-  initialStartWeekday,
-  initialEndWeekday,
-  saving,
-  onSave,
-}: Omit<WeeklySalarySettingsSheetProps, 'visible' | 'siteName' | 'onClose'>) {
-  const theme = useTheme();
   const [preset, setPreset] = useState<SalaryWeekPreset>(initialPreset);
   const [startWeekday, setStartWeekday] = useState<number>(initialStartWeekday);
   const [endWeekday, setEndWeekday] = useState<number>(initialEndWeekday);
 
-  const handleSelectPreset = (next: SalaryWeekPreset) => {
-    setPreset(next);
-    if (next === 'sunday_saturday') {
-      setStartWeekday(0);
-      setEndWeekday(6);
-    } else if (next === 'monday_saturday') {
-      setStartWeekday(1);
-      setEndWeekday(6);
-    }
-  };
+  const footer = (
+    <View className="flex-row gap-smd">
+      <Button
+        title="Cancel"
+        variant="outline"
+        onPress={onClose}
+        disabled={saving}
+        icon={<AppIcon name="close" size={IconSizes.sm} tone="brand" />}
+        className="flex-1"
+      />
+      <Button
+        title={saving ? 'Saving...' : 'Save Settings'}
+        loading={saving}
+        disabled={saving}
+        icon={<AppIcon name="save" size={IconSizes.sm} tone="onPrimary" />}
+        onPress={() =>
+          onSave({
+            weekPreset: preset,
+            startWeekday,
+            endWeekday,
+          })
+        }
+        className="flex-1"
+      />
+    </View>
+  );
 
   return (
-    <View className="gap-smd pb-sm">
+    <BottomSheetModal
+      visible={visible}
+      title="Weekly Salary Settings"
+      titleIcon={<AppIcon name="settings" size={IconSizes.md} tone="brand" />}
+      subtitle={siteName}
+      onClose={onClose}
+      closeAccessibilityLabel="Close weekly salary settings"
+      dismissible={!saving}
+      dismissOnBackdropPress={!saving}
+      footer={footer}
+      scrollable
+      keyboardAware={false}
+    >
+      <SettingsSheetBody
+        preset={preset}
+        startWeekday={startWeekday}
+        endWeekday={endWeekday}
+        onChangePreset={(next) => {
+          setPreset(next);
+          if (next === 'sunday_saturday') {
+            setStartWeekday(0);
+            setEndWeekday(6);
+          } else if (next === 'monday_saturday') {
+            setStartWeekday(1);
+            setEndWeekday(6);
+          }
+        }}
+        onChangeStartWeekday={setStartWeekday}
+        onChangeEndWeekday={setEndWeekday}
+      />
+    </BottomSheetModal>
+  );
+}
+
+function SettingsSheetBody({
+  preset,
+  startWeekday,
+  endWeekday,
+  onChangePreset,
+  onChangeStartWeekday,
+  onChangeEndWeekday,
+}: {
+  preset: SalaryWeekPreset;
+  startWeekday: number;
+  endWeekday: number;
+  onChangePreset: (next: SalaryWeekPreset) => void;
+  onChangeStartWeekday: (day: number) => void;
+  onChangeEndWeekday: (day: number) => void;
+}) {
+  return (
+    <View className="gap-smd pt-xs pb-sm">
       <Text className="text-caption text-foreground-secondary">
         Configure how weeks are grouped for this site. Historical settlement periods remain preserved.
       </Text>
@@ -121,9 +161,9 @@ function SettingsSheetContent({
               key={opt.key}
               accessibilityRole="button"
               accessibilityState={{ selected }}
-              onPress={() => handleSelectPreset(opt.key)}
+              onPress={() => onChangePreset(opt.key)}
               className={cn(
-                'flex-row items-center justify-between gap-sm rounded-md border p-smd active:opacity-pressed',
+                'flex-row items-center justify-between gap-sm rounded-input border p-smd active:opacity-pressed',
                 selected ? 'border-brand bg-brand-bg' : 'border-border bg-surface-muted'
               )}
             >
@@ -140,14 +180,14 @@ function SettingsSheetContent({
                   {opt.subtitle}
                 </Text>
               </View>
-              {selected ? <Check size={18} color={theme.brand} /> : null}
+              {selected ? <AppIcon name="confirm" size={IconSizes.md} tone="brand" /> : null}
             </Pressable>
           );
         })}
       </View>
 
       {preset === 'custom' && (
-        <View className="gap-sm rounded-md bg-surface-muted border border-border-subtle p-smd">
+        <View className="gap-sm rounded-input bg-surface-muted border border-border-subtle p-smd">
           <View className="gap-xs">
             <Text className="text-caption font-bold text-foreground">Start Weekday</Text>
             <ScrollView
@@ -163,7 +203,7 @@ function SettingsSheetContent({
                     key={`start-${dayLabel}`}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
-                    onPress={() => setStartWeekday(idx)}
+                    onPress={() => onChangeStartWeekday(idx)}
                     className={cn(
                       'px-smd py-xs rounded-sm border active:opacity-pressed',
                       active ? 'bg-accent-bg border-accent' : 'bg-surface border-border'
@@ -198,7 +238,7 @@ function SettingsSheetContent({
                     key={`end-${dayLabel}`}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
-                    onPress={() => setEndWeekday(idx)}
+                    onPress={() => onChangeEndWeekday(idx)}
                     className={cn(
                       'px-smd py-xs rounded-sm border active:opacity-pressed',
                       active ? 'bg-accent-bg border-accent' : 'bg-surface border-border'
@@ -219,20 +259,6 @@ function SettingsSheetContent({
           </View>
         </View>
       )}
-
-      <View className="pt-xs">
-        <Button
-          title={saving ? 'Saving...' : 'Save Settings'}
-          disabled={saving}
-          onPress={() =>
-            onSave({
-              weekPreset: preset,
-              startWeekday,
-              endWeekday,
-            })
-          }
-        />
-      </View>
     </View>
   );
 }

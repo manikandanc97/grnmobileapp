@@ -228,6 +228,10 @@ export function SiteAccountsTab({
           scope,
           filters,
           entries: sourceEntries,
+          totalBudget:
+            scope === 'full'
+              ? (budgetSummary?.totalBudget ?? summary?.budget.projectBudget ?? null)
+              : null,
           format,
         });
         const snapshotId = registerReportSnapshot(snapshot);
@@ -246,7 +250,16 @@ export function SiteAccountsTab({
         setExporting(false);
       }
     },
-    [exporting, filteredExportEntries, fullExportEntries, siteId, siteName, filters],
+    [
+      exporting,
+      filteredExportEntries,
+      fullExportEntries,
+      siteId,
+      siteName,
+      filters,
+      budgetSummary,
+      summary,
+    ],
   );
 
   const renderSummaryHeader = useCallback(() => {

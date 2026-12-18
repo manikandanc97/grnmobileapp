@@ -151,7 +151,9 @@ test('Shared ScreenHeader hardware back and layout protections are wired without
   assert.doesNotMatch(siteDetailSrc, /BackHandler/);
 
   const siteFormSrc = fs.readFileSync(path.join(ROOT, 'src/components/forms/SiteForm.tsx'), 'utf8');
-  assert.match(siteFormSrc, /onBack=\{handleCancel\}/);
+  assert.match(siteFormSrc, /confirmDiscard/);
+  const siteFormModalSrc = fs.readFileSync(path.join(ROOT, 'src/components/sites/SiteFormModal.tsx'), 'utf8');
+  assert.match(siteFormModalSrc, /onClose=\{handleRequestClose\}/);
 });
 
 test('Account identity verification validates UUID via Supabase Auth and clears on logout or account switch', async () => {

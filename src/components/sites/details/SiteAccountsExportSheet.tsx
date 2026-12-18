@@ -37,6 +37,8 @@ export function SiteAccountsExportSheet({
       subtitle={siteName}
       onClose={onClose}
       closeAccessibilityLabel="Close export options"
+      dismissible={!exporting}
+      dismissOnBackdropPress={!exporting}
       keyboardAware={false}
     >
       {visible ? (

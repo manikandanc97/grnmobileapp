@@ -72,7 +72,7 @@ test('Cross-Module [Accounts]: SiteAccountsTab reuses shared ledger, empty/error
   assert.ok(!siteDetails.includes('SiteCostCashTab'), 'Site Details must not reference obsolete SiteCostCashTab');
 
   assert.ok(sitesTab.includes("pathname: '/(app)/sites/[id]'"), 'Sites tab must navigate to /(app)/sites/[id]');
-  assert.ok(sitesTab.includes("pathname: '/(app)/sites/edit'"), 'Sites tab must navigate to /(app)/sites/edit');
+  assert.ok(sitesTab.includes('<SiteFormModal'), 'Sites tab must render SiteFormModal for create/edit');
 });
 
 test('Cross-Module [Forms & Context Locking]: MaterialForm and ExpenseForm support lockSite from Site Details', () => {

@@ -49,7 +49,10 @@ import { getSiteCustomWorks } from '@/services/siteLabor';
 import type { ExpenseEntryMode } from '@/types/database';
 
 import { AutocompleteField } from '@/components/ui/AutocompleteField';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import {
+  BottomSheetModal,
+  BottomSheetScrollView,
+} from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { DateField } from '@/components/ui/DateField';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -57,6 +60,7 @@ import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { FormField } from '@/components/ui/FormField';
 import { FormContext, type FormContextValue } from '@/components/ui/KeyboardAwareForm';
 import { OptionalDetails } from '@/components/ui/OptionalDetails';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SelectField, type SelectOption } from '@/components/ui/SelectField';
 import { TextField } from '@/components/ui/TextField';
 import { ExpenseFormSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
@@ -596,16 +600,64 @@ function SiteQuickExpenseModalContent({
     }
   }, [saving, isEdit, currentFormState, entryId, isOffline, onClose, onSaved, recordSavedEntry]);
 
+  const isSubmitDisabled =
+    !isFormValid ||
+    !hasChanges ||
+    saving ||
+    isLoadingInitial ||
+    (isEdit && notFound);
+  const showMutedDisabled = isSubmitDisabled && !saving;
+
+  const footer =
+    !isLoadingInitial && !(isEdit && notFound) ? (
+      <View className="flex-row gap-smd">
+        <Button
+          title="Cancel"
+          variant="outline"
+          onPress={handleCancel}
+          icon={<AppIcon name="close" size={IconSizes.sm} tone="brand" />}
+          className="flex-1"
+          disabled={saving}
+        />
+        <Button
+          title={saving ? 'Saving...' : isEdit ? 'Save Changes' : 'Save Expense'}
+          icon={
+            <AppIcon
+              name="save"
+              size={IconSizes.sm}
+              tone={showMutedDisabled ? 'muted' : 'onPrimary'}
+            />
+          }
+          onPress={handleSave}
+          className={cn(
+            'flex-1',
+            showMutedDisabled && 'bg-surface-muted border border-border opacity-100',
+          )}
+          textClassName={showMutedDisabled ? 'text-muted' : undefined}
+          loading={saving}
+          disabled={isSubmitDisabled}
+        />
+      </View>
+    ) : undefined;
+
   return (
     <BottomSheetModal
       visible={visible}
       title={isEdit ? 'Edit Expense' : 'Add Expense'}
+      titleIcon={
+        <AppIcon
+          name={isEdit ? 'edit' : isLabourAdvance ? 'advance' : 'expense'}
+          size={IconSizes.md}
+          tone="brand"
+        />
+      }
       subtitle={siteName || 'Selected Site'}
       onClose={handleCancel}
       closeAccessibilityLabel="Close expense modal"
       dismissible={!saving}
       dismissOnBackdropPress={!saving}
       confirmOnDismiss={hasUnsavedChanges}
+      footer={footer}
       maxHeight="90%"
     >
       {isLoadingInitial ? (
@@ -624,61 +676,29 @@ function SiteQuickExpenseModalContent({
       ) : (
         <FormContext.Provider value={formContextValue}>
           <View ref={scrollContainerRef} className="shrink" collapsable={false}>
-            <ScrollView
+            <BottomSheetScrollView
               ref={scrollViewRef}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               nestedScrollEnabled
-              scrollEventThrottle={16}
               onScroll={(e) => {
                 scrollYRef.current = e.nativeEvent.contentOffset.y;
               }}
-              className="max-h-110 my-sm"
+              className="max-h-110 pt-xs"
               contentContainerStyle={{
-                gap: Spacing.sm,
+                gap: Spacing.smd,
                 paddingBottom: isKeyboardVisible ? Spacing.xl : Spacing.sm,
               }}
             >
               <FormField label="Entry Type" className="mb-0">
-                <View className="flex-row gap-sm">
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: !isLabourAdvance }}
-                    className={cn(
-                      'flex-1 min-h-10.5 rounded-md border items-center justify-center px-sm',
-                      !isLabourAdvance
-                        ? 'bg-brand-bg border-brand'
-                        : 'bg-surface border-border-strong'
-                    )}
-                    onPress={() => {
-                      setEntryKind('expense');
-                      setErrors((prev) => ({ ...prev, directAmount: '', form: '' }));
-                    }}
-                    disabled={saving}
-                  >
-                    <Text
-                      variant="default"
-                      className={cn(
-                        'text-button-compact',
-                        !isLabourAdvance ? 'text-brand font-bold' : 'text-foreground-secondary'
-                      )}
-                    >
-                      Expense
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isLabourAdvance }}
-                    className={cn(
-                      'flex-1 min-h-10.5 rounded-md border items-center justify-center px-sm',
-                      isLabourAdvance
-                        ? 'bg-brand-bg border-brand'
-                        : 'bg-surface border-border-strong'
-                    )}
-                    onPress={() => {
-                      setEntryKind('labour_advance');
+                <SegmentedControl<QuickExpenseEntryKind>
+                  variant="subtle"
+                  disabled={saving}
+                  value={entryKind}
+                  onChange={(nextKind) => {
+                    setEntryKind(nextKind);
+                    if (nextKind === 'labour_advance') {
                       setEntryMode('lump_sum');
                       setErrors((prev) => ({
                         ...prev,
@@ -688,20 +708,35 @@ function SiteQuickExpenseModalContent({
                         amount: '',
                         form: '',
                       }));
-                    }}
-                    disabled={saving}
-                  >
-                    <Text
-                      variant="default"
-                      className={cn(
-                        'text-button-compact',
-                        isLabourAdvance ? 'text-brand font-bold' : 'text-foreground-secondary'
-                      )}
-                    >
-                      Labour Advance
-                    </Text>
-                  </Pressable>
-                </View>
+                    } else {
+                      setErrors((prev) => ({ ...prev, directAmount: '', form: '' }));
+                    }
+                  }}
+                  options={[
+                    {
+                      key: 'expense',
+                      label: 'Expense',
+                      icon: (active) => (
+                        <AppIcon
+                          name="expense"
+                          size={IconSizes.sm}
+                          tone={active ? 'brand' : 'secondary'}
+                        />
+                      ),
+                    },
+                    {
+                      key: 'labour_advance',
+                      label: 'Labour Advance',
+                      icon: (active) => (
+                        <AppIcon
+                          name="advance"
+                          size={IconSizes.sm}
+                          tone={active ? 'brand' : 'secondary'}
+                        />
+                      ),
+                    },
+                  ]}
+                />
               </FormField>
 
               {isLabourAdvance ? (
@@ -715,6 +750,8 @@ function SiteQuickExpenseModalContent({
                     options={workGroupOptions}
                     onChange={setWorkGroup}
                     placeholder="Select work group"
+                    leftIcon={<AppIcon name="hardHat" size={IconSizes.md} tone="secondary" />}
+                    disabled={saving}
                   />
                 </FormField>
               ) : null}
@@ -727,6 +764,7 @@ function SiteQuickExpenseModalContent({
                     if (errors.date) setErrors((prev) => ({ ...prev, date: '' }));
                   }}
                   error={errors.date}
+                  disabled={saving}
                 />
               </FormField>
 
@@ -771,57 +809,36 @@ function SiteQuickExpenseModalContent({
 
               {!isLabourAdvance ? (
                 <FormField label="Entry Mode" className="mb-0">
-                  <View className="flex-row gap-sm">
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: entryMode === 'lump_sum' }}
-                      className={cn(
-                        'flex-1 min-h-10.5 rounded-md border items-center justify-center px-sm',
-                        entryMode === 'lump_sum'
-                          ? 'bg-brand-bg border-brand'
-                          : 'bg-surface border-border-strong'
-                      )}
-                      onPress={() => handleModeChange('lump_sum')}
-                      disabled={saving}
-                    >
-                      <Text
-                        variant="default"
-                        className={cn(
-                          'text-button-compact',
-                          entryMode === 'lump_sum'
-                            ? 'text-brand font-bold'
-                            : 'text-foreground-secondary'
-                        )}
-                      >
-                        Direct Amount
-                      </Text>
-                    </Pressable>
-
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: entryMode === 'quantity_rate' }}
-                      className={cn(
-                        'flex-1 min-h-10.5 rounded-md border items-center justify-center px-sm',
-                        entryMode === 'quantity_rate'
-                          ? 'bg-brand-bg border-brand'
-                          : 'bg-surface border-border-strong'
-                      )}
-                      onPress={() => handleModeChange('quantity_rate')}
-                      disabled={saving}
-                    >
-                      <Text
-                        variant="default"
-                        className={cn(
-                          'text-button-compact',
-                          entryMode === 'quantity_rate'
-                            ? 'text-brand font-bold'
-                            : 'text-foreground-secondary'
-                        )}
-                      >
-                        Quantity × Rate
-                      </Text>
-                    </Pressable>
-                  </View>
+                  <SegmentedControl<ExpenseEntryMode>
+                    variant="subtle"
+                    disabled={saving}
+                    value={entryMode}
+                    onChange={handleModeChange}
+                    options={[
+                      {
+                        key: 'lump_sum',
+                        label: 'Direct Amount',
+                        icon: (active) => (
+                          <AppIcon
+                            name="currency"
+                            size={IconSizes.sm}
+                            tone={active ? 'brand' : 'secondary'}
+                          />
+                        ),
+                      },
+                      {
+                        key: 'quantity_rate',
+                        label: 'Quantity × Rate',
+                        icon: (active) => (
+                          <AppIcon
+                            name="quantity"
+                            size={IconSizes.sm}
+                            tone={active ? 'brand' : 'secondary'}
+                          />
+                        ),
+                      },
+                    ]}
+                  />
                 </FormField>
               ) : null}
 
@@ -845,7 +862,15 @@ function SiteQuickExpenseModalContent({
                         setErrors((prev) => ({ ...prev, directAmount: '' }));
                       }
                     }}
-                    leftIcon={<AppIcon name="currency" size={IconSizes.sm} tone="muted" />}
+                    leftIcon={
+                      <AppIcon
+                        name="currency"
+                        size={IconSizes.md}
+                        tone={errors.directAmount ? 'error' : 'brand'}
+                      />
+                    }
+                    containerClassName={errors.directAmount ? undefined : 'bg-brand-bg'}
+                    className={directAmount.length > 0 ? 'font-semibold text-heading' : undefined}
                     error={errors.directAmount}
                     editable={!saving}
                     returnKeyType="next"
@@ -966,19 +991,17 @@ function SiteQuickExpenseModalContent({
                 </View>
               )}
 
-              <View className="bg-brand-bg border border-border rounded-md px-md py-smd">
-                <View className="flex-row items-center justify-between gap-sm">
-                  <Text variant="default" className="text-form-label text-foreground-secondary">
-                    {!isLabourAdvance && entryMode === 'quantity_rate'
-                      ? 'Calculated Total'
-                      : 'Total Amount'}
-                  </Text>
-                  <Text variant="default" className="text-financial-large text-brand">
-                    {formatCurrency(computedAmount ?? 0)}
-                  </Text>
-                </View>
-                {!isLabourAdvance && entryMode === 'quantity_rate' ? (
-                  formulaPreview ? (
+              {!isLabourAdvance && entryMode === 'quantity_rate' ? (
+                <View className="bg-brand-bg border border-border-subtle rounded-input px-md py-smd">
+                  <View className="flex-row items-center justify-between gap-sm">
+                    <Text variant="default" className="text-form-label text-foreground-secondary">
+                      Calculated Total
+                    </Text>
+                    <Text variant="default" className="text-financial-large text-brand">
+                      {formatCurrency(computedAmount ?? 0)}
+                    </Text>
+                  </View>
+                  {formulaPreview ? (
                     <Text variant="muted" className="text-foreground mt-xs">
                       {formulaPreview}
                     </Text>
@@ -986,9 +1009,9 @@ function SiteQuickExpenseModalContent({
                     <Text variant="muted" className="text-muted mt-xs">
                       Enter quantity and rate to calculate total
                     </Text>
-                  )
-                ) : null}
-              </View>
+                  )}
+                </View>
+              ) : null}
 
               <FormField
                 id="supplierName"
@@ -1040,34 +1063,10 @@ function SiteQuickExpenseModalContent({
                   />
                 </FormField>
               </OptionalDetails>
-            </ScrollView>
+            </BottomSheetScrollView>
           </View>
         </FormContext.Provider>
       )}
-
-      <View className="flex-row gap-sm pt-sm border-t border-border-subtle">
-        <Button
-          title="Cancel"
-          variant="secondary"
-          onPress={handleCancel}
-          className="flex-1"
-          disabled={saving}
-        />
-        <Button
-          title={saving ? 'Saving...' : isEdit ? 'Save Changes' : 'Save Expense'}
-          icon={<AppIcon name="save" size={IconSizes.sm} tone="onPrimary" />}
-          onPress={handleSave}
-          className="flex-1"
-          loading={saving}
-          disabled={
-            !isFormValid ||
-            !hasChanges ||
-            saving ||
-            isLoadingInitial ||
-            (isEdit && notFound)
-          }
-        />
-      </View>
 
       <ErrorDialog
         visible={Boolean(errorDialogMessage)}

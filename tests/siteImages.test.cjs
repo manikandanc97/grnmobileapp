@@ -199,3 +199,52 @@ test('Isolated DB/Storage: site cover upload, replacement, removal, and cross-ac
     await clientA.from('sites').delete().eq('id', siteId).eq('owner_id', validated.accountA);
   }
 });
+
+test('SiteCoverPhoto standardizes cover photo UI across Create/Edit Site and Site Overview', () => {
+  const coverPhotoSrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/sites/SiteCoverPhoto.tsx'),
+    'utf8'
+  );
+  const overviewSrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/sites/details/SiteOverviewTab.tsx'),
+    'utf8'
+  );
+  const actionSheetSrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/sites/SiteImageActionSheet.tsx'),
+    'utf8'
+  );
+
+  // Shared component usage
+  assert.ok(SITE_FORM_SRC.includes('<SiteCoverPhoto'), 'SiteForm must reuse SiteCoverPhoto');
+  assert.ok(SITE_FORM_SRC.includes('variant="form"'));
+  assert.ok(SITE_FORM_SRC.includes('showOptionalLabel'));
+  assert.ok(overviewSrc.includes('<SiteCoverPhoto'), 'SiteOverviewTab must reuse SiteCoverPhoto');
+  assert.ok(overviewSrc.includes('variant="overview"'));
+  assert.ok(!overviewSrc.includes('showOptionalLabel'), 'SiteOverviewTab must not display Optional label');
+
+  // Empty state & overview uploaded state tokens
+  assert.ok(coverPhotoSrc.includes('name="imagePlus"'));
+  assert.ok(coverPhotoSrc.includes('Cover Photo'));
+  assert.ok(coverPhotoSrc.includes('Camera or gallery'));
+  assert.ok(coverPhotoSrc.includes("variant=\"outline\""));
+  assert.ok(coverPhotoSrc.includes('name="edit"'));
+  assert.ok(coverPhotoSrc.includes('accessibilityLabel="Edit site cover photo"'));
+  assert.ok(coverPhotoSrc.includes('accessibilityLabel="View site cover photo"'));
+
+  // No hardcoded styling
+  for (const [label, src] of [
+    ['SiteCoverPhoto.tsx', coverPhotoSrc],
+    ['SiteImageActionSheet.tsx', actionSheetSrc],
+  ]) {
+    assert.ok(!/StyleSheet\.create\s*\(/.test(src), `${label} must not use StyleSheet.create`);
+    assert.ok(!src.includes('Colors.light'), `${label} must not reference Colors.light`);
+    assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(src), `${label} must not contain hardcoded hex colors`);
+    assert.ok(!/\[[0-9]+px\]/.test(src), `${label} must not use arbitrary [px] utilities`);
+  }
+
+  // SiteImageActionSheet uses centralized AppIcon
+  assert.ok(actionSheetSrc.includes('<AppIcon'));
+  assert.ok(actionSheetSrc.includes('name="camera"'));
+  assert.ok(actionSheetSrc.includes('name="gallery"'));
+  assert.ok(actionSheetSrc.includes('name="delete"'));
+});

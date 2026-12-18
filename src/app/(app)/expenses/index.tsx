@@ -10,7 +10,8 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { safePush, removeRouteFromHistory } from '@/lib/navigationHistory';
-import { Plus, IndianRupee } from 'lucide-react-native';
+import { IndianRupee } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { useSites } from '@/hooks/useSites';
 import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
 
@@ -46,7 +47,7 @@ import {
   isDateInCurrentWeek,
   isDateInCustomRange,
 } from '@/lib/dateUtils';
-import { Colors, LayoutTokens, Spacing, Typography } from '@/constants/theme';
+import { Colors, IconSizes, LayoutTokens, Spacing, Typography } from '@/constants/theme';
 
 const CATEGORIES: ('All' | ExpenseCategory)[] = ['All', ...EXPENSE_CATEGORIES];
 const PERIODS = ['All Time', 'This Month', 'Last Month', 'This Week', 'Today', 'Custom Range'];
@@ -504,7 +505,7 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
                 { pathname: '/(app)/expenses/add', params: siteId ? { siteId } : {} }
               )
             }
-            icon={<Plus size={16} color={Colors.light.onPrimary} strokeWidth={2} />}
+            icon={<AppIcon name="add" size={IconSizes.sm} tone="onPrimary" />}
             style={{ flex: 1 }}
           />
         </BottomActionBar>

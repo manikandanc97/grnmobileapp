@@ -757,8 +757,6 @@ function readSrc(relPath) {
 
 test('Phase 4: Site and Expense form routes avoid React.lazy/Suspense reload risk', () => {
   const formRoutes = [
-    'src/app/(app)/sites/add.tsx',
-    'src/app/(app)/sites/edit.tsx',
     'src/app/(app)/expenses/add.tsx',
     'src/app/(app)/expenses/edit.tsx',
     'src/app/(app)/materials/add.tsx',

@@ -61,6 +61,40 @@ export const formatCurrency = (amount: number | null | undefined): string => {
   return inrFormatter.format(roundCurrency(amount));
 };
 
+/**
+ * Strips Indian grouping commas and whitespace from a formatted numeric input string.
+ */
+export const stripIndianNumberFormatting = (value: string): string =>
+  value.replace(/[,\s]/g, '').trim();
+
+/**
+ * Formats a raw numeric input string with Indian number grouping (e.g., 5000000 -> 50,00,000)
+ * while preserving an optional decimal point and up to 2 decimal places during typing.
+ */
+export const formatIndianNumberInput = (raw: string): string => {
+  const sanitized = raw.replace(/[^0-9.]/g, '');
+  if (!sanitized) return '';
+
+  const dotIndex = sanitized.indexOf('.');
+  const hasDecimal = dotIndex !== -1;
+  const rawInt = hasDecimal ? sanitized.slice(0, dotIndex) : sanitized;
+  const rawDec = hasDecimal ? sanitized.slice(dotIndex + 1).replace(/\./g, '').slice(0, 2) : '';
+
+  let normalizedInt = rawInt.replace(/^0+(?=\d)/, '');
+  if (!normalizedInt && hasDecimal) {
+    normalizedInt = '0';
+  }
+
+  let formattedInt = normalizedInt;
+  if (normalizedInt.length > 3) {
+    const lastThree = normalizedInt.slice(-3);
+    const rest = normalizedInt.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',');
+    formattedInt = `${rest},${lastThree}`;
+  }
+
+  return hasDecimal ? `${formattedInt}.${rawDec}` : formattedInt;
+};
+
 export type FinancialSemanticKind =
   | 'budget'
   | 'received'

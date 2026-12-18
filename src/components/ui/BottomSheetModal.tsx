@@ -1,11 +1,26 @@
-import React, { ComponentRef, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, {
+  ComponentRef,
+  createContext,
+  forwardRef,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import {
+  FlatList,
+  FlatListProps,
   KeyboardAvoidingView,
+  LayoutChangeEvent,
   Modal,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   PanResponder,
   Platform,
   Pressable,
   ScrollView,
+  ScrollViewProps,
   StyleProp,
   useWindowDimensions,
   View,
@@ -15,6 +30,7 @@ import Animated, {
   interpolate,
   runOnJS,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
@@ -22,7 +38,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
-import { IconSizes, Spacing } from '@/constants/theme';
+import { IconSizes, SheetMotionTokens, Spacing } from '@/constants/theme';
 import { resetExitAttempt } from '@/lib/doubleBackExit';
 import {
   inputFocusManager,
@@ -34,6 +50,7 @@ import { cn } from '@/lib/utils';
 export interface BottomSheetModalProps {
   visible: boolean;
   title: string;
+  titleIcon?: React.ReactNode;
   subtitle?: string;
   onClose: () => void;
   onBack?: () => void;
@@ -56,12 +73,120 @@ export interface BottomSheetModalProps {
   testID?: string;
 }
 
-const DISMISS_DISTANCE_PX = 88;
-const DISMISS_VELOCITY = 0.75;
+interface BottomSheetScrollContextValue {
+  updateScrollOffset: (y: number) => void;
+}
+
+const BottomSheetScrollContext = createContext<BottomSheetScrollContextValue | null>(null);
+
+export function computeSheetDismissThreshold(sheetHeight: number): number {
+  if (!Number.isFinite(sheetHeight) || sheetHeight <= 0) {
+    return SheetMotionTokens.dismissDistancePx;
+  }
+  const scaled = Math.round(sheetHeight * SheetMotionTokens.dismissDistanceRatio);
+  return Math.min(
+    SheetMotionTokens.maxDismissDistancePx,
+    Math.max(SheetMotionTokens.minDismissDistancePx, scaled),
+  );
+}
+
+export function shouldDismissSheet(dy: number, vy: number, sheetHeight: number): boolean {
+  const threshold = computeSheetDismissThreshold(sheetHeight);
+  return (
+    dy > threshold ||
+    (vy > SheetMotionTokens.dismissVelocity && dy > SheetMotionTokens.minVelocityDragPx)
+  );
+}
+
+export function computeBackdropProgressFromDrag(translateY: number, sheetHeight: number): number {
+  const effectiveHeight = Math.max(Number.isFinite(sheetHeight) ? sheetHeight : 0, 240);
+  const clampedY = Math.max(0, translateY);
+  return Math.max(0, Math.min(1, 1 - clampedY / effectiveHeight));
+}
+
+export function shouldCaptureHeaderDrag(
+  dx: number,
+  dy: number,
+  activeTouches: number,
+  dismissible: boolean,
+  isClosing: boolean,
+): boolean {
+  if (!dismissible || isClosing || activeTouches > 1) return false;
+  return (
+    dy > SheetMotionTokens.headerDragThresholdPx &&
+    Math.abs(dy) > Math.abs(dx) * SheetMotionTokens.headerDirectionalRatio
+  );
+}
+
+export function shouldCaptureBodyDrag(params: {
+  dx: number;
+  dy: number;
+  activeTouches: number;
+  dismissible: boolean;
+  isClosing: boolean;
+  scrollOffsetY: number;
+  isInputFocused: boolean;
+}): boolean {
+  const { dx, dy, activeTouches, dismissible, isClosing, scrollOffsetY, isInputFocused } = params;
+  if (!dismissible || isClosing || activeTouches > 1 || isInputFocused) return false;
+  if (scrollOffsetY > SheetMotionTokens.topScrollTolerancePx) return false;
+  return (
+    dy > SheetMotionTokens.bodyDragThresholdPx &&
+    Math.abs(dy) > Math.abs(dx) * SheetMotionTokens.bodyDirectionalRatio
+  );
+}
+
+export function useBottomSheetScroll(options?: {
+  onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+}) {
+  const ctx = useContext(BottomSheetScrollContext);
+  const externalOnScroll = options?.onScroll;
+
+  useEffect(() => {
+    return () => {
+      ctx?.updateScrollOffset(0);
+    };
+  }, [ctx]);
+
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      ctx?.updateScrollOffset(event.nativeEvent.contentOffset.y);
+      externalOnScroll?.(event);
+    },
+    [ctx, externalOnScroll],
+  );
+
+  return useMemo(
+    () => ({
+      onScroll,
+      scrollEventThrottle: 16 as const,
+      bounces: false as const,
+      overScrollMode: 'never' as const,
+    }),
+    [onScroll],
+  );
+}
+
+export const BottomSheetScrollView = forwardRef<
+  ComponentRef<typeof ScrollView>,
+  ScrollViewProps
+>(function BottomSheetScrollView({ onScroll, ...props }, ref) {
+  const scrollProps = useBottomSheetScroll({ onScroll });
+  return <ScrollView ref={ref} {...props} {...scrollProps} />;
+});
+
+export function BottomSheetFlatList<ItemT>({
+  onScroll,
+  ...props
+}: FlatListProps<ItemT>) {
+  const scrollProps = useBottomSheetScroll({ onScroll });
+  return <FlatList {...props} {...scrollProps} />;
+}
 
 export function BottomSheetModal({
   visible,
   title,
+  titleIcon,
   subtitle,
   onClose,
   onBack,
@@ -85,6 +210,7 @@ export function BottomSheetModal({
 }: BottomSheetModalProps) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
   const bottomInset = Math.max(insets.bottom, Spacing.md);
   const resolvedMaxHeight = useMemo(() => {
     if (typeof maxHeight === 'number') {
@@ -101,15 +227,26 @@ export function BottomSheetModal({
     return Math.round(windowHeight * 0.88);
   }, [maxHeight, windowHeight, insets.top]);
 
-  const translateY = useSharedValue(360);
-  const backdropProgress = useSharedValue(0);
+  const translateY = useSharedValue<number>(SheetMotionTokens.initialOffsetPx);
+  const backdropProgress = useSharedValue<number>(0);
+
+  const visibleRef = useRef(visible);
   const isClosingRef = useRef(false);
+  const lastConfirmAtRef = useRef(0);
+  const dragOriginYRef = useRef(0);
+  const scrollOffsetRef = useRef(0);
+  const sheetHeightRef = useRef(Math.min(resolvedMaxHeight, SheetMotionTokens.initialOffsetPx));
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const outsideTapResponder = useOutsideTapDismiss(visible);
 
   const dismissibleRef = useRef(dismissible);
   const confirmOnDismissRef = useRef(confirmOnDismiss);
   const onCloseRef = useRef(onClose);
+  const reducedMotionRef = useRef(reducedMotion);
+
+  useEffect(() => {
+    visibleRef.current = visible;
+  }, [visible]);
 
   useEffect(() => {
     dismissibleRef.current = dismissible;
@@ -124,98 +261,227 @@ export function BottomSheetModal({
   }, [onClose]);
 
   useEffect(() => {
+    reducedMotionRef.current = reducedMotion;
+  }, [reducedMotion]);
+
+  useEffect(() => {
     resetExitAttempt({ dismissToast: true });
     if (visible) {
       isClosingRef.current = false;
-      translateY.value = 320;
-      backdropProgress.value = 0;
-      translateY.value = withSpring(0, {
-        damping: 26,
-        stiffness: 280,
-        mass: 0.9,
-      });
-      backdropProgress.value = withTiming(1, { duration: 180 });
+      dragOriginYRef.current = 0;
+      scrollOffsetRef.current = 0;
+      const startOffset = Math.max(
+        sheetHeightRef.current,
+        SheetMotionTokens.initialOffsetPx,
+      );
+      if (reducedMotion) {
+        translateY.value = 0;
+        backdropProgress.value = withTiming(1, {
+          duration: SheetMotionTokens.reducedMotionDurationMs,
+        });
+      } else {
+        translateY.value = startOffset;
+        backdropProgress.value = 0;
+        translateY.value = withSpring(0, SheetMotionTokens.enterSpring);
+        backdropProgress.value = withTiming(1, {
+          duration: SheetMotionTokens.backdropEnterDurationMs,
+        });
+      }
       requestAnimationFrame(() => {
         scrollViewRef.current?.scrollTo({ y: 0, animated: false });
       });
     } else {
+      isClosingRef.current = false;
+      dragOriginYRef.current = 0;
+      scrollOffsetRef.current = 0;
+      translateY.value = SheetMotionTokens.initialOffsetPx;
+      backdropProgress.value = 0;
       inputFocusManager.dismissActiveInput();
     }
-  }, [visible, translateY, backdropProgress]);
+  }, [visible, reducedMotion, translateY, backdropProgress]);
 
   useEffect(() => {
     if (!visible || scrollResetKey === undefined) return;
+    scrollOffsetRef.current = 0;
     requestAnimationFrame(() => {
       scrollViewRef.current?.scrollTo({ y: 0, animated: false });
     });
   }, [visible, scrollResetKey]);
 
-  const closeTargetY = Math.max(420, resolvedMaxHeight + bottomInset + 40);
+  const snapBack = useCallback(() => {
+    if (reducedMotionRef.current) {
+      // eslint-disable-next-line react-hooks/immutability
+      translateY.value = withTiming(0, { duration: SheetMotionTokens.reducedMotionDurationMs });
+      // eslint-disable-next-line react-hooks/immutability
+      backdropProgress.value = withTiming(1, {
+        duration: SheetMotionTokens.reducedMotionDurationMs,
+      });
+      return;
+    }
+    translateY.value = withSpring(0, SheetMotionTokens.snapBackSpring);
+    backdropProgress.value = withTiming(1, {
+      duration: SheetMotionTokens.backdropSnapDurationMs,
+    });
+  }, [translateY, backdropProgress]);
 
   const invokeOnClose = useCallback(() => {
+    if (!visibleRef.current) return;
     onCloseRef.current();
   }, []);
 
-  const triggerClose = useCallback(() => {
-    if (!dismissibleRef.current || isClosingRef.current) return;
+  const requestDismiss = useCallback(() => {
+    if (!visibleRef.current || !dismissibleRef.current || isClosingRef.current) return;
     inputFocusManager.dismissActiveInput();
+
     if (confirmOnDismissRef.current) {
-      // eslint-disable-next-line react-hooks/immutability
-      translateY.value = withSpring(0, { damping: 26, stiffness: 280 });
-      // eslint-disable-next-line react-hooks/immutability
-      backdropProgress.value = withTiming(1, { duration: 140 });
+      snapBack();
+      const now = Date.now();
+      if (now - lastConfirmAtRef.current < 250) return;
+      lastConfirmAtRef.current = now;
       onCloseRef.current();
       return;
     }
 
     isClosingRef.current = true;
-    backdropProgress.value = withTiming(0, { duration: 150 });
-    translateY.value = withTiming(closeTargetY, { duration: 160 }, (finished) => {
+    const closeTargetY = Math.max(
+      SheetMotionTokens.initialOffsetPx,
+      sheetHeightRef.current + bottomInset + 40,
+      resolvedMaxHeight + bottomInset + 40,
+    );
+    const closeDuration = reducedMotionRef.current
+      ? SheetMotionTokens.reducedMotionDurationMs
+      : SheetMotionTokens.closeDurationMs;
+    const backdropDuration = reducedMotionRef.current
+      ? SheetMotionTokens.reducedMotionDurationMs
+      : SheetMotionTokens.backdropCloseDurationMs;
+
+    // eslint-disable-next-line react-hooks/immutability
+    backdropProgress.value = withTiming(0, { duration: backdropDuration });
+    // eslint-disable-next-line react-hooks/immutability
+    translateY.value = withTiming(closeTargetY, { duration: closeDuration }, (finished) => {
       if (finished) {
         runOnJS(invokeOnClose)();
       }
     });
-  }, [translateY, backdropProgress, closeTargetY, invokeOnClose]);
+  }, [translateY, backdropProgress, bottomInset, resolvedMaxHeight, snapBack, invokeOnClose]);
 
-  const panResponder = useMemo(
+  const handlePanGrant = useCallback((dy = 0) => {
+    dragOriginYRef.current = Math.max(0, dy);
+    inputFocusManager.dismissActiveInput();
+  }, []);
+
+  const handlePanMove = useCallback(
+    (dy: number) => {
+      if (!dismissibleRef.current || isClosingRef.current) return;
+      const clampedY = Math.max(0, dy - dragOriginYRef.current);
+      // eslint-disable-next-line react-hooks/immutability
+      translateY.value = clampedY;
+      // eslint-disable-next-line react-hooks/immutability
+      backdropProgress.value = computeBackdropProgressFromDrag(clampedY, sheetHeightRef.current);
+    },
+    [translateY, backdropProgress],
+  );
+
+  const handlePanRelease = useCallback(
+    (dy: number, vy: number) => {
+      const effectiveDy = Math.max(0, dy - dragOriginYRef.current);
+      dragOriginYRef.current = 0;
+      if (!dismissibleRef.current || isClosingRef.current) return;
+      if (shouldDismissSheet(effectiveDy, vy, sheetHeightRef.current)) {
+        requestDismiss();
+      } else {
+        snapBack();
+      }
+    },
+    [requestDismiss, snapBack],
+  );
+
+  const handlePanTerminate = useCallback(() => {
+    dragOriginYRef.current = 0;
+    snapBack();
+  }, [snapBack]);
+
+  const headerPanResponder = useMemo(
     () =>
       // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_, gestureState) => {
-          if (!dismissibleRef.current || isClosingRef.current) return false;
-          return (
-            gestureState.dy > 6 &&
-            Math.abs(gestureState.dy) > Math.abs(gestureState.dx) * 1.25
-          );
-        },
-        onPanResponderMove: (_, gestureState) => {
-          if (!dismissibleRef.current || isClosingRef.current) return;
-          const clampedY = Math.max(0, gestureState.dy);
-          // eslint-disable-next-line react-hooks/immutability
-          translateY.value = clampedY;
-          // eslint-disable-next-line react-hooks/immutability
-          backdropProgress.value = Math.max(0, 1 - clampedY / 320);
-        },
-        onPanResponderRelease: (_, gestureState) => {
-          if (!dismissibleRef.current || isClosingRef.current) return;
-          if (gestureState.dy > DISMISS_DISTANCE_PX || gestureState.vy > DISMISS_VELOCITY) {
-            triggerClose();
-          } else {
-            // eslint-disable-next-line react-hooks/immutability
-            translateY.value = withSpring(0, { damping: 24, stiffness: 280 });
-            // eslint-disable-next-line react-hooks/immutability
-            backdropProgress.value = withTiming(1, { duration: 140 });
-          }
-        },
-        onPanResponderTerminate: () => {
-          // eslint-disable-next-line react-hooks/immutability
-          translateY.value = withSpring(0, { damping: 24, stiffness: 280 });
-          // eslint-disable-next-line react-hooks/immutability
-          backdropProgress.value = withTiming(1, { duration: 140 });
-        },
+        onStartShouldSetPanResponder: () =>
+          dismissibleRef.current && !isClosingRef.current,
+        onMoveShouldSetPanResponder: (_, gestureState) =>
+          shouldCaptureHeaderDrag(
+            gestureState.dx,
+            gestureState.dy,
+            gestureState.numberActiveTouches,
+            dismissibleRef.current,
+            isClosingRef.current,
+          ),
+        onMoveShouldSetPanResponderCapture: (_, gestureState) =>
+          shouldCaptureHeaderDrag(
+            gestureState.dx,
+            gestureState.dy,
+            gestureState.numberActiveTouches,
+            dismissibleRef.current,
+            isClosingRef.current,
+          ),
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (_, gestureState) => handlePanGrant(gestureState.dy),
+        onPanResponderMove: (_, gestureState) => handlePanMove(gestureState.dy),
+        onPanResponderRelease: (_, gestureState) =>
+          handlePanRelease(gestureState.dy, gestureState.vy),
+        onPanResponderTerminate: handlePanTerminate,
       }),
-    [translateY, backdropProgress, triggerClose],
+    [handlePanGrant, handlePanMove, handlePanRelease, handlePanTerminate],
+  );
+
+  const bodyPanResponder = useMemo(
+    () =>
+      // eslint-disable-next-line react-hooks/refs
+      PanResponder.create({
+        onStartShouldSetPanResponder: () =>
+          dismissibleRef.current &&
+          !isClosingRef.current &&
+          !inputFocusManager.isAnyInputFocused(),
+        onMoveShouldSetPanResponderCapture: (_, gestureState) =>
+          shouldCaptureBodyDrag({
+            dx: gestureState.dx,
+            dy: gestureState.dy,
+            activeTouches: gestureState.numberActiveTouches,
+            dismissible: dismissibleRef.current,
+            isClosing: isClosingRef.current,
+            scrollOffsetY: scrollOffsetRef.current,
+            isInputFocused: inputFocusManager.isAnyInputFocused(),
+          }),
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (_, gestureState) => handlePanGrant(gestureState.dy),
+        onPanResponderMove: (_, gestureState) => handlePanMove(gestureState.dy),
+        onPanResponderRelease: (_, gestureState) =>
+          handlePanRelease(gestureState.dy, gestureState.vy),
+        onPanResponderTerminate: handlePanTerminate,
+      }),
+    [handlePanGrant, handlePanMove, handlePanRelease, handlePanTerminate],
+  );
+
+  const handleSheetLayout = useCallback((event: LayoutChangeEvent) => {
+    const measuredHeight = event.nativeEvent.layout.height;
+    if (measuredHeight > 0) {
+      sheetHeightRef.current = measuredHeight;
+    }
+  }, []);
+
+  const updateScrollOffset = useCallback((y: number) => {
+    scrollOffsetRef.current = Math.max(0, y);
+  }, []);
+
+  const scrollContextValue = useMemo<BottomSheetScrollContextValue>(
+    () => ({ updateScrollOffset }),
+    [updateScrollOffset],
+  );
+
+  const handleBuiltInScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      scrollOffsetRef.current = Math.max(0, event.nativeEvent.contentOffset.y);
+    },
+    [],
   );
 
   const animatedSheetStyle = useAnimatedStyle(() => ({
@@ -231,7 +497,10 @@ export function BottomSheetModal({
       ref={scrollViewRef}
       showsVerticalScrollIndicator={false}
       bounces={false}
+      overScrollMode="never"
       nestedScrollEnabled
+      scrollEventThrottle={16}
+      onScroll={handleBuiltInScroll}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       className="shrink"
@@ -256,12 +525,13 @@ export function BottomSheetModal({
       />
       <Pressable
         className="flex-1 w-full"
-        onPress={dismissible && dismissOnBackdropPress ? triggerClose : undefined}
+        onPress={dismissible && dismissOnBackdropPress ? requestDismiss : undefined}
         accessible={false}
         importantForAccessibility="no"
       />
       <Animated.View
         {...outsideTapResponder}
+        onLayout={handleSheetLayout}
         className={cn(
           'w-full bg-surface rounded-t-sheet px-modal pt-sm overflow-hidden',
           Platform.OS === 'web' && 'max-w-sheet-web',
@@ -276,8 +546,10 @@ export function BottomSheetModal({
           contentStyle,
         ]}
       >
-        <View {...panResponder.panHandlers}>
-          <View className="w-11 h-1 rounded-full bg-border-strong self-center mb-sm" />
+        <View collapsable={false} {...headerPanResponder.panHandlers}>
+          <View className="py-xs mb-xs items-center">
+            <View className="w-11 h-1 rounded-full bg-border-strong" />
+          </View>
           {showHeader ? (
             <View className="flex-row items-start justify-between pb-smd border-b border-border-subtle mb-sm gap-xs">
               {onBack ? (
@@ -286,20 +558,26 @@ export function BottomSheetModal({
                   accessibilityLabel={backAccessibilityLabel}
                   disabled={!dismissible}
                   onPress={onBack}
-                  className="w-touch-min h-touch-min items-center justify-center -ml-sm active:opacity-pressed"
+                  className={cn(
+                    'w-touch-min h-touch-min items-center justify-center -ml-sm active:opacity-pressed',
+                    !dismissible && 'opacity-disabled',
+                  )}
                 >
                   <AppIcon name="back" size={IconSizes.md} tone="brand" />
                 </Pressable>
               ) : null}
               <View className="flex-1 min-w-0 pt-0.5">
-                <Text
-                  variant="h4"
-                  className="text-heading"
-                  accessibilityRole="header"
-                  numberOfLines={titleNumberOfLines > 0 ? titleNumberOfLines : undefined}
-                >
-                  {title}
-                </Text>
+                <View className="flex-row items-center gap-xs">
+                  {titleIcon ? <View className="shrink-0">{titleIcon}</View> : null}
+                  <Text
+                    variant="h4"
+                    className="text-heading flex-1 min-w-0"
+                    accessibilityRole="header"
+                    numberOfLines={titleNumberOfLines > 0 ? titleNumberOfLines : undefined}
+                  >
+                    {title}
+                  </Text>
+                </View>
                 {subtitle ? (
                   <Text
                     variant="muted"
@@ -314,19 +592,25 @@ export function BottomSheetModal({
                 accessibilityRole="button"
                 accessibilityLabel={closeAccessibilityLabel}
                 disabled={!dismissible}
-                onPress={triggerClose}
+                onPress={requestDismiss}
                 className={cn(
                   'w-touch-min h-touch-min items-center justify-center -mr-sm active:opacity-pressed',
                   !dismissible && 'opacity-disabled',
                 )}
               >
-                <AppIcon name="close" size={IconSizes.md} tone="secondary" />
+                <View className="w-touch-compact h-touch-compact rounded-full bg-surface-muted border border-border-subtle items-center justify-center">
+                  <AppIcon name="close" size={IconSizes.sm} tone="secondary" />
+                </View>
               </Pressable>
             </View>
           ) : null}
         </View>
 
-        {bodyContent}
+        <View collapsable={false} className="shrink" {...bodyPanResponder.panHandlers}>
+          <BottomSheetScrollContext.Provider value={scrollContextValue}>
+            {bodyContent}
+          </BottomSheetScrollContext.Provider>
+        </View>
 
         {footer ? (
           <View
@@ -347,9 +631,7 @@ export function BottomSheetModal({
         transparent
         animationType="none"
         statusBarTranslucent
-        onRequestClose={() => {
-          if (dismissible) triggerClose();
-        }}
+        onRequestClose={requestDismiss}
         testID={testID}
       >
         {keyboardAware ? (

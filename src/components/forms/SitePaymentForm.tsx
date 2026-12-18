@@ -1,18 +1,10 @@
 import React, { ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Pressable, TextInput, View } from 'react-native';
+import { Keyboard, TextInput, View } from 'react-native';
 import { router, useNavigation, usePathname } from 'expo-router';
-import {
-  Building2,
-  Check,
-  HardHat,
-  IndianRupee,
-  User,
-} from 'lucide-react-native';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { IconSizes } from '@/constants/theme';
 
 import { Text } from '@/components/primitives/text';
-import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
 import { safeGoBack, type StackNavigationLike } from '@/lib/navigationHistory';
 import { parseSafeDate } from '@/lib/dateUtils';
@@ -47,6 +39,7 @@ import { AutocompleteField } from '@/components/ui/AutocompleteField';
 import { DateField } from '@/components/ui/DateField';
 import { SelectField, type SelectOption } from '@/components/ui/SelectField';
 import { OptionalDetails } from '@/components/ui/OptionalDetails';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { BottomActionBar } from '@/components/ui/BottomActionBar';
 import { Button } from '@/components/ui/Button';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
@@ -73,7 +66,6 @@ export function SitePaymentForm({
   fallbackPath,
   onSuccess,
 }: SitePaymentFormProps) {
-  const theme = useTheme();
   const isEdit = mode === 'edit';
   const pathname = usePathname();
   const navigation = useNavigation();
@@ -396,6 +388,9 @@ export function SitePaymentForm({
 
   const showSiteBanner = Boolean(initialSiteId || isEdit);
 
+  const isSubmitDisabled = !isFormValid || !hasChanges || saving || (!isEdit && showSuccess);
+  const showMutedDisabled = isSubmitDisabled && !saving;
+
   return (
     <FormScreen
       title={isEdit ? `Edit ${kindLabel}` : kindLabel}
@@ -413,18 +408,30 @@ export function SitePaymentForm({
         <BottomActionBar>
           <Button
             title="Cancel"
-            variant="secondary"
+            variant="outline"
+            icon={<AppIcon name="close" size={IconSizes.sm} tone="brand" />}
             onPress={handleCancel}
             disabled={saving}
+            className="flex-1"
           />
           <Button
             title={isEdit ? 'Save Changes' : `Save ${kindLabel}`}
             variant="primary"
-            icon={<Check size={18} color={theme.onPrimary} />}
+            icon={
+              <AppIcon
+                name="save"
+                size={IconSizes.sm}
+                tone={showMutedDisabled ? 'muted' : 'onPrimary'}
+              />
+            }
             onPress={handleSave}
             loading={saving}
-            disabled={!isFormValid || !hasChanges || saving || (!isEdit && showSuccess)}
-            className="flex-2"
+            disabled={isSubmitDisabled}
+            className={cn(
+              'flex-1',
+              showMutedDisabled && 'bg-surface-muted border border-border opacity-100',
+            )}
+            textClassName={showMutedDisabled ? 'text-muted' : undefined}
           />
         </BottomActionBar>
       }
@@ -432,7 +439,7 @@ export function SitePaymentForm({
       {/* PAYMENT DIRECTION BADGE */}
       <View
         className={cn(
-          'flex-row items-center gap-smd border rounded-md px-md py-smd mb-md',
+          'flex-row items-center gap-smd border rounded-input px-md py-smd mb-smd',
           isPaymentIn ? 'bg-success-bg border-success' : 'bg-error-bg border-error'
         )}
       >
@@ -445,7 +452,7 @@ export function SitePaymentForm({
           {isPaymentIn ? (
             <AppIcon name="cashIn" size={IconSizes.sm} tone="success" />
           ) : isLabourAdvance ? (
-            <HardHat size={18} color={theme.error} strokeWidth={2.2} />
+            <AppIcon name="hardHat" size={IconSizes.sm} tone="error" />
           ) : (
             <AppIcon name="cashOut" size={IconSizes.sm} tone="error" />
           )}
@@ -468,61 +475,45 @@ export function SitePaymentForm({
       </View>
 
       {!isPaymentIn ? (
-        <View className="flex-row gap-sm mb-md">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: entryKind === 'payment_out' }}
-            className={cn(
-              'flex-1 py-2.5 px-sm rounded-md border items-center',
-              entryKind === 'payment_out'
-                ? 'border-brand bg-brand-bg'
-                : 'border-border bg-surface'
-            )}
-            onPress={() => setEntryKind('payment_out')}
+        <View className="mb-smd">
+          <SegmentedControl<'payment_out' | 'labour_advance'>
+            variant="subtle"
             disabled={saving}
-          >
-            <Text
-              variant="small"
-              className={cn(
-                entryKind === 'payment_out'
-                  ? 'text-brand font-bold'
-                  : 'text-foreground-secondary font-semibold'
-              )}
-            >
-              Payment Out
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: entryKind === 'labour_advance' }}
-            className={cn(
-              'flex-1 py-2.5 px-sm rounded-md border items-center',
-              entryKind === 'labour_advance'
-                ? 'border-brand bg-brand-bg'
-                : 'border-border bg-surface'
-            )}
-            onPress={() => setEntryKind('labour_advance')}
-            disabled={saving}
-          >
-            <Text
-              variant="small"
-              className={cn(
-                entryKind === 'labour_advance'
-                  ? 'text-brand font-bold'
-                  : 'text-foreground-secondary font-semibold'
-              )}
-            >
-              Labour Advance
-            </Text>
-          </Pressable>
+            value={entryKind === 'labour_advance' ? 'labour_advance' : 'payment_out'}
+            onChange={(next) => setEntryKind(next)}
+            options={[
+              {
+                key: 'payment_out',
+                label: 'Payment Out',
+                icon: (active) => (
+                  <AppIcon
+                    name="cashOut"
+                    size={IconSizes.sm}
+                    tone={active ? 'brand' : 'secondary'}
+                  />
+                ),
+              },
+              {
+                key: 'labour_advance',
+                label: 'Labour Advance',
+                icon: (active) => (
+                  <AppIcon
+                    name="advance"
+                    size={IconSizes.sm}
+                    tone={active ? 'brand' : 'secondary'}
+                  />
+                ),
+              },
+            ]}
+          />
         </View>
       ) : null}
 
       {/* SITE CONTEXT */}
       {showSiteBanner ? (
-        <View className="flex-row items-center gap-smd bg-brand-bg border border-border-strong rounded-md px-md py-smd mb-md">
+        <View className="flex-row items-center gap-smd bg-brand-bg rounded-input px-md py-smd mb-smd">
           <View className="w-9 h-9 rounded-sm bg-surface items-center justify-center">
-            <Building2 size={18} color={theme.brand} />
+            <AppIcon name="site" size={IconSizes.md} tone="brand" />
           </View>
           <View className="flex-1 min-w-0">
             <Text variant="muted" className="text-foreground-secondary">
@@ -534,149 +525,156 @@ export function SitePaymentForm({
           </View>
         </View>
       ) : (
-        <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
-          <FormField id="site" label="Site" required error={errors.site} className="mb-0">
-            <SelectField
-              value={effectiveSiteId}
-              options={siteOptions}
-              onChange={(v) => {
-                setSiteId(v);
-                if (errors.site) setErrors((prev) => ({ ...prev, site: '' }));
-              }}
-              placeholder={sitesLoading ? 'Loading sites...' : 'Select a site'}
-              leftIcon={<Building2 size={18} color={theme.textMuted} />}
-              error={errors.site}
-            />
-          </FormField>
-        </View>
+        <FormField id="site" label="Site" required error={errors.site}>
+          <SelectField
+            value={effectiveSiteId}
+            options={siteOptions}
+            onChange={(v) => {
+              setSiteId(v);
+              if (errors.site) setErrors((prev) => ({ ...prev, site: '' }));
+            }}
+            placeholder={sitesLoading ? 'Loading sites...' : 'Select a site'}
+            leftIcon={<AppIcon name="site" size={IconSizes.md} tone="secondary" />}
+            error={errors.site}
+            disabled={saving}
+          />
+        </FormField>
       )}
 
       {/* CORE PAYMENT DETAILS */}
-      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
-        <FormField id="date" label="Date" required error={errors.date}>
-          <DateField
-            value={paymentDate}
-            onChange={(d) => {
-              setPaymentDate(d);
-              if (errors.date) setErrors((prev) => ({ ...prev, date: '' }));
-            }}
-            error={errors.date}
-          />
-        </FormField>
+      <FormField id="date" label="Date" required error={errors.date}>
+        <DateField
+          value={paymentDate}
+          onChange={(d) => {
+            setPaymentDate(d);
+            if (errors.date) setErrors((prev) => ({ ...prev, date: '' }));
+          }}
+          error={errors.date}
+          disabled={saving}
+        />
+      </FormField>
 
-        <FormField id="description" label="Description" required error={errors.description}>
-          <AutocompleteField
-            id="description"
-            placeholder={
-              isPaymentIn
-                ? 'e.g. Client Advance, Owner Deposit'
-                : isLabourAdvance
-                  ? 'e.g. Mason Advance, Raju Advance'
-                  : 'e.g. Owner Transfer, Cash Withdrawal'
-            }
-            value={description}
-            suggestions={descriptionSuggestions}
-            loadingSuggestions={suggestionsLoading || searchingField === 'description'}
-            isOffline={isOffline}
-            onChangeText={(v) => {
-              setDescription(v);
-              if (errors.description) setErrors((prev) => ({ ...prev, description: '' }));
-              scheduleRemoteSearch('description', v);
-            }}
-            onSelectSuggestion={(selected) => {
-              setDescription(selected);
-              if (errors.description) setErrors((prev) => ({ ...prev, description: '' }));
-            }}
-            onDismissSuggestions={cancelPendingSearch}
-            returnKeyType="next"
-            nextFieldRef={amountInputRef}
-            error={errors.description}
-            editable={!saving}
-          />
-        </FormField>
+      <FormField id="description" label="Description" required error={errors.description}>
+        <AutocompleteField
+          id="description"
+          placeholder={
+            isPaymentIn
+              ? 'e.g. Client Advance, Owner Deposit'
+              : isLabourAdvance
+                ? 'e.g. Mason Advance, Raju Advance'
+                : 'e.g. Owner Transfer, Cash Withdrawal'
+          }
+          value={description}
+          suggestions={descriptionSuggestions}
+          loadingSuggestions={suggestionsLoading || searchingField === 'description'}
+          isOffline={isOffline}
+          onChangeText={(v) => {
+            setDescription(v);
+            if (errors.description) setErrors((prev) => ({ ...prev, description: '' }));
+            scheduleRemoteSearch('description', v);
+          }}
+          onSelectSuggestion={(selected) => {
+            setDescription(selected);
+            if (errors.description) setErrors((prev) => ({ ...prev, description: '' }));
+          }}
+          onDismissSuggestions={cancelPendingSearch}
+          returnKeyType="next"
+          nextFieldRef={amountInputRef}
+          error={errors.description}
+          editable={!saving}
+        />
+      </FormField>
 
-        <FormField id="amount" label="Amount" required error={errors.amount} className="mb-0">
-          <TextField
-            ref={amountInputRef}
-            id="amount"
-            placeholder="0"
-            keyboardType="decimal-pad"
-            value={amount}
-            onChangeText={(v) => {
-              setAmount(v);
-              if (errors.amount) setErrors((prev) => ({ ...prev, amount: '' }));
-            }}
-            leftIcon={<IndianRupee size={18} color={theme.textMuted} />}
-            error={errors.amount}
-            editable={!saving}
-            returnKeyType="next"
-            nextFieldRef={partyInputRef}
-          />
-        </FormField>
-      </View>
+      <FormField id="amount" label="Amount (₹)" required error={errors.amount}>
+        <TextField
+          ref={amountInputRef}
+          id="amount"
+          placeholder="0"
+          keyboardType="decimal-pad"
+          value={amount}
+          onChangeText={(v) => {
+            setAmount(v);
+            if (errors.amount) setErrors((prev) => ({ ...prev, amount: '' }));
+          }}
+          leftIcon={
+            <AppIcon
+              name="currency"
+              size={IconSizes.md}
+              tone={errors.amount ? 'error' : isPaymentIn ? 'success' : 'brand'}
+            />
+          }
+          containerClassName={
+            errors.amount ? undefined : isPaymentIn ? 'bg-success-bg' : 'bg-brand-bg'
+          }
+          className={amount.length > 0 ? 'font-semibold text-heading' : undefined}
+          error={errors.amount}
+          editable={!saving}
+          returnKeyType="next"
+          nextFieldRef={partyInputRef}
+        />
+      </FormField>
 
       {/* OPTIONAL PARTY & NOTES */}
-      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
-        {isLabourAdvance ? (
-          <FormField id="workGroup" label="Work Group / Trade (Optional)">
-            <SelectField
-              value={workGroup}
-              options={workGroupOptions}
-              onChange={setWorkGroup}
-              placeholder="General (Auto-match / All Trades)"
-              leftIcon={<HardHat size={18} color={theme.textMuted} />}
-            />
-          </FormField>
-        ) : null}
+      {isLabourAdvance ? (
+        <FormField id="workGroup" label="Work Group / Trade (Optional)">
+          <SelectField
+            value={workGroup}
+            options={workGroupOptions}
+            onChange={setWorkGroup}
+            placeholder="General (Auto-match / All Trades)"
+            leftIcon={<AppIcon name="hardHat" size={IconSizes.md} tone="secondary" />}
+            disabled={saving}
+          />
+        </FormField>
+      ) : null}
 
-        <FormField
+      <FormField
+        id="partyName"
+        label={isLabourAdvance ? 'Worker / Team Name (Optional)' : 'Party / Person Name (Optional)'}
+      >
+        <AutocompleteField
+          ref={partyInputRef}
           id="partyName"
-          label={isLabourAdvance ? 'Worker / Team Name (Optional)' : 'Party / Person Name (Optional)'}
-        >
-          <AutocompleteField
-            ref={partyInputRef}
-            id="partyName"
-            placeholder={
-              isPaymentIn
-                ? 'e.g. Client Name, Rajesh'
-                : isLabourAdvance
-                  ? 'e.g. Masonry, Raju'
-                  : 'e.g. Contractor, Rajesh'
-            }
-            value={partyName}
-            suggestions={partySuggestions}
-            loadingSuggestions={suggestionsLoading || searchingField === 'supplier'}
-            isOffline={isOffline}
-            onChangeText={(v) => {
-              setPartyName(v);
-              scheduleRemoteSearch('supplier', v);
-            }}
-            onSelectSuggestion={(selected) => {
-              setPartyName(selected);
-            }}
-            onDismissSuggestions={cancelPendingSearch}
-            leftIcon={<User size={18} color={theme.textMuted} />}
+          placeholder={
+            isPaymentIn
+              ? 'e.g. Client Name, Rajesh'
+              : isLabourAdvance
+                ? 'e.g. Masonry, Raju'
+                : 'e.g. Contractor, Rajesh'
+          }
+          value={partyName}
+          suggestions={partySuggestions}
+          loadingSuggestions={suggestionsLoading || searchingField === 'supplier'}
+          isOffline={isOffline}
+          onChangeText={(v) => {
+            setPartyName(v);
+            scheduleRemoteSearch('supplier', v);
+          }}
+          onSelectSuggestion={(selected) => {
+            setPartyName(selected);
+          }}
+          onDismissSuggestions={cancelPendingSearch}
+          leftIcon={<AppIcon name="party" size={IconSizes.md} tone="secondary" />}
+          editable={!saving}
+        />
+      </FormField>
+
+      <OptionalDetails
+        initiallyOpen={Boolean(notes.trim())}
+        title="Notes (optional)"
+      >
+        <FormField id="notes" label="Notes" className="mb-0">
+          <TextField
+            id="notes"
+            placeholder="Add any extra reference or payment details..."
+            multiline
+            numberOfLines={3}
+            value={notes}
+            onChangeText={setNotes}
             editable={!saving}
           />
         </FormField>
-
-        <OptionalDetails
-          initiallyOpen={Boolean(notes.trim())}
-          title="Notes (optional)"
-        >
-          <FormField id="notes" label="Notes" className="mb-0">
-            <TextField
-              id="notes"
-              placeholder="Add any extra reference or payment details..."
-              multiline
-              numberOfLines={3}
-              value={notes}
-              onChangeText={setNotes}
-              editable={!saving}
-            />
-          </FormField>
-        </OptionalDetails>
-      </View>
+      </OptionalDetails>
 
       <SuccessDialog
         visible={showSuccess}

@@ -1,9 +1,17 @@
+import { GRN_LOGO_BASE64 } from '@/constants/logoDataUri';
 import type { SiteItem } from '@/types/dashboard';
 import type { ExpenseRow, MaterialRow, SiteLaborDailyRow } from '@/types/database';
 import { buildUnifiedLedgerEntries, type UnifiedLedgerItem } from '@/lib/siteAccounts';
 import { formatCurrency, fromPaise, roundCurrency, toPaise } from '@/lib/finance';
 import { isDateStrInRange, type ReportDateRange } from '@/lib/reportsCalculations';
-import { escapeHtml, sanitizeExportFilenameBase } from '@/lib/exportUtils';
+import {
+  REPORT_PDF_THEME,
+  buildSharedReportPdfHeaderHtml,
+  escapeHtml,
+  formatReportDateLabel,
+  getSharedReportPdfStyles,
+  sanitizeExportFilenameBase,
+} from '@/lib/exportUtils';
 
 export interface SmartSearchEntry {
   id: string;
@@ -152,6 +160,7 @@ export interface SmartSearchExportMeta {
   searchQuery: string;
   siteLabel: string;
   dateRange: ReportDateRange;
+  generatedAtLabel?: string;
 }
 
 export function buildSmartSearchCsv(
@@ -199,71 +208,95 @@ export function buildSmartSearchPdfHtml(
   meta: SmartSearchExportMeta,
 ): string {
   const searchDisplay = meta.searchQuery.trim() ? `"${meta.searchQuery.trim()}"` : 'All Entries';
-  const rowsHtml = result.entries
-    .map(
-      (entry) => `<tr>
-        <td>${escapeHtml(entry.date)}</td>
+  const styles =
+    typeof getSharedReportPdfStyles === 'function' ? getSharedReportPdfStyles() : '';
+  const fmtDate = (d: string) =>
+    typeof formatReportDateLabel === 'function' ? formatReportDateLabel(d) : d;
+
+  const rowsHtml =
+    result.entries.length > 0
+      ? result.entries
+          .map((entry) => {
+            const isIncoming =
+              entry.entryKind === 'payment_in' || entry.entryKind === 'cash_in';
+            const amtClass = isIncoming ? 'amt-in' : 'amt-out';
+            const amtPrefix = isIncoming ? '+' : '';
+            return `<tr>
+        <td style="white-space:nowrap;">${escapeHtml(fmtDate(entry.date))}</td>
         <td>${escapeHtml(entry.siteName)}</td>
         <td>${escapeHtml(entry.description)}</td>
         <td>${escapeHtml(entry.sellerName || '—')}</td>
-        <td style="text-align:right;">${entry.quantity !== null && Number.isFinite(entry.quantity) ? entry.quantity : '—'}</td>
+        <td class="num">${entry.quantity !== null && Number.isFinite(entry.quantity) ? entry.quantity : '—'}</td>
         <td>${escapeHtml(entry.unit || '—')}</td>
-        <td style="text-align:right;">${entry.rate !== null && Number.isFinite(entry.rate) ? escapeHtml(formatCurrency(entry.rate)) : '—'}</td>
-        <td style="text-align:right;font-weight:600;">${escapeHtml(formatCurrency(entry.amount))}</td>
-      </tr>`,
-    )
-    .join('');
+        <td class="num">${entry.rate !== null && Number.isFinite(entry.rate) ? escapeHtml(formatCurrency(entry.rate)) : '—'}</td>
+        <td class="num amount ${amtClass}">${escapeHtml(`${amtPrefix}${formatCurrency(entry.amount)}`)}</td>
+      </tr>`;
+          })
+          .join('')
+      : `<tr><td colspan="8" style="text-align:center;color:${REPORT_PDF_THEME?.textSecondary ?? '#607376'};padding:18px;">No matching report entries.</td></tr>`;
 
-  return `
-    <html>
-      <head>
-        <style>
-          body { font-family: sans-serif; padding: 20px; color: #173C43; background: #FFFFFF; }
-          h1 { color: #0F5D71; margin: 0 0 6px 0; font-size: 20px; }
-          .meta { color: #607376; font-size: 12px; margin-bottom: 14px; line-height: 1.5; }
-          .summary { display: flex; justify-content: space-between; background: #E7F0F2; border: 1px solid #DFE7E3; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; }
-          .summary strong { color: #0F5D71; }
-          table { width: 100%; border-collapse: collapse; font-size: 11px; }
-          th, td { border: 1px solid #DFE7E3; padding: 7px; vertical-align: top; }
-          th { background: #0F5D71; color: #FFFFFF; text-align: left; }
-          tfoot td { font-weight: bold; background: #F0F4F1; color: #173C43; }
-        </style>
-      </head>
-      <body>
-        <h1>GRN Construction — Reports</h1>
-        <div class="meta">
-          <strong>Search:</strong> ${escapeHtml(searchDisplay)} &nbsp;|&nbsp;
-          <strong>Site:</strong> ${escapeHtml(meta.siteLabel)} &nbsp;|&nbsp;
-          <strong>Period:</strong> ${escapeHtml(formatSearchDateLabel(meta.dateRange))}
-        </div>
-        <div class="summary">
-          <span><strong>Matching Entries:</strong> ${result.matchingCount}</span>
-          <span><strong>Grand Total:</strong> ${escapeHtml(formatCurrency(result.totalAmount))}</span>
-        </div>
-        <table>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Site</th>
-              <th>Description</th>
-              <th>Seller</th>
-              <th style="text-align:right;">Qty</th>
-              <th>Unit</th>
-              <th style="text-align:right;">Rate</th>
-              <th style="text-align:right;">Amount</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-          <tfoot>
-            <tr>
-              <td colspan="7">GRAND TOTAL (${result.matchingCount} ${result.matchingCount === 1 ? 'entry' : 'entries'})</td>
-              <td style="text-align:right;">${escapeHtml(formatCurrency(result.totalAmount))}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </body>
-    </html>
-  `;
+  const headerHtml =
+    typeof buildSharedReportPdfHeaderHtml === 'function'
+      ? buildSharedReportPdfHeaderHtml({
+          reportTitle: 'GRN Reports',
+          logoSrc: GRN_LOGO_BASE64,
+          generatedAtLabel: meta.generatedAtLabel,
+          recordCount: result.matchingCount,
+          recordLabel: 'Entries',
+        })
+      : '';
+
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>${styles}</style>
+  </head>
+  <body>
+    ${headerHtml}
+
+    <div class="meta-box">
+      <strong>Search:</strong> ${escapeHtml(searchDisplay)} &nbsp;|&nbsp;
+      <strong>Site:</strong> ${escapeHtml(meta.siteLabel)} &nbsp;|&nbsp;
+      <strong>Period:</strong> ${escapeHtml(formatSearchDateLabel(meta.dateRange))}
+    </div>
+
+    <div class="summary-grid">
+      <div class="summary-card">
+        <div class="summary-label">Matching Entries</div>
+        <div class="summary-value">${escapeHtml(String(result.matchingCount))}</div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-label">Grand Total</div>
+        <div class="summary-value" style="color:${REPORT_PDF_THEME?.primary ?? '#0F5D71'};">${escapeHtml(formatCurrency(result.totalAmount))}</div>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Site</th>
+          <th>Description</th>
+          <th>Seller</th>
+          <th class="num">Qty</th>
+          <th>Unit</th>
+          <th class="num">Rate</th>
+          <th class="num">Amount</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+      <tfoot>
+        <tr>
+          <td colspan="7">GRAND TOTAL (${result.matchingCount} ${result.matchingCount === 1 ? 'entry' : 'entries'})</td>
+          <td class="num amount">${escapeHtml(formatCurrency(result.totalAmount))}</td>
+        </tr>
+      </tfoot>
+    </table>
+
+    <div class="footer">GRN Construction · Reports</div>
+  </body>
+</html>`;
 }
 
 export type ReportListItem =

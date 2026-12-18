@@ -13,6 +13,7 @@ import {
 import { SiteRow } from '@/types/database';
 import { formatCurrency } from '@/lib/finance';
 import { DonutChart, DonutChartSlice } from '@/components/ui/DonutChart';
+import { getSiteStatusColor } from '@/lib/siteStatus';
 import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
 
@@ -21,18 +22,6 @@ interface Props {
   rawSites?: readonly SiteRow[];
   onStatusPress?: (status: string) => void;
   onViewAllSites?: () => void;
-}
-
-function getStatusColor(status: string, theme: ReturnType<typeof useTheme>): string {
-  switch (status) {
-    case 'Completed':
-      return theme.success;
-    case 'On Hold':
-      return theme.accent;
-    case 'In Progress':
-    default:
-      return theme.brand;
-  }
 }
 
 export function OverviewSection({
@@ -155,7 +144,7 @@ export function OverviewSection({
       .map((item) => ({
         label: item.status,
         value: item.count,
-        color: getStatusColor(item.status, theme),
+        color: getSiteStatusColor(item.status, theme),
         formattedValue: String(item.count),
       }));
   }, [resolvedStatusCounts, theme]);

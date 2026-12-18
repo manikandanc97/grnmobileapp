@@ -1,10 +1,9 @@
 import React, { ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Pressable, TextInput, View } from 'react-native';
+import { Keyboard, TextInput, View } from 'react-native';
 import { router, useNavigation, usePathname } from 'expo-router';
 import { safeGoBack, type StackNavigationLike } from '@/lib/navigationHistory';
-import { Building2, Check, IndianRupee, User } from 'lucide-react-native';
-import { Text } from '@/components/primitives/text';
-import { useTheme } from '@/hooks/use-theme';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { IconSizes } from '@/constants/theme';
 import { cn } from '@/lib/utils';
 import { useSites } from '@/hooks/useSites';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
@@ -23,6 +22,7 @@ import {
 import { FormScreen } from '@/components/ui/FormScreen';
 import { ExpenseFormSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { OptionalDetails } from '@/components/ui/OptionalDetails';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { FormField } from '@/components/ui/FormField';
 import { TextField } from '@/components/ui/TextField';
 import { SelectField, SelectOption } from '@/components/ui/SelectField';
@@ -58,7 +58,6 @@ export function ExpenseForm({
   initialData,
   onSuccess,
 }: ExpenseFormProps) {
-  const theme = useTheme();
   const isEdit = mode === 'edit';
   const { isOffline } = useNetworkStatus();
 
@@ -394,6 +393,9 @@ export function ExpenseForm({
     );
   }
 
+  const isSubmitDisabled = !isFormValid || !hasChanges || saving || (!isEdit && showSuccess);
+  const showMutedDisabled = isSubmitDisabled && !saving;
+
   return (
     <FormScreen
       title={isEdit ? 'Edit Expense' : 'Add Expense'}
@@ -409,24 +411,35 @@ export function ExpenseForm({
         <BottomActionBar>
           <Button
             title="Cancel"
-            variant="secondary"
+            variant="outline"
+            icon={<AppIcon name="close" size={IconSizes.sm} tone="brand" />}
             onPress={handleCancel}
             disabled={saving}
+            className="flex-1"
           />
           <Button
             title={isEdit ? 'Save Changes' : 'Save Expense'}
             variant="primary"
-            icon={<Check size={18} color={theme.onPrimary} />}
+            icon={
+              <AppIcon
+                name="save"
+                size={IconSizes.sm}
+                tone={showMutedDisabled ? 'muted' : 'onPrimary'}
+              />
+            }
             onPress={handleSave}
             loading={saving}
-            disabled={!isFormValid || !hasChanges || saving || (!isEdit && showSuccess)}
-            className="flex-2"
+            disabled={isSubmitDisabled}
+            className={cn(
+              'flex-1',
+              showMutedDisabled && 'bg-surface-muted border border-border opacity-100',
+            )}
+            textClassName={showMutedDisabled ? 'text-muted' : undefined}
           />
         </BottomActionBar>
       }
     >
-      {/* EXPENSE DETAILS */}
-      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
+      <View className="pt-xs">
         <FormField id="title" label="Expense Title" required error={errors.title}>
           <TextField
             id="title"
@@ -436,6 +449,13 @@ export function ExpenseForm({
               setTitle(v);
               if (errors.title) setErrors((e) => ({ ...e, title: '' }));
             }}
+            leftIcon={
+              <AppIcon
+                name="expense"
+                size={IconSizes.md}
+                tone={errors.title ? 'error' : 'secondary'}
+              />
+            }
             returnKeyType="next"
             nextFieldRef={amountInputRef}
             error={errors.title}
@@ -454,111 +474,111 @@ export function ExpenseForm({
               setAmount(v);
               if (errors.amount) setErrors((e) => ({ ...e, amount: '' }));
             }}
-            leftIcon={<IndianRupee size={18} color={theme.textMuted} />}
+            leftIcon={
+              <AppIcon
+                name="currency"
+                size={IconSizes.md}
+                tone={errors.amount ? 'error' : 'brand'}
+              />
+            }
+            containerClassName={errors.amount ? undefined : 'bg-brand-bg'}
+            className={amount.length > 0 ? 'font-semibold text-heading' : undefined}
             error={errors.amount}
             editable={!saving}
           />
         </FormField>
 
-        <FormField label="Category" required className="mb-0">
-          <SelectField value={category} options={EXPENSE_CATEGORIES.map(c => ({ label: c, value: c }))} onChange={value => setCategory(value as ExpenseCategory)} placeholder="Select category" />
+        <FormField label="Category" required>
+          <SelectField
+            value={category}
+            options={EXPENSE_CATEGORIES.map((c) => ({ label: c, value: c }))}
+            onChange={(value) => setCategory(value as ExpenseCategory)}
+            placeholder="Select category"
+            leftIcon={<AppIcon name="category" size={IconSizes.md} tone="secondary" />}
+            disabled={saving}
+          />
         </FormField>
-      </View>
 
-      {/* SITE SELECTION */}
-      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
-        <FormField id="site" label="Assigned Site" required error={errors.site} className="mb-0">
-          {(!isEdit || lockSite) ? <TextField
-            value={siteOptions.find(option => option.value === effectiveSiteId)?.label || (sitesLoading ? 'Loading site...' : 'Selected site')}
-            editable={false}
-            leftIcon={<Building2 size={18} color={theme.textMuted} />}
-          /> : <SelectField
-            value={effectiveSiteId}
-            options={siteOptions}
-            onChange={(v) => {
-              setSiteId(v);
-              if (errors.site) setErrors((e) => ({ ...e, site: '' }));
-            }}
-            placeholder={sitesLoading ? 'Loading sites...' : 'Select a site'}
-            leftIcon={<Building2 size={18} color={theme.textMuted} />}
-            error={errors.site}
-          />}
+        <FormField id="site" label="Assigned Site" required error={errors.site}>
+          {(!isEdit || lockSite) ? (
+            <TextField
+              value={siteOptions.find((option) => option.value === effectiveSiteId)?.label || (sitesLoading ? 'Loading site...' : 'Selected site')}
+              editable={false}
+              leftIcon={<AppIcon name="site" size={IconSizes.md} tone="secondary" />}
+            />
+          ) : (
+            <SelectField
+              value={effectiveSiteId}
+              options={siteOptions}
+              onChange={(v) => {
+                setSiteId(v);
+                if (errors.site) setErrors((e) => ({ ...e, site: '' }));
+              }}
+              placeholder={sitesLoading ? 'Loading sites...' : 'Select a site'}
+              leftIcon={<AppIcon name="site" size={IconSizes.md} tone="secondary" />}
+              error={errors.site}
+              disabled={saving}
+            />
+          )}
         </FormField>
-      </View>
 
-      {/* STATUS AND DATE */}
-      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
         <FormField label="Payment Status">
-          <View className="flex-row gap-smd">
-            {PAYMENT_STATUSES.map((s) => (
-              <Pressable
-                key={s}
-                className={cn(
-                  'flex-1 px-mdl py-2.5 rounded-xl border items-center',
-                  paymentStatus === s
-                    ? s === 'Paid'
-                      ? 'bg-success-bg border-success'
-                      : 'bg-error-bg border-error'
-                    : 'bg-surface border-surface-muted'
-                )}
-                onPress={() => setPaymentStatus(s)}
-                disabled={saving}
-              >
-                <Text
-                  variant="default"
-                  className={cn(
-                    'text-button',
-                    paymentStatus === s
-                      ? s === 'Paid'
-                        ? 'text-success'
-                        : 'text-error'
-                      : 'text-foreground-secondary'
-                  )}
-                >
-                  {s}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+          <SegmentedControl<PaymentStatus>
+            variant="subtle"
+            disabled={saving}
+            value={paymentStatus}
+            onChange={setPaymentStatus}
+            options={PAYMENT_STATUSES.map((s) => ({
+              key: s,
+              label: s,
+              icon: (active) => (
+                <AppIcon
+                  name={s === 'Paid' ? 'success' : 'pending'}
+                  size={IconSizes.sm}
+                  tone={active ? (s === 'Paid' ? 'success' : 'warning') : 'secondary'}
+                />
+              ),
+            }))}
+          />
         </FormField>
 
-        <FormField id="expense_date" label="Expense Date" required className="mb-0">
+        <FormField id="expense_date" label="Expense Date" required>
           <DateField
             value={expenseDate}
             onChange={(d) => setExpenseDate(d)}
-          />
-        </FormField>
-      </View>
-
-      <OptionalDetails initiallyOpen={isEdit || Boolean(vendor || reference || notes)}>
-        <FormField id="vendor" label="Vendor (Optional)">
-          <TextField
-            ref={vendorInputRef}
-            id="vendor"
-            placeholder="Who was paid?"
-            value={vendor}
-            onChangeText={setVendor}
-            leftIcon={<User size={18} color={theme.textMuted} />}
-            returnKeyType="next"
-            nextFieldRef={referenceInputRef}
-            editable={!saving}
+            disabled={saving}
           />
         </FormField>
 
-        <FormField id="reference" label="Reference / Bill Number">
-          <TextField
-            ref={referenceInputRef}
-            id="reference"
-            placeholder="Invoice or receipt number"
-            value={reference}
-            onChangeText={setReference}
-            returnKeyType="next"
-            nextFieldRef={notesInputRef}
-            editable={!saving}
-          />
-        </FormField>
-        {/* NOTES */}
-        <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
+        <OptionalDetails initiallyOpen={isEdit || Boolean(vendor || reference || notes)}>
+          <FormField id="vendor" label="Vendor (Optional)">
+            <TextField
+              ref={vendorInputRef}
+              id="vendor"
+              placeholder="Who was paid?"
+              value={vendor}
+              onChangeText={setVendor}
+              leftIcon={<AppIcon name="party" size={IconSizes.md} tone="secondary" />}
+              returnKeyType="next"
+              nextFieldRef={referenceInputRef}
+              editable={!saving}
+            />
+          </FormField>
+
+          <FormField id="reference" label="Reference / Bill Number">
+            <TextField
+              ref={referenceInputRef}
+              id="reference"
+              placeholder="Invoice or receipt number"
+              value={reference}
+              onChangeText={setReference}
+              leftIcon={<AppIcon name="quantity" size={IconSizes.md} tone="secondary" />}
+              returnKeyType="next"
+              nextFieldRef={notesInputRef}
+              editable={!saving}
+            />
+          </FormField>
+
           <FormField id="notes" label="Notes" className="mb-0">
             <TextField
               ref={notesInputRef}
@@ -571,8 +591,8 @@ export function ExpenseForm({
               editable={!saving}
             />
           </FormField>
-        </View>
-      </OptionalDetails>
+        </OptionalDetails>
+      </View>
 
       {/* Success Dialog */}
       <SuccessDialog

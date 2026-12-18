@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, Pressable, Modal, ScrollView } from 'react-native';
-import { CloudOff, RefreshCw, AlertTriangle, X, Trash2 } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Typography, Radius, Colors, Spacing, Shadows, TouchTargets } from '@/constants/theme';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { CloudOff, RefreshCw, AlertTriangle, Trash2 } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { ButtonTokens, Typography, Radius, Colors, Spacing } from '@/constants/theme';
+import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { AppButton } from '@/components/ui/Button';
 import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
@@ -91,7 +92,6 @@ export function OfflineIndicator({
   isRefreshing = false,
   style,
 }: OfflineIndicatorProps) {
-  const insets = useSafeAreaInsets();
   const { isOffline } = useNetworkStatus();
   const {
     hydrated,
@@ -311,32 +311,20 @@ export function OfflineIndicator({
         )}
       </View>
 
-      <Modal
+      <BottomSheetModal
         visible={detailsVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setDetailsVisible(false)}
+        title="Sync Failure Details"
+        onClose={() => setDetailsVisible(false)}
+        closeAccessibilityLabel="Close sync failure details"
+        dismissible={!isSyncing && !isDiscarding}
+        dismissOnBackdropPress={!isSyncing && !isDiscarding}
+        scrollable
+        keyboardAware={false}
+        maxHeight="75%"
+        scrollContentClassName="gap-sm pt-xs pb-md"
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable style={styles.modalDismiss} onPress={() => setDetailsVisible(false)} />
-          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, Spacing.lg) }]}>
-            <View style={styles.modalHeader}>
-              <View style={styles.modalTitleWrap}>
-                <AlertTriangle size={18} color={Colors.light.warning} />
-                <Text style={styles.modalTitle}>Sync Failure Details</Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close sync failure details"
-                onPress={() => setDetailsVisible(false)}
-                style={styles.closeBtn}
-              >
-                <X size={20} color={Colors.light.textSecondary} />
-              </Pressable>
-            </View>
-
-            <ScrollView style={styles.modalList} contentContainerStyle={styles.modalListContent}>
-              {failedOperations.map((op) => {
+        <View style={styles.modalListContent}>
+          {failedOperations.map((op) => {
                 const isPermanent =
                   op.error_category === 'permanent' ||
                   (!op.error_category && isPermanentSyncError({ message: op.last_error }));
@@ -375,6 +363,7 @@ export function OfflineIndicator({
                         variant="primary"
                         loading={isSyncing}
                         disabled={isOffline || isSyncing}
+                        icon={<AppIcon name="refresh" size={ButtonTokens.compactIconSize} tone="onPrimary" />}
                         onPress={() => {
                           void runManualSync('retry', true);
                         }}
@@ -393,11 +382,9 @@ export function OfflineIndicator({
                     </View>
                   </View>
                 );
-              })}
-            </ScrollView>
-          </View>
+            })}
         </View>
-      </Modal>
+      </BottomSheetModal>
 
       <ConfirmDeleteDialog
         visible={Boolean(discardCandidate)}
@@ -476,49 +463,6 @@ const styles = StyleSheet.create({
   },
   spinning: {
     opacity: 0.6,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: Colors.light.backdrop,
-    justifyContent: 'flex-end',
-  },
-  modalDismiss: {
-    flex: 1,
-  },
-  modalSheet: {
-    backgroundColor: Colors.light.surface,
-    borderTopLeftRadius: Radius.xl,
-    borderTopRightRadius: Radius.xl,
-    paddingTop: Spacing.md,
-    paddingHorizontal: Spacing.md,
-    maxHeight: '75%',
-    ...Shadows.lg,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.light.border,
-  },
-  modalTitleWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  modalTitle: {
-    ...Typography.sectionTitle,
-    color: Colors.light.text,
-  },
-  closeBtn: {
-    width: TouchTargets.min,
-    height: TouchTargets.min,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalList: {
-    marginTop: Spacing.sm,
   },
   modalListContent: {
     gap: Spacing.sm,

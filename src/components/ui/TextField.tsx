@@ -100,7 +100,7 @@ export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldPro
           ? 'bg-error-bg border-error'
           : isFocused
             ? 'border-primary'
-            : 'border-border-strong',
+            : 'border-border',
         multiline && 'items-start min-h-input-multiline',
         containerClassName
       )}

@@ -42,6 +42,7 @@ import {
   Hash,
   Home,
   Image,
+  ImagePlus,
   IndianRupee,
   Info,
   Layers,
@@ -156,6 +157,7 @@ export const AppIcons = {
   notes: FileText,
   camera: Camera,
   gallery: Image,
+  imagePlus: ImagePlus,
 
   // Financial (INR-aligned)
   currency: IndianRupee,

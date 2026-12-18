@@ -1,9 +1,9 @@
 import React from 'react';
 import { Pressable, View } from 'react-native';
-import { Camera, Image as ImageIcon, Trash2 } from 'lucide-react-native';
 import { Text } from '@/components/primitives/text';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
-import { useTheme } from '@/hooks/use-theme';
+import { IconSizes } from '@/constants/theme';
 
 interface SiteImageActionSheetProps {
   visible: boolean;
@@ -22,8 +22,6 @@ export function SiteImageActionSheet({
   onRemovePhoto,
   onClose,
 }: SiteImageActionSheetProps) {
-  const theme = useTheme();
-
   return (
     <BottomSheetModal
       visible={visible}
@@ -42,7 +40,7 @@ export function SiteImageActionSheet({
           className="flex-row items-center gap-smd py-smd px-sm rounded-md active:bg-surface-muted min-h-touch-min"
         >
           <View className="w-9.5 h-9.5 rounded-sm bg-brand-bg items-center justify-center">
-            <Camera size={18} color={theme.brand} />
+            <AppIcon name="camera" size={IconSizes.md} tone="brand" />
           </View>
           <Text variant="large" className="text-heading">
             Take Photo
@@ -58,7 +56,7 @@ export function SiteImageActionSheet({
           className="flex-row items-center gap-smd py-smd px-sm rounded-md active:bg-surface-muted min-h-touch-min"
         >
           <View className="w-9.5 h-9.5 rounded-sm bg-success-bg items-center justify-center">
-            <ImageIcon size={18} color={theme.success} />
+            <AppIcon name="gallery" size={IconSizes.md} tone="success" />
           </View>
           <Text variant="large" className="text-heading">
             Choose from Gallery
@@ -75,7 +73,7 @@ export function SiteImageActionSheet({
             className="flex-row items-center gap-smd py-smd px-sm rounded-md active:bg-error-bg min-h-touch-min"
           >
             <View className="w-9.5 h-9.5 rounded-sm bg-error-bg items-center justify-center">
-              <Trash2 size={18} color={theme.error} />
+              <AppIcon name="delete" size={IconSizes.md} tone="error" />
             </View>
             <Text variant="large" className="text-error">
               Remove Photo

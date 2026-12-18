@@ -1,12 +1,12 @@
 import React from 'react';
-import { View, Pressable, ActivityIndicator } from 'react-native';
+import { View, Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { safePush } from '@/lib/navigationHistory';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { ButtonTokens, IconSizes } from '@/constants/theme';
 import { SiteItem } from '@/types/dashboard';
 import { BudgetSummary, getFinancialToneClass } from '@/lib/finance';
-import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
+import { SiteCoverPhoto } from '@/components/sites/SiteCoverPhoto';
 import { SiteSpendingChart } from '@/components/sites/SiteSpendingChart';
 import { Card } from '@/components/primitives/card';
 import { Text } from '@/components/primitives/text';
@@ -15,7 +15,6 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Money } from '@/components/ui/Money';
 import { SiteSpendingChartSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { Button } from '@/components/ui/Button';
-import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
 
 interface SiteOverviewTabProps {
@@ -66,8 +65,6 @@ export function SiteOverviewTab({
   onOpenPhotoSheet,
   onSelectTab,
 }: SiteOverviewTabProps) {
-  const theme = useTheme();
-
   return (
     <>
       {site.status === 'Completed' ? (
@@ -94,58 +91,16 @@ export function SiteOverviewTab({
         </View>
       ) : null}
 
-      <View className="rounded-card overflow-hidden border border-border bg-surface mb-sm relative shadow-sm">
-        {site.coverImagePath || site.imageUrl ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="View site cover photo"
-            onPress={onOpenPhotoPreview}
-            className="relative w-full h-34"
-          >
-            <SiteCoverImage
-              coverImagePath={site.coverImagePath}
-              fallbackUrl={site.imageUrl}
-              containerClassName="w-full h-full"
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Change site cover photo"
-              onPress={(e) => {
-                e.stopPropagation();
-                onOpenPhotoSheet();
-              }}
-              className="absolute top-sm right-sm w-9 h-9 rounded-full bg-primary/85 items-center justify-center border border-on-primary/40"
-              hitSlop={8}
-            >
-              <AppIcon name="camera" size={IconSizes.sm} tone="onPrimary" />
-            </Pressable>
-          </Pressable>
-        ) : (
-          <View className="flex-row py-smd px-md bg-brand-bg items-center justify-between gap-sm">
-            <View className="flex-row items-center gap-sm">
-              <View className="w-10 h-10 rounded-md bg-surface items-center justify-center border border-border">
-                <AppIcon name="site" size={IconSizes.md} tone="brand" />
-              </View>
-              <Text className="text-secondary font-bold text-brand">Site Photo</Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Add site cover photo"
-              onPress={onOpenPhotoSheet}
-              className="flex-row items-center gap-xs px-smd py-xs rounded-full bg-primary active:opacity-pressed"
-            >
-              <AppIcon name="camera" size={ButtonTokens.compactIconSize} tone="onPrimary" />
-              <Text className="text-caption font-bold text-on-primary">Add Photo</Text>
-            </Pressable>
-          </View>
-        )}
-        {uploadingCover && (
-          <View className="absolute inset-0 bg-backdrop items-center justify-center gap-sm">
-            <ActivityIndicator size="small" color={theme.onPrimary} />
-            <Text className="text-secondary font-semibold text-on-primary">Updating photo...</Text>
-          </View>
-        )}
-      </View>
+      <SiteCoverPhoto
+        variant="overview"
+        coverImagePath={site.coverImagePath}
+        fallbackUrl={site.imageUrl}
+        uploading={uploadingCover}
+        disabled={uploadingCover}
+        onPressAction={onOpenPhotoSheet}
+        onPressPreview={onOpenPhotoPreview}
+        className="mb-sm"
+      />
 
       <Card className="px-md py-xs mb-sm gap-0">
         <InfoRow icon={<AppIcon name="location" size={IconSizes.sm} tone="brand" />} label="Location">

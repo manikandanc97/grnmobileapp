@@ -397,24 +397,28 @@ function FormFieldSkeleton({ height = 48, labelWidth = 104 }: { height?: number;
 export function SiteFormSkeleton() {
   return (
     <View style={styles.formContent}>
-      {/* Cover Photo Card */}
-      <View style={{ gap: 6 }}>
-        <SkeletonText width={116} height={13} />
-        <SkeletonImage width="100%" height={148} borderRadius={Radius.lg} />
+      {/* Compact Horizontal Cover Photo Row */}
+      <View style={[styles.rowCenterGapSm, { paddingVertical: 8 }]}>
+        <SkeletonBlock width={56} height={56} borderRadius={Radius.sm} tone="muted" />
+        <View style={{ flex: 1, gap: 6 }}>
+          <SkeletonText width={112} height={14} />
+          <SkeletonText width={156} height={12} />
+        </View>
+        <SkeletonBlock width={84} height={36} borderRadius={Radius.sm} tone="muted" />
       </View>
-      <FormFieldSkeleton labelWidth={88} />
+      <FormFieldSkeleton labelWidth={82} />
       <FormFieldSkeleton labelWidth={76} />
-      <FormFieldSkeleton labelWidth={94} />
+      <FormFieldSkeleton labelWidth={92} />
+      <FormFieldSkeleton labelWidth={96} height={40} />
       <View style={styles.rowBetween}>
         <View style={{ flex: 1 }}>
           <FormFieldSkeleton labelWidth={76} />
         </View>
         <View style={{ flex: 1 }}>
-          <FormFieldSkeleton labelWidth={64} />
+          <FormFieldSkeleton labelWidth={84} />
         </View>
       </View>
-      <FormFieldSkeleton labelWidth={86} />
-      <FormFieldSkeleton height={88} labelWidth={62} />
+      <FormFieldSkeleton labelWidth={104} />
     </View>
   );
 }

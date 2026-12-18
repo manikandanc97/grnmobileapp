@@ -1,13 +1,14 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { Text } from '@/components/primitives/text';
+import { View } from 'react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { FormField } from '@/components/ui/FormField';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { TextField } from '@/components/ui/TextField';
+import { IconSizes } from '@/constants/theme';
 import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
-import { cn } from '@/lib/utils';
 import { MaterialStockSummary, recordMaterialMovement } from '@/services/materials';
 import { networkStatus } from '@/services/networkStatus';
 import { generateUUID, offlineQueue } from '@/services/offlineQueue';
@@ -137,104 +138,70 @@ export function StockMovementModal({ target, onClose, onSaved }: StockMovementMo
 
   if (!target) return null;
 
+  const footer = (
+    <View className="flex-row gap-smd">
+      <Button
+        title="Cancel"
+        variant="outline"
+        onPress={handleClose}
+        icon={<AppIcon name="close" size={IconSizes.sm} tone="brand" />}
+        className="flex-1"
+        disabled={savingMovement}
+      />
+      <Button
+        title="Save"
+        loading={savingMovement}
+        loadingText="Saving..."
+        onPress={() => void handleSave()}
+        icon={<AppIcon name="save" size={IconSizes.sm} tone="onPrimary" />}
+        className="flex-1"
+        disabled={savingMovement}
+      />
+    </View>
+  );
+
   return (
     <BottomSheetModal
       visible
       title={`Update Stock — ${target.name}`}
+      titleIcon={<AppIcon name="stockTransfer" size={IconSizes.md} tone="brand" />}
       subtitle={`Available: ${target.availableQuantity} ${target.unit}`}
       onClose={handleClose}
       closeAccessibilityLabel="Close stock movement modal"
+      dismissible={!savingMovement}
       dismissOnBackdropPress={!savingMovement}
+      footer={footer}
       testID="stock-movement-modal"
     >
-      <View className="gap-sm pt-xs pb-sm">
-        <View className="flex-row gap-sm">
-          {(['USAGE', 'RETURN', 'ADJUSTMENT'] as const).map((t) => {
-            const active = movementType === t;
-            return (
-              <Pressable
-                key={t}
-                testID={`movement-type-${t}`}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => {
-                  setMovementType(t);
-                  if (t !== 'ADJUSTMENT' && movementQty.trim().startsWith('-')) {
-                    setMovementQty(movementQty.trim().slice(1));
-                  }
-                }}
-                className={cn(
-                  'flex-1 py-smd rounded-md border items-center justify-center active:opacity-pressed',
-                  active
-                    ? 'bg-brand-bg border-brand'
-                    : 'bg-surface border-border-strong'
-                )}
-              >
-                <Text
-                  variant="muted"
-                  className={cn(
-                    'font-semibold',
-                    active ? 'text-brand font-bold' : 'text-foreground-secondary'
-                  )}
-                >
-                  {t}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+      <View className="gap-smd pt-xs pb-sm">
+        <SegmentedControl<'USAGE' | 'RETURN' | 'ADJUSTMENT'>
+          variant="subtle"
+          disabled={savingMovement}
+          value={movementType}
+          onChange={(t) => {
+            setMovementType(t);
+            if (t !== 'ADJUSTMENT' && movementQty.trim().startsWith('-')) {
+              setMovementQty(movementQty.trim().slice(1));
+            }
+          }}
+          options={(['USAGE', 'RETURN', 'ADJUSTMENT'] as const).map((t) => ({
+            key: t,
+            label: t,
+            testID: `movement-type-${t}`,
+          }))}
+        />
 
         {movementType === 'ADJUSTMENT' ? (
-          <View className="flex-row gap-sm">
-            <Pressable
-              testID="adjustment-dir-add"
-              accessibilityRole="button"
-              accessibilityState={{ selected: movementDirection === 'add' }}
-              onPress={() => setMovementDirection('add')}
-              className={cn(
-                'flex-1 py-smd rounded-md border items-center justify-center active:opacity-pressed',
-                movementDirection === 'add'
-                  ? 'bg-brand-bg border-brand'
-                  : 'bg-surface border-border-strong'
-              )}
-            >
-              <Text
-                variant="muted"
-                className={cn(
-                  'font-semibold',
-                  movementDirection === 'add'
-                    ? 'text-brand font-bold'
-                    : 'text-foreground-secondary'
-                )}
-              >
-                + Increase
-              </Text>
-            </Pressable>
-            <Pressable
-              testID="adjustment-dir-sub"
-              accessibilityRole="button"
-              accessibilityState={{ selected: movementDirection === 'sub' }}
-              onPress={() => setMovementDirection('sub')}
-              className={cn(
-                'flex-1 py-smd rounded-md border items-center justify-center active:opacity-pressed',
-                movementDirection === 'sub'
-                  ? 'bg-brand-bg border-brand'
-                  : 'bg-surface border-border-strong'
-              )}
-            >
-              <Text
-                variant="muted"
-                className={cn(
-                  'font-semibold',
-                  movementDirection === 'sub'
-                    ? 'text-brand font-bold'
-                    : 'text-foreground-secondary'
-                )}
-              >
-                - Decrease
-              </Text>
-            </Pressable>
-          </View>
+          <SegmentedControl<'add' | 'sub'>
+            variant="subtle"
+            disabled={savingMovement}
+            value={movementDirection}
+            onChange={setMovementDirection}
+            options={[
+              { key: 'add', label: '+ Increase', testID: 'adjustment-dir-add' },
+              { key: 'sub', label: '- Decrease', testID: 'adjustment-dir-sub' },
+            ]}
+          />
         ) : null}
 
         <FormField className="mb-0">
@@ -263,24 +230,6 @@ export function StockMovementModal({ target, onClose, onSaved }: StockMovementMo
             editable={!savingMovement}
           />
         </FormField>
-
-        <View className="flex-row gap-sm pt-sm">
-          <Button
-            title="Cancel"
-            variant="outline"
-            onPress={handleClose}
-            className="flex-1"
-            disabled={savingMovement}
-          />
-          <Button
-            title="Save"
-            loading={savingMovement}
-            loadingText="Saving..."
-            onPress={() => void handleSave()}
-            className="flex-1"
-            disabled={savingMovement}
-          />
-        </View>
       </View>
     </BottomSheetModal>
   );

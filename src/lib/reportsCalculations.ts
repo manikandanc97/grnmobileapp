@@ -1,3 +1,4 @@
+import { GRN_LOGO_BASE64 } from '@/constants/logoDataUri';
 import { SiteItem, MaterialItem } from '@/types/dashboard';
 import { SiteLaborDailyRow } from '@/types/database';
 import { ExpenseWithSite } from '@/services/expenses';
@@ -8,7 +9,11 @@ import {
 import { formatCurrency, fromPaise, toPaise } from '@/lib/finance';
 import { mapExpenseToLedgerItem } from '@/lib/siteAccounts';
 import { formatLocalDateStr, normalizeExpenseDateStr } from '@/lib/dateUtils';
-import { escapeHtml } from '@/lib/exportUtils';
+import {
+  buildSharedReportPdfHeaderHtml,
+  escapeHtml,
+  getSharedReportPdfStyles,
+} from '@/lib/exportUtils';
 
 export type PeriodFilter = 'daily' | 'weekly' | 'monthly' | 'all' | 'custom';
 
@@ -179,39 +184,48 @@ export function buildCostReportPdfHtml(params: {
   totalWorkerDays: number;
 }): string {
   const { siteSummary, dateRange, grandTotal, totalWorkerDays } = params;
+  const styles =
+    typeof getSharedReportPdfStyles === 'function' ? getSharedReportPdfStyles() : '';
   const siteRowsHtml = siteSummary
     .map(
       (s) => `<tr>
         <td>${escapeHtml(s.name)}</td>
-        <td style="text-align:right;">${escapeHtml(formatCurrency(s.labor))}</td>
-        <td style="text-align:right;">${escapeHtml(formatCurrency(s.material))}</td>
-        <td style="text-align:right;">${escapeHtml(formatCurrency(s.expense))}</td>
-        <td style="text-align:right;font-weight:bold;">${escapeHtml(formatCurrency(s.total))}</td>
+        <td class="num">${escapeHtml(formatCurrency(s.labor))}</td>
+        <td class="num">${escapeHtml(formatCurrency(s.material))}</td>
+        <td class="num">${escapeHtml(formatCurrency(s.expense))}</td>
+        <td class="num amount">${escapeHtml(formatCurrency(s.total))}</td>
       </tr>`
     )
     .join('');
 
-  return `
+  const headerHtml =
+    typeof buildSharedReportPdfHeaderHtml === 'function'
+      ? buildSharedReportPdfHeaderHtml({
+          reportTitle: 'Project Cost Report',
+          logoSrc: GRN_LOGO_BASE64,
+          recordCount: siteSummary.length,
+          recordLabel: 'Sites',
+        })
+      : '';
+
+  return `<!DOCTYPE html>
     <html>
       <head>
-        <style>
-          body { font-family: sans-serif; padding: 20px; color: #173C43; }
-          h1 { color: #0F5D71; margin-bottom: 4px; }
-          .meta { color: #607376; font-size: 13px; margin-bottom: 16px; }
-          table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12px; }
-          th, td { border: 1px solid #DFE7E3; padding: 8px; }
-          th { background: #0F5D71; color: #FFFFFF; text-align: left; }
-        </style>
+        <meta charset="utf-8" />
+        <style>${styles}</style>
       </head>
       <body>
-        <h1>GRN Construction — Project Cost Report</h1>
-        <div class="meta">Period: ${dateRange.isAllTime ? 'All Time' : `${escapeHtml(dateRange.start)} to ${escapeHtml(dateRange.end)}`}</div>
+        ${headerHtml}
+        <div class="meta-box">
+          <strong>Period:</strong> ${dateRange.isAllTime ? 'All Time' : `${escapeHtml(dateRange.start)} to ${escapeHtml(dateRange.end)}`}
+        </div>
         <table>
-          <thead><tr><th>Site</th><th>Labour</th><th>Materials</th><th>Expenses</th><th>Total</th></tr></thead>
+          <thead><tr><th>Site</th><th class="num">Labour</th><th class="num">Materials</th><th class="num">Expenses</th><th class="num">Total</th></tr></thead>
           <tbody>${siteRowsHtml}</tbody>
         </table>
-        <p><strong>Grand Total:</strong> ${escapeHtml(formatCurrency(grandTotal))} (Worker-Days: ${totalWorkerDays})</p>
+        <div class="summary-box">
+          <div class="summary-row summary-total"><span>Grand Total (Worker-Days: ${totalWorkerDays})</span><span>${escapeHtml(formatCurrency(grandTotal))}</span></div>
+        </div>
       </body>
-    </html>
-  `;
+    </html>`;
 }

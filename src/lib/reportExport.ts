@@ -1,5 +1,5 @@
 import { formatDate } from '@/lib/dateUtils';
-import { sanitizeExportFilenameBase } from '@/lib/exportUtils';
+import { formatReportDateLabel, sanitizeExportFilenameBase } from '@/lib/exportUtils';
 import { formatCurrency, roundCurrency } from '@/lib/finance';
 import {
   formatLedgerEntryTitle,
@@ -52,6 +52,7 @@ export interface SpreadsheetCellValue {
   raw: string | number | null;
   display: string;
   kind?: SpreadsheetCellKind;
+  tone?: 'default' | 'brand' | 'success' | 'warning' | 'error';
 }
 
 export interface SpreadsheetSummaryItem {
@@ -103,7 +104,7 @@ function dateCell(val: string | null | undefined): SpreadsheetCellValue {
   const trimmed = (val ?? '').trim();
   return {
     raw: trimmed,
-    display: trimmed || '—',
+    display: formatReportDateLabel(trimmed),
     kind: 'date',
   };
 }
@@ -119,15 +120,19 @@ function numberCell(val: number | null | undefined): SpreadsheetCellValue {
   };
 }
 
-function currencyCell(val: number | null | undefined): SpreadsheetCellValue {
+function currencyCell(
+  val: number | null | undefined,
+  tone?: SpreadsheetCellValue['tone'],
+): SpreadsheetCellValue {
   if (val === null || val === undefined || !Number.isFinite(val)) {
-    return { raw: null, display: '—', kind: 'currency' };
+    return { raw: null, display: '—', kind: 'currency', tone };
   }
   const rounded = roundCurrency(val);
   return {
     raw: rounded,
     display: formatCurrency(rounded),
     kind: 'currency',
+    tone,
   };
 }
 
@@ -160,14 +165,21 @@ export function createSiteAccountsReportSnapshot(
       item.entryKind === 'labour_settlement'
         ? getWeeklySalaryDisplayMetadata(item)
         : null;
+    const salaryMeta = salaryDisplay
+      ? [salaryDisplay.workGroupsLabel, salaryDisplay.salaryPeriodLabel].filter(Boolean).join(' · ')
+      : '';
     const desc = salaryDisplay
-      ? salaryDisplay.title
+      ? [salaryDisplay.title, salaryMeta].filter(Boolean).join(' — ')
       : item.entryKind === 'labour_wages' && item.labourMeta && item.labourMeta.workersCount > 0
         ? `${formatLedgerEntryTitle(item)} (${item.labourMeta.workersCount} worker${item.labourMeta.workersCount === 1 ? '' : 's'})`
         : formatLedgerEntryTitle(item);
-    const supplier = salaryDisplay
-      ? [salaryDisplay.workGroupsLabel, salaryDisplay.salaryPeriodLabel].filter(Boolean).join(' · ')
-      : item.supplierName ?? '';
+    const supplier = salaryDisplay ? '' : item.supplierName ?? '';
+    const amountTone =
+      presentation.amountTone === 'success'
+        ? 'success'
+        : presentation.amountTone === 'error'
+          ? 'error'
+          : undefined;
 
     return [
       dateCell(item.date),
@@ -177,9 +189,14 @@ export function createSiteAccountsReportSnapshot(
       numberCell(item.quantity),
       textCell(item.unit),
       currencyCell(item.rate),
-      currencyCell(item.amount),
+      currencyCell(item.amount, amountTone),
     ];
   });
+
+  const showBudgetSummary =
+    reportData.scopeLabel === 'Full Site Accounts' &&
+    reportData.totalBudget !== null &&
+    reportData.totalBudget > 0;
 
   const totalsRows: SpreadsheetCellValue[][] = [
     [
@@ -190,17 +207,22 @@ export function createSiteAccountsReportSnapshot(
       textCell('', ''),
       textCell('', ''),
       textCell('Total Expense'),
-      currencyCell(reportData.summary.expensesTotal),
+      currencyCell(reportData.summary.expensesTotal, 'error'),
     ],
     [
-      textCell('PAYMENT IN'),
-      currencyCell(reportData.summary.paymentIn),
-      textCell('PAYMENT OUT'),
-      currencyCell(reportData.summary.paymentOut),
+      textCell('Received Amount'),
+      currencyCell(reportData.summary.paymentIn, 'success'),
+      showBudgetSummary ? textCell('Total Budget') : textCell('', ''),
+      showBudgetSummary
+        ? currencyCell(reportData.totalBudget, 'brand')
+        : textCell('', ''),
       textCell('', ''),
       textCell('', ''),
-      textCell('Net Balance'),
-      currencyCell(reportData.summary.balance),
+      textCell('Balance Amount'),
+      currencyCell(
+        reportData.summary.balance,
+        reportData.summary.balance >= 0 ? 'success' : 'error',
+      ),
     ],
   ];
 
@@ -240,12 +262,27 @@ export function createSiteAccountsReportSnapshot(
       rows,
       totalsRows,
       summaryItems: [
-        { label: 'Records', value: String(reportData.summary.matchingCount) },
-        { label: 'Expenses', value: formatCurrency(reportData.summary.expensesTotal) },
-        { label: 'Payment In', value: formatCurrency(reportData.summary.paymentIn), tone: 'success' },
-        { label: 'Payment Out', value: formatCurrency(reportData.summary.paymentOut), tone: 'warning' },
+        ...(showBudgetSummary
+          ? [
+              {
+                label: 'Total Budget',
+                value: formatCurrency(reportData.totalBudget as number),
+                tone: 'brand' as const,
+              },
+            ]
+          : []),
         {
-          label: 'Net Balance',
+          label: 'Received Amount',
+          value: formatCurrency(reportData.summary.paymentIn),
+          tone: 'success',
+        },
+        {
+          label: 'Total Expense',
+          value: formatCurrency(reportData.summary.expensesTotal),
+          tone: 'error',
+        },
+        {
+          label: 'Balance Amount',
           value: formatCurrency(reportData.summary.balance),
           tone: reportData.summary.balance >= 0 ? 'success' : 'error',
         },
@@ -292,7 +329,11 @@ export function createWeeklySalaryReportSnapshot(
     workGroups = [],
   } = params;
 
-  const pdfHtml = buildWeeklySalaryReportPdfHtml(params);
+  const generatedAtLabel = formatDate(new Date(), 'dd MMM yyyy, hh:mm a');
+  const pdfHtml = buildWeeklySalaryReportPdfHtml({
+    ...params,
+    generatedAtLabel,
+  });
   const filenameBase = sanitizeExportFilenameBase(
     `Weekly_Salary_${siteName}_${fromDate}`,
     'Weekly_Salary_Report',
@@ -426,7 +467,7 @@ export function createWeeklySalaryReportSnapshot(
     appliedFilters,
     recordCount: rows.length,
     filenameBase,
-    generatedAtLabel: formatDate(new Date(), 'dd MMM yyyy, hh:mm a'),
+    generatedAtLabel,
     pdfHtml,
     spreadsheet: {
       sheetName: 'Weekly Salary',
@@ -444,7 +485,12 @@ export function createSmartSearchReportSnapshot(params: {
   meta: SmartSearchExportMeta;
 }): CanonicalReportSnapshot {
   const { format, result, meta } = params;
-  const pdfHtml = buildSmartSearchPdfHtml(result, meta);
+  const generatedAtLabel =
+    meta.generatedAtLabel ?? formatDate(new Date(), 'dd MMM yyyy, hh:mm a');
+  const pdfHtml = buildSmartSearchPdfHtml(result, {
+    ...meta,
+    generatedAtLabel,
+  });
   const { filenameBase } = buildSmartSearchCsv(result, meta);
   const periodLabel = formatSearchDateLabel(meta.dateRange);
 
@@ -459,16 +505,20 @@ export function createSmartSearchReportSnapshot(params: {
     { key: 'amount', label: 'Amount (INR)', width: 16, align: 'right', kind: 'currency' },
   ];
 
-  const rows: SpreadsheetCellValue[][] = result.entries.map((entry) => [
-    dateCell(entry.date),
-    textCell(entry.siteName),
-    textCell(entry.description),
-    textCell(entry.sellerName),
-    numberCell(entry.quantity),
-    textCell(entry.unit),
-    currencyCell(entry.rate),
-    currencyCell(entry.amount),
-  ]);
+  const rows: SpreadsheetCellValue[][] = result.entries.map((entry) => {
+    const isIncoming =
+      entry.entryKind === 'payment_in' || entry.entryKind === 'cash_in';
+    return [
+      dateCell(entry.date),
+      textCell(entry.siteName),
+      textCell(entry.description),
+      textCell(entry.sellerName),
+      numberCell(entry.quantity),
+      textCell(entry.unit),
+      currencyCell(entry.rate),
+      currencyCell(entry.amount, isIncoming ? 'success' : 'error'),
+    ];
+  });
 
   const totalsRows: SpreadsheetCellValue[][] = [
     [
@@ -503,7 +553,7 @@ export function createSmartSearchReportSnapshot(params: {
     appliedFilters,
     recordCount: result.matchingCount,
     filenameBase,
-    generatedAtLabel: formatDate(new Date(), 'dd MMM yyyy, hh:mm a'),
+    generatedAtLabel,
     pdfHtml,
     spreadsheet: {
       sheetName: 'Reports',
@@ -541,6 +591,12 @@ export function createSupplierAccountsReportSnapshot(
 
   const rows: SpreadsheetCellValue[][] = reportData.entries.map((item) => {
     const presentation = getLedgerEntryPresentation(item);
+    const amountTone =
+      presentation.amountTone === 'success'
+        ? 'success'
+        : presentation.amountTone === 'error'
+          ? 'error'
+          : undefined;
     return [
       dateCell(item.date),
       textCell(item.siteName),
@@ -549,7 +605,7 @@ export function createSupplierAccountsReportSnapshot(
       numberCell(item.quantity),
       textCell(item.unit),
       currencyCell(item.rate),
-      currencyCell(item.amount),
+      currencyCell(item.amount, amountTone),
     ];
   });
 
@@ -600,8 +656,21 @@ export function createSupplierAccountsReportSnapshot(
       summaryItems: [
         { label: 'Records', value: String(reportData.summary.matchingCount) },
         { label: 'Sites', value: String(reportData.summary.siteCount) },
-        { label: 'Purchases', value: formatCurrency(reportData.summary.purchaseExpenseTotal) },
-        { label: 'Cash Paid Out', value: formatCurrency(reportData.summary.cashOutTotal), tone: 'brand' },
+        {
+          label: 'Total Expense',
+          value: formatCurrency(reportData.summary.purchaseExpenseTotal),
+          tone: 'error',
+        },
+        ...(roundCurrency(reportData.summary.cashOutTotal) !==
+        roundCurrency(reportData.summary.purchaseExpenseTotal)
+          ? [
+              {
+                label: 'Cash Paid Out',
+                value: formatCurrency(reportData.summary.cashOutTotal),
+                tone: 'brand' as const,
+              },
+            ]
+          : []),
       ],
     },
   };

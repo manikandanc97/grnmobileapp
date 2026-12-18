@@ -23,6 +23,7 @@ import { supabase } from '@/lib/supabase';
 import { getUserDisplayProfile } from '@/lib/accountIdentity';
 import { appDialog } from '@/lib/appDialog';
 import { resetExitAttempt } from '@/lib/doubleBackExit';
+import { cn } from '@/lib/utils';
 import { createMutationAttemptId, toast } from '@/lib/toast';
 import type { QueuedOperation } from '@/services/offlineQueue';
 import { ButtonTokens, IconSizes, Typography } from '@/constants/theme';
@@ -373,7 +374,7 @@ export default function ProfileScreen() {
         )}
 
         {activeView === 'edit' && (
-          <View className="pt-xs pb-sm gap-md">
+          <View className="pt-xs pb-sm gap-smd">
             <Text variant="small" className="text-foreground-secondary">
               This name will appear on your home page and profile.
             </Text>
@@ -381,6 +382,7 @@ export default function ProfileScreen() {
               value={nameInput}
               onChangeText={setNameInput}
               placeholder="Full name"
+              leftIcon={<AppIcon name="party" size={IconSizes.md} tone="secondary" />}
               autoCapitalize="words"
               autoCorrect={false}
               autoFocus
@@ -388,12 +390,13 @@ export default function ProfileScreen() {
               editable={!isSavingName}
               onSubmitEditing={() => void handleSaveName()}
             />
-            <View className="flex-row gap-sm mt-xs">
+            <View className="flex-row gap-smd mt-xs">
               <Button
                 title="Cancel"
-                variant="secondary"
+                variant="outline"
                 onPress={handleBackToMenu}
                 disabled={isSavingName}
+                icon={<AppIcon name="close" size={IconSizes.sm} tone="brand" />}
                 className="flex-1"
               />
               <Button
@@ -401,7 +404,28 @@ export default function ProfileScreen() {
                 onPress={() => void handleSaveName()}
                 loading={isSavingName}
                 disabled={!nameInput.trim() || nameInput.trim() === displayName}
-                className="flex-1"
+                icon={
+                  <AppIcon
+                    name="save"
+                    size={IconSizes.sm}
+                    tone={
+                      (!nameInput.trim() || nameInput.trim() === displayName) && !isSavingName
+                        ? 'muted'
+                        : 'onPrimary'
+                    }
+                  />
+                }
+                className={cn(
+                  'flex-1',
+                  (!nameInput.trim() || nameInput.trim() === displayName) &&
+                    !isSavingName &&
+                    'bg-surface-muted border border-border opacity-100',
+                )}
+                textClassName={
+                  (!nameInput.trim() || nameInput.trim() === displayName) && !isSavingName
+                    ? 'text-muted'
+                    : undefined
+                }
               />
             </View>
           </View>
@@ -443,6 +467,7 @@ export default function ProfileScreen() {
                   variant="primary"
                   loading={isSyncing}
                   disabled={isOffline || isSyncing}
+                  icon={<AppIcon name="sync" size={ButtonTokens.compactIconSize} tone="onPrimary" />}
                   onPress={() => {
                     void runManualSync(failedCount > 0 ? 'retry' : 'sync');
                   }}
@@ -466,6 +491,7 @@ export default function ProfileScreen() {
                     size="compact"
                     variant="secondary"
                     disabled={isDiscarding}
+                    icon={<AppIcon name="close" size={ButtonTokens.compactIconSize} tone="default" />}
                     onPress={() => setDiscardCandidate(null)}
                     className="flex-1"
                   />
@@ -475,6 +501,7 @@ export default function ProfileScreen() {
                     variant="destructive"
                     loading={isDiscarding}
                     disabled={isDiscarding}
+                    icon={<AppIcon name="delete" size={ButtonTokens.compactIconSize} tone="onPrimary" />}
                     onPress={() => void executeDiscard()}
                     className="flex-1"
                   />
@@ -517,6 +544,7 @@ export default function ProfileScreen() {
                           variant="primary"
                           loading={isSyncing}
                           disabled={isOffline || isSyncing}
+                          icon={<AppIcon name="refresh" size={ButtonTokens.compactIconSize} tone="onPrimary" />}
                           onPress={() => {
                             void runManualSync('retry');
                           }}

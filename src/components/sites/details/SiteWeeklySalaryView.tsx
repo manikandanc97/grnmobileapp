@@ -1167,6 +1167,7 @@ export function SiteWeeklySalaryView({
               variant="secondary"
               disabled={paying}
               onPress={() => setConfirmSheetOpen(false)}
+              icon={<AppIcon name="close" size={IconSizes.sm} tone="default" />}
               className="flex-1"
             />
             <Button
@@ -1174,6 +1175,7 @@ export function SiteWeeklySalaryView({
               loading={paying}
               disabled={paying || eligibleWorkGroups.length === 0 || payableTotal <= 0}
               onPress={() => void handleConfirmPayment()}
+              icon={<AppIcon name="confirm" size={IconSizes.sm} tone="onPrimary" />}
               className="flex-1"
             />
           </View>

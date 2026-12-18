@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Text } from '@/components/primitives/text';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import { AppIcon } from '@/components/ui/AppIcon';
+import {
+  BottomSheetModal,
+  BottomSheetScrollView,
+} from '@/components/ui/BottomSheetModal';
 import { AppButton } from '@/components/ui/Button';
 import { DateField } from '@/components/ui/DateField';
-import { Spacing } from '@/constants/theme';
+import { IconSizes, Spacing } from '@/constants/theme';
 import { formatLocalDateStr, parseSafeDate } from '@/lib/dateUtils';
 import {
   DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS,
@@ -113,7 +117,7 @@ function FilterSheetContent({
   const endDateObj = customEndDate ? (parseSafeDate(customEndDate) ?? undefined) : undefined;
 
   return (
-    <ScrollView
+    <BottomSheetScrollView
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
@@ -224,6 +228,7 @@ function FilterSheetContent({
           title="Reset Filters"
           variant="outline"
           onPress={handleReset}
+          icon={<AppIcon name="reset" size={IconSizes.sm} tone="brand" />}
           className="flex-1"
           accessibilityLabel="Reset account filters"
         />
@@ -231,10 +236,11 @@ function FilterSheetContent({
           title="Apply"
           variant="primary"
           onPress={handleApply}
+          icon={<AppIcon name="confirm" size={IconSizes.sm} tone="onPrimary" />}
           className="flex-1"
           accessibilityLabel="Apply account filters"
         />
       </View>
-    </ScrollView>
+    </BottomSheetScrollView>
   );
 }

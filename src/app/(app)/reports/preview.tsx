@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, ScrollView, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Text } from '@/components/primitives/text';
 import { AppIcon } from '@/components/ui/AppIcon';
@@ -30,6 +30,7 @@ import {
 } from '@/lib/reportPreviewStore';
 import { buildXlsxArrayBuffer, buildXlsxBlob } from '@/lib/xlsxGenerator';
 import { toast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 
 export default function ReportPreviewScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -215,47 +216,53 @@ export default function ReportPreviewScreen() {
     );
   }
 
-  const recordLabel = `${snapshot.recordCount} ${snapshot.recordCount === 1 ? 'record' : 'records'}`;
-  const headerSubtitle = [snapshot.siteName, recordLabel].filter(Boolean).join(' · ');
+  const entryLabel = `${snapshot.recordCount} ${snapshot.recordCount === 1 ? 'entry' : 'entries'}`;
+  const headerSubtitle = [snapshot.siteName || snapshot.reportName, entryLabel]
+    .filter(Boolean)
+    .join(' · ');
   const isPdf = snapshot.format === 'pdf';
+  const metadataItems = [
+    snapshot.siteName ? snapshot.reportName : null,
+    ...snapshot.appliedFilters,
+  ].filter((item): item is string => Boolean(item && item.trim()));
+  const metadataText = metadataItems.join(' · ');
   const downloadDisabled =
     saving || (isPdf && (generatingPreview || Boolean(generationError) || !pdfUri));
 
   return (
     <ScreenWrapper withBottomInset={false}>
       <ScreenHeader
-        title={snapshot.reportName}
+        title={isPdf ? 'PDF Preview' : 'Excel Preview'}
         subtitle={headerSubtitle}
         showBack
         onBack={handleCancel}
         actionButton={
-          <View className="px-sm py-xs rounded-full bg-brand-bg border border-border">
-            <Text className="text-micro font-bold text-brand">
-              {isPdf ? 'PDF' : 'XLSX'}
-            </Text>
+          <View
+            className={cn(
+              'w-9 h-9 rounded-md border items-center justify-center',
+              isPdf
+                ? 'bg-error-bg border-error/20'
+                : 'bg-success-bg border-success/20',
+            )}
+          >
+            <AppIcon
+              name={isPdf ? 'exportPdf' : 'exportExcel'}
+              size={IconSizes.md}
+              tone={isPdf ? 'error' : 'success'}
+            />
           </View>
         }
       />
 
-      {/* Applied Filters & Metadata Strip */}
-      {snapshot.appliedFilters.length > 0 ? (
+      {/* Compact Report Metadata Row */}
+      {metadataText ? (
         <View className="bg-surface border-b border-border px-screen-x py-xs">
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerClassName="flex-row items-center gap-xs"
+          <Text
+            numberOfLines={1}
+            className="text-micro font-medium text-foreground-secondary"
           >
-            {snapshot.appliedFilters.map((filterText) => (
-              <View
-                key={filterText}
-                className="px-sm py-xxs rounded-full bg-surface-muted border border-border-subtle"
-              >
-                <Text className="text-micro font-medium text-foreground-secondary">
-                  {filterText}
-                </Text>
-              </View>
-            ))}
-          </ScrollView>
+            {metadataText}
+          </Text>
         </View>
       ) : null}
 
@@ -281,6 +288,7 @@ export default function ReportPreviewScreen() {
           variant="outline"
           disabled={saving}
           onPress={handleCancel}
+          icon={<AppIcon name="close" size={IconSizes.sm} tone="brand" />}
           className="flex-1"
         />
         <AppButton

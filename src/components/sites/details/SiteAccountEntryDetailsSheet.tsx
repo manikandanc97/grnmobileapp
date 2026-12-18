@@ -342,6 +342,7 @@ export function SiteAccountEntryDetailsSheet({
         title="Close"
         variant="secondary"
         onPress={onClose}
+        icon={<AppIcon name="close" size={IconSizes.sm} tone="default" />}
         className="flex-1"
       />
     </View>

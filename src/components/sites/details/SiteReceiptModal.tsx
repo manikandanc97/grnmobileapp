@@ -9,6 +9,7 @@ import React, {
 import { Keyboard, TextInput, View } from 'react-native';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { IconSizes } from '@/constants/theme';
+import { cn } from '@/lib/utils';
 import { appDialog } from '@/lib/appDialog';
 import { parseSafeDate } from '@/lib/dateUtils';
 import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
@@ -357,6 +358,9 @@ function SiteReceiptModalContent({
       notes.trim(),
   );
 
+  const isSubmitDisabled = !canSave || saving;
+  const showMutedDisabled = isSubmitDisabled && !saving;
+
   const footer =
     !isLoadingInitial && !notFound ? (
       <View className="flex-row gap-smd">
@@ -365,15 +369,26 @@ function SiteReceiptModalContent({
           variant="outline"
           onPress={handleRequestClose}
           disabled={saving}
+          icon={<AppIcon name="close" size={IconSizes.sm} tone="brand" />}
           className="flex-1"
         />
         <Button
           title={isEdit ? 'Save Changes' : 'Receive Money'}
           onPress={handleSave}
           loading={saving}
-          disabled={!canSave || saving}
-          icon={<AppIcon name="save" size={IconSizes.sm} tone="onPrimary" />}
-          className="flex-1"
+          disabled={isSubmitDisabled}
+          icon={
+            <AppIcon
+              name="save"
+              size={IconSizes.sm}
+              tone={showMutedDisabled ? 'muted' : 'onPrimary'}
+            />
+          }
+          className={cn(
+            'flex-1',
+            showMutedDisabled && 'bg-surface-muted border border-border opacity-100',
+          )}
+          textClassName={showMutedDisabled ? 'text-muted' : undefined}
         />
       </View>
     ) : undefined;
@@ -383,6 +398,13 @@ function SiteReceiptModalContent({
       <BottomSheetModal
         visible={visible}
         title={isEdit ? 'Edit Received Money' : 'Receive Money'}
+        titleIcon={
+          <AppIcon
+            name={isEdit ? 'edit' : 'cashIn'}
+            size={IconSizes.md}
+            tone="success"
+          />
+        }
         subtitle={siteName}
         onClose={handleRequestClose}
         closeAccessibilityLabel="Close receipt form"
@@ -406,7 +428,7 @@ function SiteReceiptModalContent({
           />
         ) : (
           <FormContext.Provider value={formContextValue}>
-            <View className="gap-smd pt-xs">
+            <View className="pt-xs">
               <FormField label="Amount (₹)" required error={errors.amount}>
                 <TextField
                   ref={amountInputRef}
@@ -420,9 +442,17 @@ function SiteReceiptModalContent({
                   returnKeyType="next"
                   onSubmitEditing={() => descriptionInputRef.current?.focus()}
                   autoFocus={!isEdit}
+                  editable={!saving}
+                  error={errors.amount}
                   leftIcon={
-                    <AppIcon name="currency" size={IconSizes.sm} tone="success" />
+                    <AppIcon
+                      name="currency"
+                      size={IconSizes.md}
+                      tone={errors.amount ? 'error' : 'success'}
+                    />
                   }
+                  containerClassName={errors.amount ? undefined : 'bg-success-bg'}
+                  className={amount.length > 0 ? 'font-semibold text-heading' : undefined}
                 />
               </FormField>
 
@@ -434,6 +464,7 @@ function SiteReceiptModalContent({
                     setErrors((prev) => ({ ...prev, date: '' }));
                   }}
                   error={errors.date}
+                  disabled={saving}
                 />
               </FormField>
 
@@ -455,6 +486,8 @@ function SiteReceiptModalContent({
                     setErrors((prev) => ({ ...prev, description: '' }));
                   }}
                   onDismissSuggestions={cancelPendingSearch}
+                  editable={!saving}
+                  error={errors.description}
                 />
               </FormField>
 
@@ -462,36 +495,36 @@ function SiteReceiptModalContent({
                 title="Optional Receipt Details"
                 initiallyOpen={isEdit && hasOptionalValues}
               >
-                <View className="gap-smd">
-                  <FormField label="Received From" error={errors.partyName}>
-                    <AutocompleteField
-                      ref={receivedFromInputRef}
-                      value={receivedFrom}
-                      onChangeText={(val) => {
-                        setReceivedFrom(val);
-                        scheduleRemoteSearch('supplier', val);
-                      }}
-                      placeholder="e.g. Client / Owner Name"
-                      suggestions={receivedFromSuggestions}
-                      loadingSuggestions={suggestionsLoading || searchingField === 'supplier'}
-                      isOffline={isOffline}
-                      onSelectSuggestion={(selected) => setReceivedFrom(selected)}
-                      onDismissSuggestions={cancelPendingSearch}
-                      leftIcon={<AppIcon name="party" size={IconSizes.sm} tone="muted" />}
-                    />
-                  </FormField>
+                <FormField label="Received From" error={errors.partyName}>
+                  <AutocompleteField
+                    ref={receivedFromInputRef}
+                    value={receivedFrom}
+                    onChangeText={(val) => {
+                      setReceivedFrom(val);
+                      scheduleRemoteSearch('supplier', val);
+                    }}
+                    placeholder="e.g. Client / Owner Name"
+                    suggestions={receivedFromSuggestions}
+                    loadingSuggestions={suggestionsLoading || searchingField === 'supplier'}
+                    isOffline={isOffline}
+                    onSelectSuggestion={(selected) => setReceivedFrom(selected)}
+                    onDismissSuggestions={cancelPendingSearch}
+                    leftIcon={<AppIcon name="party" size={IconSizes.md} tone="secondary" />}
+                    editable={!saving}
+                  />
+                </FormField>
 
-                  <FormField label="Notes" className="mb-0">
-                    <TextField
-                      ref={notesInputRef}
-                      value={notes}
-                      onChangeText={setNotes}
-                      placeholder="Reference number or remarks..."
-                      multiline
-                      numberOfLines={3}
-                    />
-                  </FormField>
-                </View>
+                <FormField label="Notes" className="mb-0">
+                  <TextField
+                    ref={notesInputRef}
+                    value={notes}
+                    onChangeText={setNotes}
+                    placeholder="Reference number or remarks..."
+                    multiline
+                    numberOfLines={3}
+                    editable={!saving}
+                  />
+                </FormField>
               </OptionalDetails>
             </View>
           </FormContext.Provider>

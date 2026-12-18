@@ -20,6 +20,7 @@ import { CategoryFilterBar } from '@/components/ui/CategoryFilterBar';
 import { EntityActionMenu } from '@/components/actions/EntityActionMenu';
 import { Money } from '@/components/ui/Money';
 import { formatCurrency } from '@/lib/finance';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -31,6 +32,7 @@ import { parseAppError } from '@/lib/errorHandler';
 import {
   CardTokens,
   Colors,
+  IconSizes,
   LayoutTokens,
   Radius,
   Shadows,
@@ -307,6 +309,11 @@ export function MaterialsModuleContent({
                   : label
             }
             variant="outline"
+            icon={
+              loadMoreError && !loadingMore ? (
+                <AppIcon name="refresh" size={IconSizes.sm} tone="brand" />
+              ) : undefined
+            }
             disabled={Boolean(loadingMore)}
             onPress={onLoadMore}
           />
@@ -329,6 +336,7 @@ export function MaterialsModuleContent({
             title="Retry"
             variant="secondary"
             size="compact"
+            icon={<AppIcon name="refresh" size={IconSizes.xs} tone="default" />}
             onPress={onLoadMore}
             accessibilityLabel={`Retry ${label}`}
           />

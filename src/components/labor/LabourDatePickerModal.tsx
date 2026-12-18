@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import DateTimePicker from 'react-native-ui-datepicker';
 import dayjs from 'dayjs';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { datePickerStyles } from '@/constants/datePickerTheme';
@@ -52,7 +53,13 @@ export function LabourDatePickerModal({
         />
       </View>
       <View className="pt-sm">
-        <Button title="Close" variant="outline" onPress={onClose} fullWidth />
+        <Button
+          title="Close"
+          variant="outline"
+          onPress={onClose}
+          icon={<AppIcon name="close" size={IconSizes.sm} tone="brand" />}
+          fullWidth
+        />
       </View>
     </BottomSheetModal>
   );

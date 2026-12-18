@@ -11,8 +11,11 @@ import { AppIcon } from '@/components/ui/AppIcon';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Text } from '@/components/primitives/text';
 import { safePush, removeRouteFromHistory } from '@/lib/navigationHistory';
-import { SiteItem } from '@/types/dashboard';
-import { normalizeSiteStatus } from '@/lib/siteStatus';
+import { SiteItem, SiteType } from '@/types/dashboard';
+import { SiteRow } from '@/types/database';
+import { getSiteStatusStyle, normalizeSiteStatus } from '@/lib/siteStatus';
+import { SiteFormProps } from '@/components/forms/SiteForm';
+import { SiteFormModal } from '@/components/sites/SiteFormModal';
 
 import { SiteCard } from '@/components/dashboard/SiteCard';
 import { SearchBar } from '@/components/ui/SearchBar';
@@ -41,7 +44,11 @@ const SITE_FILTER_OPTIONS: SiteFilterOption[] = ['All', 'In Progress', 'Complete
 
 export default function SitesListScreen() {
   const theme = useTheme();
-  const { filter } = useLocalSearchParams<{ filter?: string }>();
+  const { filter, openSiteModal, siteId: deepLinkSiteId } = useLocalSearchParams<{
+    filter?: string;
+    openSiteModal?: string;
+    siteId?: string;
+  }>();
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   useEffect(() => {
@@ -65,6 +72,7 @@ export default function SitesListScreen() {
 
   const {
     sites,
+    rawSites,
     totalCount,
     loading,
     loadingMore,
@@ -90,6 +98,54 @@ export default function SitesListScreen() {
   const [showDeleteSuccess, setShowDeleteSuccess] = useState(false);
   const [deletedSiteName, setDeletedSiteName] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [siteModalState, setSiteModalState] = useState<{
+    visible: boolean;
+    mode: 'create' | 'edit';
+    siteId?: string;
+    initialData?: SiteFormProps['initialData'];
+  }>({ visible: false, mode: 'create' });
+
+  const buildInitialData = useCallback(
+    (site: SiteItem, row?: SiteRow): SiteFormProps['initialData'] => ({
+      name: row?.name ?? site.name,
+      location: row?.location ?? site.location,
+      type: (row?.type as SiteType | undefined) ?? site.type,
+      status: normalizeSiteStatus(row?.status ?? site.status),
+      startDate: row?.start_date ?? site.startDate,
+      expectedCompletion: row?.expected_completion ?? site.expectedCompletion,
+      budget: row?.budget != null ? String(row.budget) : site.budget,
+      coverImagePath: row?.cover_image_path ?? site.coverImagePath ?? null,
+    }),
+    [],
+  );
+
+  const resolvedSiteModalState = useMemo(() => {
+    if (siteModalState.visible) return siteModalState;
+    if (openSiteModal === 'create') {
+      return { visible: true, mode: 'create' as const };
+    }
+    if (openSiteModal === 'edit' && deepLinkSiteId) {
+      const matchedRow = rawSites.find((row) => row.id === deepLinkSiteId);
+      const matchedItem = sites.find((item) => item.id === deepLinkSiteId);
+      return {
+        visible: true,
+        mode: 'edit' as const,
+        siteId: deepLinkSiteId,
+        initialData:
+          matchedRow && matchedItem
+            ? buildInitialData(matchedItem, matchedRow)
+            : undefined,
+      };
+    }
+    return siteModalState;
+  }, [siteModalState, openSiteModal, deepLinkSiteId, rawSites, sites, buildInitialData]);
+
+  const handleCloseSiteModal = useCallback(() => {
+    setSiteModalState((prev) => ({ ...prev, visible: false }));
+    if (openSiteModal || deepLinkSiteId) {
+      router.setParams({ openSiteModal: undefined, siteId: undefined });
+    }
+  }, [openSiteModal, deepLinkSiteId]);
 
   const filteredSites = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -112,9 +168,18 @@ export default function SitesListScreen() {
     safePush(router, { pathname: '/(app)/sites/[id]', params: { id: site.id } });
   }, []);
 
-  const handleEditSite = useCallback((site: SiteItem) => {
-    safePush(router, { pathname: '/(app)/sites/edit', params: { id: site.id } });
-  }, []);
+  const handleEditSite = useCallback(
+    (site: SiteItem) => {
+      const matchedRow = rawSites.find((row) => row.id === site.id);
+      setSiteModalState({
+        visible: true,
+        mode: 'edit',
+        siteId: site.id,
+        initialData: matchedRow ? buildInitialData(site, matchedRow) : undefined,
+      });
+    },
+    [rawSites, buildInitialData],
+  );
 
   const handleDeleteSitePress = useCallback((site: SiteItem) => {
     setSiteToDelete(site);
@@ -156,9 +221,12 @@ export default function SitesListScreen() {
     }
   };
 
-  const handleAddSitePress = () => {
-    safePush(router, '/(app)/sites/add');
-  };
+  const handleAddSitePress = useCallback(() => {
+    setSiteModalState({
+      visible: true,
+      mode: 'create',
+    });
+  }, []);
 
   const listHeaderLabel = useMemo(() => {
     if (searchQuery.trim()) {
@@ -203,6 +271,9 @@ export default function SitesListScreen() {
           onPress={() => setFilterModalVisible(true)}
           className="flex-row items-center gap-1.5 px-smd h-touch-min rounded-md bg-surface border border-border shadow-sm active:opacity-75"
         >
+          {activeFilter !== 'All' ? (
+            <View className={cn('h-2 w-2 rounded-full', getSiteStatusStyle(activeFilter).dotClass)} />
+          ) : null}
           <Text className="text-caption font-bold text-foreground" numberOfLines={1}>
             {activeFilter}
           </Text>
@@ -383,6 +454,7 @@ export default function SitesListScreen() {
       >
         {SITE_FILTER_OPTIONS.map((opt) => {
           const active = opt === activeFilter;
+          const statusStyle = opt === 'All' ? null : getSiteStatusStyle(opt);
 
           return (
             <Pressable
@@ -394,22 +466,35 @@ export default function SitesListScreen() {
               }}
               className={cn(
                 'flex-row items-center justify-between min-h-touch-min py-smd px-smd rounded-md mb-xs active:opacity-75',
-                active && 'bg-brand-bg'
+                active && (statusStyle ? statusStyle.containerClass : 'bg-brand-bg')
               )}
             >
-              <Text
-                className={cn(
-                  'text-card-title text-foreground',
-                  active && 'text-brand font-bold'
-                )}
-              >
-                {opt}
-              </Text>
+              <View className="flex-row items-center gap-sm">
+                {statusStyle ? (
+                  <View className={cn('h-2.5 w-2.5 rounded-full', statusStyle.dotClass)} />
+                ) : null}
+                <Text
+                  className={cn(
+                    'text-card-title text-foreground',
+                    active && (statusStyle ? statusStyle.textClass : 'text-brand font-bold')
+                  )}
+                >
+                  {opt}
+                </Text>
+              </View>
               {active && <AppIcon name="check" size={IconSizes.md} tone="brand" />}
             </Pressable>
           );
         })}
       </BottomSheetModal>
+
+      <SiteFormModal
+        visible={resolvedSiteModalState.visible}
+        mode={resolvedSiteModalState.mode}
+        siteId={resolvedSiteModalState.siteId}
+        initialData={resolvedSiteModalState.initialData}
+        onClose={handleCloseSiteModal}
+      />
     </ScreenWrapper>
   );
 }

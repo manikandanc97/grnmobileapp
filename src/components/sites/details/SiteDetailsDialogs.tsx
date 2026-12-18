@@ -4,6 +4,7 @@ import DateTimePicker from 'react-native-ui-datepicker';
 import dayjs from 'dayjs';
 import { CheckCircle2, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import { Text } from '@/components/primitives/text';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { DialogModal } from '@/components/ui/DialogModal';
@@ -27,7 +28,7 @@ import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
 import { SiteImageActionSheet } from '@/components/sites/SiteImageActionSheet';
 import { datePickerStyles } from '@/constants/datePickerTheme';
-import { IconSizes } from '@/constants/theme';
+import { ButtonTokens, IconSizes } from '@/constants/theme';
 
 interface SiteDetailsDialogsProps {
   site: SiteItem;
@@ -313,6 +314,7 @@ export function SiteDetailsDialogs({
             variant="secondary"
             onPress={onCloseCompleteConfirm}
             disabled={isUpdatingStatus}
+            icon={<AppIcon name="close" size={IconSizes.sm} tone="default" />}
             className="flex-1"
           />
           <Button
@@ -321,6 +323,7 @@ export function SiteDetailsDialogs({
             loadingText="Updating..."
             onPress={onConfirmCompleteSite}
             disabled={isUpdatingStatus}
+            icon={<AppIcon name="confirm" size={IconSizes.sm} tone="onPrimary" />}
             className="flex-1 bg-success"
           />
         </View>
@@ -406,6 +409,7 @@ export function SiteDetailsDialogs({
             title="Cancel"
             variant="ghost"
             size="compact"
+            icon={<AppIcon name="close" size={ButtonTokens.compactIconSize} tone="brand" />}
             onPress={onCloseDatePicker}
           />
         </View>

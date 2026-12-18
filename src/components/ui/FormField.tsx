@@ -42,7 +42,7 @@ export function FormField({
     <View
       ref={containerRef}
       style={style}
-      className={cn('mb-md', className)}
+      className={cn('mb-smd', className)}
       collapsable={false}
     >
       {label ? (

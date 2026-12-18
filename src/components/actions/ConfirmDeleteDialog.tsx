@@ -63,6 +63,7 @@ export function ConfirmDeleteDialog({
           variant="secondary"
           onPress={onCancel}
           disabled={loading}
+          icon={<AppIcon name="close" size={IconSizes.sm} tone="default" />}
           className="flex-1"
         />
         <AppButton
@@ -72,6 +73,7 @@ export function ConfirmDeleteDialog({
           onPress={onConfirm}
           loading={loading}
           disabled={loading}
+          icon={<AppIcon name="delete" size={IconSizes.sm} tone="onPrimary" />}
           className="flex-1"
         />
       </View>

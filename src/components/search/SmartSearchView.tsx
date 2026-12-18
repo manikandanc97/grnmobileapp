@@ -620,6 +620,8 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
         title="Export Report"
         onClose={() => setExportModalVisible(false)}
         closeAccessibilityLabel="Close export options"
+        dismissible={!exporting}
+        dismissOnBackdropPress={!exporting}
       >
         <View className="gap-md pb-sm">
           <Text className="text-secondary text-foreground-secondary">
@@ -672,7 +674,12 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
           />
         </View>
         <View className="pt-sm">
-          <Button title="Done" onPress={() => setPickingDateFor(null)} fullWidth />
+          <Button
+            title="Done"
+            onPress={() => setPickingDateFor(null)}
+            icon={<AppIcon name="confirm" size={IconSizes.sm} tone="onPrimary" />}
+            fullWidth
+          />
         </View>
       </BottomSheetModal>
 

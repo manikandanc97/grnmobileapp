@@ -23,21 +23,42 @@ function sanitizeExcelText(raw: string): string {
   return raw;
 }
 
+function resolveExcelTextColor(tone?: SpreadsheetCellValue['tone']): string {
+  switch (tone) {
+    case 'success':
+      return '#247252';
+    case 'error':
+      return '#B8413D';
+    case 'brand':
+      return '#0F5D71';
+    case 'warning':
+      return '#94601E';
+    default:
+      return '#173C43';
+  }
+}
+
 function toExcelCell(
   cell: SpreadsheetCellValue,
   column: SpreadsheetColumn | undefined,
-  options?: { isTotals?: boolean },
+  options?: { isTotals?: boolean; isEvenRow?: boolean },
 ): Cell {
   const align = column?.align ?? (cell.kind === 'number' || cell.kind === 'currency' ? 'right' : 'left');
+  const textColor = resolveExcelTextColor(cell.tone);
   const baseStyle = options?.isTotals
     ? {
         fontWeight: 'bold' as const,
         backgroundColor: '#F0F4F1',
-        textColor: '#173C43',
+        textColor,
       }
-    : {
-        textColor: '#173C43',
-      };
+    : options?.isEvenRow
+      ? {
+          backgroundColor: '#F8F7F4',
+          textColor,
+        }
+      : {
+          textColor,
+        };
 
   if (cell.raw === null || cell.raw === undefined || cell.raw === '') {
     return {
@@ -67,8 +88,13 @@ function toExcelCell(
     };
   }
 
+  const stringValue =
+    cell.kind === 'date' && cell.display && cell.display !== '—'
+      ? cell.display
+      : String(cell.raw);
+
   return {
-    value: sanitizeExcelText(String(cell.raw)),
+    value: sanitizeExcelText(stringValue),
     type: String,
     align,
     ...baseStyle,
@@ -165,11 +191,13 @@ export function buildXlsxSheetData(snapshot: CanonicalReportSnapshot): {
   sheetData.push(headerRow);
 
   // Data rows
-  for (const row of spreadsheet.rows) {
+  spreadsheet.rows.forEach((row, rowIdx) => {
     sheetData.push(
-      row.map((cell, idx) => toExcelCell(cell, spreadsheet.columns[idx])),
+      row.map((cell, idx) =>
+        toExcelCell(cell, spreadsheet.columns[idx], { isEvenRow: rowIdx % 2 === 1 }),
+      ),
     );
-  }
+  });
 
   // Totals rows
   if (spreadsheet.totalsRows.length > 0) {

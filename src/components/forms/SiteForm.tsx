@@ -1,17 +1,25 @@
-import React, { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Pressable, TextInput, View } from 'react-native';
-import { router, useNavigation, usePathname } from 'expo-router';
-import { Building2, Check, MapPin } from 'lucide-react-native';
+import React, {
+  ComponentRef,
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Keyboard, Pressable, TextInput, View } from 'react-native';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 import { Text } from '@/components/primitives/text';
-import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
-import { safeGoBack, type StackNavigationLike } from '@/lib/navigationHistory';
 import { appDialog } from '@/lib/appDialog';
+import { formatIndianNumberInput, stripIndianNumberFormatting } from '@/lib/finance';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { SiteStatus, SiteType } from '@/types/dashboard';
-import { SITE_STATUS_OPTIONS, normalizeSiteStatus } from '@/lib/siteStatus';
+import { SITE_STATUS_OPTIONS, getSiteStatusStyle, normalizeSiteStatus } from '@/lib/siteStatus';
+import { IconSizes } from '@/constants/theme';
+import type { AppIconName } from '@/constants/icons';
 import { SiteRow } from '@/types/database';
 import {
   createSite,
@@ -24,27 +32,39 @@ import {
   uploadAndAttachSiteCoverImage,
   removeSiteCoverImage,
 } from '@/services/siteImages';
-import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
+import { SiteCoverPhoto } from '@/components/sites/SiteCoverPhoto';
 import { SiteImageActionSheet } from '@/components/sites/SiteImageActionSheet';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { generateUUID, offlineQueue } from '@/services/offlineQueue';
 
 
 // Shared UI Architecture
-import { FormScreen } from '@/components/ui/FormScreen';
 import { SiteFormSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { FormField } from '@/components/ui/FormField';
+import { SegmentedControl, type SegmentedControlOption } from '@/components/ui/SegmentedControl';
 import { TextField } from '@/components/ui/TextField';
 import { DateField } from '@/components/ui/DateField';
-import { BottomActionBar } from '@/components/ui/BottomActionBar';
-import { Button } from '@/components/ui/Button';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 
 dayjs.extend(customParseFormat);
 
-const PROJECT_TYPES: SiteType[] = ['Residential', 'Commercial', 'Renovation'];
+const PROJECT_TYPE_ITEMS: readonly { key: SiteType; icon: AppIconName }[] = [
+  { key: 'Residential', icon: 'home' },
+  { key: 'Commercial', icon: 'sites' },
+  { key: 'Renovation', icon: 'customWorkFallback' },
+];
+
+const PROJECT_TYPE_OPTIONS: readonly SegmentedControlOption<SiteType>[] =
+  PROJECT_TYPE_ITEMS.map(({ key, icon }) => ({
+    key,
+    label: key,
+    icon: (active) => (
+      <AppIcon name={icon} size={IconSizes.sm} tone={active ? 'brand' : 'secondary'} />
+    ),
+  }));
 
 function formatIsoToDisplay(iso?: string | null): string {
   if (!iso) return '';
@@ -53,6 +73,18 @@ function formatIsoToDisplay(iso?: string | null): string {
     return `${parts[2]}/${parts[1]}/${parts[0]}`;
   }
   return iso;
+}
+
+export interface SiteFormHandle {
+  submit: () => void;
+  cancel: () => void;
+}
+
+export interface SiteFormState {
+  isLoadingInitial: boolean;
+  isSubmitting: boolean;
+  canSubmit: boolean;
+  hasUnsavedChanges: boolean;
 }
 
 export interface SiteFormProps {
@@ -69,15 +101,21 @@ export interface SiteFormProps {
     coverImagePath?: string | null;
   };
   onSuccess?: (site: SiteRow) => void;
+  onClose?: () => void;
+  onStateChange?: (state: SiteFormState) => void;
 }
 
-export function SiteForm({
-  mode,
-  siteId,
-  initialData,
-  onSuccess,
-}: SiteFormProps) {
-  const theme = useTheme();
+export const SiteForm = forwardRef<SiteFormHandle, SiteFormProps>(function SiteForm(
+  {
+    mode,
+    siteId,
+    initialData,
+    onSuccess,
+    onClose,
+    onStateChange,
+  },
+  ref,
+) {
   const isEdit = mode === 'edit';
   const { isOffline } = useNetworkStatus();
 
@@ -98,7 +136,7 @@ export function SiteForm({
       : ''
   );
   const [budget, setBudget] = useState(
-    initialData?.budget != null ? String(initialData.budget) : ''
+    initialData?.budget != null ? formatIndianNumberInput(String(initialData.budget)) : ''
   );
   const [existingCoverPath, setExistingCoverPath] = useState<string | null>(
     initialData?.coverImagePath ?? null
@@ -118,7 +156,10 @@ export function SiteForm({
           expectedCompletion: initialData.expectedCompletion
             ? formatIsoToDisplay(initialData.expectedCompletion)
             : '',
-          budget: initialData.budget != null ? String(initialData.budget).trim() : '',
+          budget:
+            initialData.budget != null
+              ? stripIndianNumberFormatting(String(initialData.budget))
+              : '',
         }
       : null
   );
@@ -160,7 +201,8 @@ export function SiteForm({
           if (isMounted && data) {
             const loadedStart = formatIsoToDisplay(data.start_date);
             const loadedExpected = formatIsoToDisplay(data.expected_completion);
-            const loadedBudget = data.budget != null ? String(data.budget) : '';
+            const loadedBudget =
+              data.budget != null ? formatIndianNumberInput(String(data.budget)) : '';
             setName(data.name);
             setLocation(data.location);
             setProjectType(data.type as SiteType);
@@ -176,7 +218,7 @@ export function SiteForm({
               projectStatus: normalizeSiteStatus(data.status),
               startDate: loadedStart,
               expectedCompletion: loadedExpected,
-              budget: loadedBudget.trim(),
+              budget: stripIndianNumberFormatting(loadedBudget),
             });
           }
         } catch (err) {
@@ -212,14 +254,15 @@ export function SiteForm({
 
   const validate = () => {
     const newErrors: Record<string, string> = {};
+    const rawBudget = stripIndianNumberFormatting(budget);
     if (!name.trim()) newErrors.name = 'Site Name is required';
     if (!location.trim()) newErrors.location = 'Location is required';
     if (!isEdit && !startDate.trim()) {
       newErrors.startDate = 'Start Date is required';
     }
-    if (!budget.trim()) {
+    if (!rawBudget) {
       newErrors.budget = 'Project Budget is required';
-    } else if (!Number.isFinite(Number(budget)) || Number(budget) <= 0) {
+    } else if (!Number.isFinite(Number(rawBudget)) || Number(rawBudget) <= 0) {
       newErrors.budget = 'Please enter a valid positive budget';
     }
     setErrors(newErrors);
@@ -232,6 +275,7 @@ export function SiteForm({
     submittingRef.current = true;
     setIsSubmitting(true);
     const siteName = name.trim();
+    const rawBudget = stripIndianNumberFormatting(budget);
 
     try {
       let result: SiteRow;
@@ -246,7 +290,7 @@ export function SiteForm({
           status: projectStatus,
           startDate: startDate.trim() || undefined,
           expectedCompletion: expectedCompletion.trim(),
-          budget: budget.trim() || undefined,
+          budget: rawBudget || undefined,
         });
 
         if (pendingLocalUri) {
@@ -286,7 +330,7 @@ export function SiteForm({
             status: projectStatus,
             startDate: startDate.trim() || undefined,
             expectedCompletion: expectedCompletion.trim() || undefined,
-            budget: budget.trim() || undefined,
+            budget: rawBudget || undefined,
           };
           result = await createSite(payload);
           submittedCreateRef.current = true;
@@ -362,7 +406,7 @@ export function SiteForm({
   const isFormValid =
     name.trim().length > 0 &&
     location.trim().length > 0 &&
-    budget.trim().length > 0 &&
+    stripIndianNumberFormatting(budget).length > 0 &&
     (isEdit || startDate.trim().length > 0);
 
   const hasChanges = useMemo(() => {
@@ -375,7 +419,7 @@ export function SiteForm({
       projectStatus !== initialSnapshot.projectStatus ||
       startDate !== initialSnapshot.startDate ||
       expectedCompletion !== initialSnapshot.expectedCompletion ||
-      budget.trim() !== initialSnapshot.budget ||
+      stripIndianNumberFormatting(budget) !== initialSnapshot.budget ||
       Boolean(pendingLocalUri) ||
       removeRequested
     );
@@ -395,311 +439,267 @@ export function SiteForm({
 
   const hasUnsavedChanges = isEdit
     ? hasChanges
-    : Boolean(name.trim() || location.trim() || budget.trim() || startDate.trim() || expectedCompletion.trim() || pendingLocalUri);
+    : Boolean(
+        name.trim() ||
+          location.trim() ||
+          stripIndianNumberFormatting(budget) ||
+          startDate.trim() ||
+          expectedCompletion.trim() ||
+          pendingLocalUri
+      );
+
+  const canSubmit = isFormValid && hasChanges && !isSubmitting && (isEdit || !showSuccess);
+
+  useEffect(() => {
+    onStateChange?.({
+      isLoadingInitial,
+      isSubmitting,
+      canSubmit,
+      hasUnsavedChanges: hasUnsavedChanges && !showSuccess,
+    });
+  }, [onStateChange, isLoadingInitial, isSubmitting, canSubmit, hasUnsavedChanges, showSuccess]);
 
   const { confirmDiscard, allowNextNavigation } = useUnsavedChangesGuard({
     hasUnsavedChanges: hasUnsavedChanges && !showSuccess,
     isSubmitting,
   });
 
-  const navigation = useNavigation();
-  const handleSuccessClose = () => {
+  const handleSuccessClose = useCallback(() => {
     allowNextNavigation();
     setShowSuccess(false);
-    safeGoBack(router, pathname, '/(app)/sites', navigation as unknown as StackNavigationLike);
-  };
+    onClose?.();
+  }, [allowNextNavigation, onClose]);
 
-  const pathname = usePathname();
-  const handleCancel = () => {
+  const handleCancel = useCallback(() => {
     if (isSubmitting) return;
-    const leaveForm = () => {
-      safeGoBack(router, pathname, '/(app)/sites', navigation as unknown as StackNavigationLike);
-    };
-    confirmDiscard(leaveForm);
-  };
+    confirmDiscard(() => {
+      Keyboard.dismiss();
+      onClose?.();
+    });
+  }, [isSubmitting, confirmDiscard, onClose]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      submit: () => {
+        void handleSubmit();
+      },
+      cancel: handleCancel,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [handleCancel, name, location, projectType, projectStatus, startDate, expectedCompletion, budget, pendingLocalUri, removeRequested, existingCoverPath, retrySiteId, isSubmitting],
+  );
 
   if (isLoadingInitial) {
     return (
-      <FormScreen
-        title="Edit Site"
-        subtitle="Update your site details."
-        showBack
-        fallback="/(app)/sites"
-      >
+      <View className="py-sm">
         <SiteFormSkeleton />
-      </FormScreen>
+      </View>
     );
   }
 
   return (
-    <FormScreen
-      title={isEdit ? 'Edit Site' : 'Create Site'}
-      subtitle={
-        isEdit
-          ? 'Update your site details.'
-          : 'Add your site name, location and budget.'
-      }
-      showBack
-      onBack={handleCancel}
-      fallback="/(app)/sites"
-      bottomBar={
-        <BottomActionBar>
-          <Button
-            title="Cancel"
-            variant="secondary"
-            onPress={handleCancel}
-            disabled={isSubmitting}
-          />
-          <Button
-            title={isEdit ? 'Save Changes' : 'Create Site'}
-            variant="primary"
-            icon={<Check size={18} color={theme.onPrimary} />}
-            onPress={handleSubmit}
-            loading={isSubmitting}
-            disabled={!isFormValid || !hasChanges || isSubmitting || (!isEdit && showSuccess)}
-            className="flex-2"
-          />
-        </BottomActionBar>
-      }
-    >
-      {/* Optional Site Photo */}
-      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-lg">
-        <Text variant="h4" className="text-heading mb-md">
-          SITE PHOTO (OPTIONAL)
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Select or change site cover photo"
-          disabled={isSubmitting}
-          onPress={() => setPhotoSheetVisible(true)}
-          className="rounded-lg border border-border overflow-hidden bg-brand-bg relative active:opacity-pressed"
-        >
-          <SiteCoverImage
-            coverImagePath={removeRequested ? null : existingCoverPath}
-            localUri={pendingLocalUri}
-            containerStyle={{ width: '100%', aspectRatio: 16 / 9 }}
-            fallback={
-              <View className="flex-1 items-center justify-center p-md gap-xs">
-                <View className="w-13 h-13 rounded-lg bg-surface items-center justify-center border border-border">
-                  <Building2 size={28} color={theme.brand} />
-                </View>
-                <Text variant="default" className="text-button text-brand">
-                  Add Site Cover Photo
-                </Text>
-                <Text variant="muted" className="text-foreground-secondary">
-                  Tap to take photo or choose from gallery
-                </Text>
-              </View>
-            }
-          />
-          {uploadingPhoto ? (
-            <View className="absolute inset-0 bg-backdrop items-center justify-center gap-sm">
-              <ActivityIndicator size="small" color={theme.onPrimary} />
-              <Text variant="small" className="text-on-primary font-semibold">
-                Uploading photo...
-              </Text>
-            </View>
-          ) : null}
-        </Pressable>
-      </View>
+    <View className="pt-xs">
+      {/* Compact Cover Photo Card */}
+      <SiteCoverPhoto
+        variant="form"
+        coverImagePath={removeRequested ? null : existingCoverPath}
+        localUri={pendingLocalUri}
+        uploading={uploadingPhoto}
+        disabled={isSubmitting || uploadingPhoto}
+        showOptionalLabel
+        onPressAction={() => setPhotoSheetVisible(true)}
+        className="mb-smd"
+      />
 
-      {/* Site details */}
-      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-lg">
-        <Text variant="h4" className="text-heading mb-md">
-          PROJECT DETAILS
-        </Text>
+      {/* Site Name */}
+      <FormField id="name" label="Site Name" required error={errors.name} className="mb-smd">
+        <TextField
+          id="name"
+          placeholder="e.g. Green Villa Phase 2"
+          value={name}
+          onChangeText={(v) => {
+            setName(v);
+            if (errors.name) setErrors((e) => ({ ...e, name: '' }));
+          }}
+          leftIcon={
+            <AppIcon
+              name="site"
+              size={IconSizes.md}
+              tone={errors.name ? 'error' : 'secondary'}
+            />
+          }
+          editable={!isSubmitting}
+          returnKeyType="next"
+          nextFieldRef={locationInputRef}
+          error={errors.name}
+        />
+      </FormField>
 
-        <FormField id="name" label="Site Name" required error={errors.name}>
-          <TextField
-            id="name"
-            placeholder="e.g. Green Villa Phase 2"
-            value={name}
-            onChangeText={(v) => {
-              setName(v);
-              if (errors.name) setErrors((e) => ({ ...e, name: '' }));
-            }}
-            editable={!isSubmitting}
-            returnKeyType="next"
-            nextFieldRef={locationInputRef}
-            error={errors.name}
-          />
-        </FormField>
-
-        <FormField label="Project Type">
-          <View className="flex-row gap-sm">
-            {PROJECT_TYPES.map((type) => {
-              const isActive = type === projectType;
-              return (
-                <Pressable
-                  key={type}
-                  className={cn(
-                    'flex-1 h-input-height items-center justify-center rounded-md border',
-                    isActive
-                      ? 'border-brand bg-brand-bg'
-                      : 'border-surface-muted bg-surface'
-                  )}
-                  onPress={() => setProjectType(type)}
-                  disabled={isSubmitting}
-                >
-                  <Text
-                    variant="default"
-                    className={cn(
-                      'text-button',
-                      isActive ? 'text-brand font-bold' : 'text-muted font-semibold'
-                    )}
-                  >
-                    {type}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </FormField>
-
-        <FormField label="Project Status" className="mb-0">
-          <View className="flex-row gap-sm">
-            {SITE_STATUS_OPTIONS.map((statusOption) => {
-              const isActive = statusOption === projectStatus;
-              const activeContainer =
-                statusOption === 'Completed'
-                  ? 'border-success bg-success-bg'
-                  : statusOption === 'On Hold'
-                  ? 'border-warning bg-warning-bg'
-                  : 'border-brand bg-brand-bg';
-              const activeText =
-                statusOption === 'Completed'
-                  ? 'text-success font-bold'
-                  : statusOption === 'On Hold'
-                  ? 'text-warning font-bold'
-                  : 'text-brand font-bold';
-              return (
-                <Pressable
-                  key={statusOption}
-                  className={cn(
-                    'flex-1 h-input-height items-center justify-center rounded-md border',
-                    isActive ? activeContainer : 'border-surface-muted bg-surface'
-                  )}
-                  onPress={() => setProjectStatus(statusOption)}
-                  disabled={isSubmitting}
-                >
-                  <Text
-                    variant="default"
-                    className={cn(
-                      'text-button',
-                      isActive ? activeText : 'text-muted font-semibold'
-                    )}
-                  >
-                    {statusOption}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </FormField>
-      </View>
-
-      {/* LOCATION */}
-      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-lg">
-        <Text variant="h4" className="text-heading mb-md">
-          Location
-        </Text>
-
-        <FormField
+      {/* Location */}
+      <FormField
+        id="location"
+        label="Location"
+        required
+        error={errors.location}
+        className="mb-smd"
+      >
+        <TextField
+          ref={locationInputRef}
           id="location"
-          label="Location"
-          required
+          placeholder="Enter site location / address"
+          value={location}
+          onChangeText={(v) => {
+            setLocation(v);
+            if (errors.location) setErrors((e) => ({ ...e, location: '' }));
+          }}
+          leftIcon={
+            <AppIcon
+              name="location"
+              size={IconSizes.md}
+              tone={errors.location ? 'error' : 'secondary'}
+            />
+          }
+          editable={!isSubmitting}
+          returnKeyType="next"
+          nextFieldRef={budgetInputRef}
           error={errors.location}
-          className="mb-0"
+        />
+      </FormField>
+
+      {/* Project Type */}
+      <FormField label="Project Type" className="mb-smd">
+        <SegmentedControl<SiteType>
+          variant="subtle"
+          layout="vertical"
+          disabled={isSubmitting}
+          options={PROJECT_TYPE_OPTIONS}
+          value={projectType}
+          onChange={setProjectType}
+        />
+      </FormField>
+
+      {/* Project Status */}
+      <FormField label="Project Status" className="mb-smd">
+        <View
+          className="flex-row items-center bg-surface-muted border border-border-subtle rounded-input p-xs gap-xs"
+          accessibilityRole="radiogroup"
         >
-          <TextField
-            ref={locationInputRef}
-            id="location"
-            placeholder="Enter site location / address"
-            value={location}
-            onChangeText={(v) => {
-              setLocation(v);
-              if (errors.location) setErrors((e) => ({ ...e, location: '' }));
-            }}
-            leftIcon={<MapPin size={18} color={theme.textMuted} />}
-            editable={!isSubmitting}
-            error={errors.location}
-          />
-        </FormField>
-      </View>
+          {SITE_STATUS_OPTIONS.map((statusOption) => {
+            const isActive = statusOption === projectStatus;
+            const statusStyle = getSiteStatusStyle(statusOption);
+            return (
+              <Pressable
+                key={statusOption}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: isActive, disabled: isSubmitting }}
+                className={cn(
+                  'flex-1 min-h-touch-compact rounded-sm border px-sm py-xs flex-row items-center justify-center gap-xs active:opacity-pressed',
+                  isActive
+                    ? statusStyle.containerClass
+                    : 'border-transparent bg-transparent',
+                  isSubmitting && 'opacity-disabled'
+                )}
+                onPress={() => setProjectStatus(statusOption)}
+                disabled={isSubmitting}
+              >
+                <View className={cn('w-2 h-2 rounded-full shrink-0', statusStyle.dotClass)} />
+                <Text
+                  variant="default"
+                  numberOfLines={1}
+                  className={cn(
+                    'text-tab shrink',
+                    isActive ? statusStyle.textClass : 'text-foreground-secondary'
+                  )}
+                >
+                  {statusOption}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </FormField>
 
-      {/* TIMELINE & BUDGET */}
-      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-lg">
-        <Text variant="h4" className="text-heading mb-md">
-          Budget and dates
-        </Text>
-
-        <View className="flex-row gap-md">
-          <View className="flex-1">
-            <FormField
-              id="startDate"
-              label="Start Date"
-              required={!isEdit}
+      {/* Start Date & Expected End */}
+      <View className="flex-row gap-smd mb-smd">
+        <View className="flex-1">
+          <FormField
+            id="startDate"
+            label="Start Date"
+            required={!isEdit}
+            error={errors.startDate}
+            className="mb-0"
+          >
+            <DateField
+              value={startDate}
+              placeholder="DD/MM/YYYY"
               error={errors.startDate}
-            >
-              <DateField
-                value={startDate}
-                placeholder="DD/MM/YYYY"
-                error={errors.startDate}
-                onChange={(_date, formatted) => {
-                  setStartDate(formatted);
-                  if (errors.startDate) setErrors((e) => ({ ...e, startDate: '' }));
-                  if (
-                    parsedExpectedCompletion &&
-                    dayjs(formatted, 'DD/MM/YYYY').isAfter(
-                      dayjs(parsedExpectedCompletion),
-                      'day'
-                    )
-                  ) {
-                    setExpectedCompletion('');
-                  }
-                }}
-              />
-            </FormField>
-          </View>
-
-          <View className="flex-1">
-            <FormField id="expectedCompletion" label="Expected End">
-              <DateField
-                value={expectedCompletion}
-                minDate={parsedStartDate}
-                placeholder="DD/MM/YYYY"
-                onChange={(_date, formatted) => {
-                  setExpectedCompletion(formatted);
-                }}
-              />
-            </FormField>
-          </View>
+              disabled={isSubmitting}
+              onChange={(_date, formatted) => {
+                setStartDate(formatted);
+                if (errors.startDate) setErrors((e) => ({ ...e, startDate: '' }));
+                if (
+                  parsedExpectedCompletion &&
+                  dayjs(formatted, 'DD/MM/YYYY').isAfter(
+                    dayjs(parsedExpectedCompletion),
+                    'day'
+                  )
+                ) {
+                  setExpectedCompletion('');
+                }
+              }}
+            />
+          </FormField>
         </View>
 
-        <FormField
-          id="budget"
-          label="Project Budget (₹)"
-          required
-          error={errors.budget}
-          className="mb-0"
-        >
-          <TextField
-            ref={budgetInputRef}
-            id="budget"
-            placeholder="e.g. 5000000"
-            value={budget}
-            onChangeText={(v) => {
-              setBudget(v);
-              if (errors.budget) setErrors((e) => ({ ...e, budget: '' }));
-            }}
-            keyboardType="decimal-pad"
-            returnKeyType="done"
-            onSubmitEditing={handleSubmit}
-            editable={!isSubmitting}
-            error={errors.budget}
-          />
-        </FormField>
+        <View className="flex-1">
+          <FormField id="expectedCompletion" label="Expected End" className="mb-0">
+            <DateField
+              value={expectedCompletion}
+              minDate={parsedStartDate}
+              placeholder="DD/MM/YYYY"
+              disabled={isSubmitting}
+              onChange={(_date, formatted) => {
+                setExpectedCompletion(formatted);
+              }}
+            />
+          </FormField>
+        </View>
       </View>
+
+      {/* Project Budget */}
+      <FormField
+        id="budget"
+        label="Project Budget"
+        required
+        error={errors.budget}
+        className="mb-0"
+      >
+        <TextField
+          ref={budgetInputRef}
+          id="budget"
+          placeholder="e.g. 50,00,000"
+          value={budget}
+          onChangeText={(v) => {
+            setBudget(formatIndianNumberInput(v));
+            if (errors.budget) setErrors((e) => ({ ...e, budget: '' }));
+          }}
+          leftIcon={
+            <AppIcon
+              name="currency"
+              size={IconSizes.md}
+              tone={errors.budget ? 'error' : 'brand'}
+            />
+          }
+          containerClassName={errors.budget ? undefined : 'bg-brand-bg'}
+          className={budget.length > 0 ? 'font-semibold text-heading' : undefined}
+          keyboardType="decimal-pad"
+          returnKeyType="done"
+          onSubmitEditing={handleSubmit}
+          editable={!isSubmitting}
+          error={errors.budget}
+        />
+      </FormField>
 
       {/* Success Dialog */}
       <SuccessDialog
@@ -732,6 +732,7 @@ export function SiteForm({
         hasImage={Boolean(pendingLocalUri || (!removeRequested && existingCoverPath))}
         onClose={() => setPhotoSheetVisible(false)}
         onTakePhoto={async () => {
+          if (isSubmitting || uploadingPhoto) return;
           try {
             const picked = await pickAndCompressSiteImage('camera');
             if (picked) {
@@ -744,6 +745,7 @@ export function SiteForm({
           }
         }}
         onChooseGallery={async () => {
+          if (isSubmitting || uploadingPhoto) return;
           try {
             const picked = await pickAndCompressSiteImage('gallery');
             if (picked) {
@@ -773,6 +775,6 @@ export function SiteForm({
         }}
         onCancel={() => setShowRemovePhotoConfirm(false)}
       />
-    </FormScreen>
+    </View>
   );
-}
+});

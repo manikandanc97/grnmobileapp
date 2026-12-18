@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
-import { View, Pressable, FlatList } from 'react-native';
+import { View, Pressable } from 'react-native';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import {
+  BottomSheetFlatList,
+  BottomSheetModal,
+} from '@/components/ui/BottomSheetModal';
 import { SiteItem } from '@/types/dashboard';
 import { IconSizes } from '@/constants/theme';
 import { cn } from '@/lib/utils';
@@ -70,7 +73,7 @@ export function SiteSelectorBar({
         maxHeight="65%"
         keyboardAware={false}
       >
-        <FlatList
+        <BottomSheetFlatList
           data={options}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => {

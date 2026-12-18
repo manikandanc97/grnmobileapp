@@ -18,6 +18,7 @@ export interface DateFieldProps {
   minDate?: Date;
   maxDate?: Date;
   error?: boolean | string;
+  disabled?: boolean;
   format?: string;
 }
 
@@ -28,6 +29,7 @@ export function DateField({
   minDate,
   maxDate,
   error,
+  disabled = false,
   format = 'DD/MM/YYYY',
 }: DateFieldProps) {
   const [show, setShow] = useState(false);
@@ -52,6 +54,7 @@ export function DateField({
   const hasError = Boolean(error);
 
   const handleOpen = () => {
+    if (disabled) return;
     inputFocusManager.dismissActiveInput();
     setShow(true);
   };
@@ -61,11 +64,14 @@ export function DateField({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={displayText ? `Selected date: ${displayText}` : placeholder}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
         className={cn(
           'flex-row items-center rounded-input border px-input-px min-h-input-height',
           hasError
             ? 'bg-error-bg border-error'
-            : 'bg-surface border-border-strong'
+            : 'bg-surface border-border',
+          disabled && 'opacity-disabled',
         )}
         onPress={handleOpen}
       >
@@ -112,7 +118,12 @@ export function DateField({
         </View>
 
         <View className="pt-sm">
-          <AppButton title="Done" onPress={() => setShow(false)} fullWidth />
+          <AppButton
+            title="Done"
+            onPress={() => setShow(false)}
+            icon={<AppIcon name="confirm" size={IconSizes.sm} tone="onPrimary" />}
+            fullWidth
+          />
         </View>
       </BottomSheetModal>
     </>

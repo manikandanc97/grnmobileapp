@@ -4,7 +4,7 @@ import { Badge } from '@/components/primitives/badge';
 import { Text } from '@/components/primitives/text';
 import { cn } from '@/lib/utils';
 
-export type BadgeStatus = 'success' | 'warning' | 'error' | 'info';
+export type BadgeStatus = 'success' | 'warning' | 'error' | 'info' | 'accent' | 'neutral';
 
 interface StatusBadgeProps {
   status: string;
@@ -36,6 +36,16 @@ const TONE_CLASSES: Record<BadgeStatus, { container: string; dot: string; text: 
     dot: 'bg-brand',
     text: 'text-brand',
   },
+  accent: {
+    container: 'bg-accent-bg border-accent-bg',
+    dot: 'bg-accent',
+    text: 'text-accent-ink',
+  },
+  neutral: {
+    container: 'bg-neutral-bg border-neutral-bg',
+    dot: 'bg-neutral',
+    text: 'text-neutral-ink',
+  },
 };
 
 function resolveSemanticType(status: string, fallback: BadgeStatus): BadgeStatus {
@@ -50,8 +60,15 @@ function resolveSemanticType(status: string, fallback: BadgeStatus): BadgeStatus
     return 'info';
   }
 
+  if (statusLower === 'completed') {
+    return 'accent';
+  }
+
+  if (statusLower === 'on hold') {
+    return 'neutral';
+  }
+
   if (
-    statusLower === 'completed' ||
     statusLower === 'available' ||
     statusLower.includes('success') ||
     statusLower.includes('active') ||
@@ -62,7 +79,6 @@ function resolveSemanticType(status: string, fallback: BadgeStatus): BadgeStatus
   }
 
   if (
-    statusLower === 'on hold' ||
     statusLower.includes('warning') ||
     statusLower.includes('pending') ||
     statusLower.includes('half day') ||

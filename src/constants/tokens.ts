@@ -24,6 +24,8 @@ export const BrandColors = {
   warning: '#94601E',
   error: '#B8413D',
   info: '#0F5D71',
+  neutral: '#84939D',
+  neutralInk: '#4E5D66',
 
   // Subtle & selected backgrounds
   selectedBg: '#E7F0F2',
@@ -31,6 +33,7 @@ export const BrandColors = {
   warningBg: '#FBF1E4',
   errorBg: '#FCF0EE',
   infoBg: '#E7F0F2',
+  neutralBg: '#EFF2F5',
   primaryBg: '#E7F0F2',
   brandBg: '#E7F0F2',
 
@@ -69,11 +72,14 @@ export const Colors = {
     warning: BrandColors.warning,
     error: BrandColors.error,
     info: BrandColors.info,
+    neutral: BrandColors.neutral,
+    neutralInk: BrandColors.neutralInk,
 
     successBg: BrandColors.successBg,
     warningBg: BrandColors.warningBg,
     errorBg: BrandColors.errorBg,
     infoBg: BrandColors.infoBg,
+    neutralBg: BrandColors.neutralBg,
     primaryBg: BrandColors.primaryBg,
     brandBg: BrandColors.brandBg,
 
@@ -114,11 +120,14 @@ export const Colors = {
     warning: BrandColors.warning,
     error: BrandColors.error,
     info: BrandColors.info,
+    neutral: BrandColors.neutral,
+    neutralInk: '#B9C4CC',
 
     successBg: 'rgba(36, 114, 82, 0.2)',
     warningBg: 'rgba(148, 96, 30, 0.2)',
     errorBg: 'rgba(184, 65, 61, 0.2)',
     infoBg: 'rgba(15, 93, 113, 0.2)',
+    neutralBg: 'rgba(132, 147, 157, 0.2)',
     primaryBg: 'rgba(15, 93, 113, 0.2)',
     brandBg: 'rgba(15, 93, 113, 0.2)',
 
@@ -306,6 +315,36 @@ export const ModalTokens = {
   padding: Spacing.mdl,
   maxWidthDialog: 360,
   maxWidthSheetWeb: 480,
+} as const;
+
+export const SheetMotionTokens = {
+  initialOffsetPx: 420,
+  dismissDistancePx: 88,
+  minDismissDistancePx: 64,
+  maxDismissDistancePx: 120,
+  dismissDistanceRatio: 0.22,
+  dismissVelocity: 0.65,
+  minVelocityDragPx: 20,
+  headerDragThresholdPx: 4,
+  bodyDragThresholdPx: 4,
+  headerDirectionalRatio: 1.25,
+  bodyDirectionalRatio: 1.35,
+  topScrollTolerancePx: 1,
+  enterSpring: {
+    damping: 26,
+    stiffness: 280,
+    mass: 0.9,
+  },
+  snapBackSpring: {
+    damping: 24,
+    stiffness: 280,
+    mass: 0.9,
+  },
+  backdropEnterDurationMs: 180,
+  backdropSnapDurationMs: 140,
+  closeDurationMs: 160,
+  backdropCloseDurationMs: 150,
+  reducedMotionDurationMs: 80,
 } as const;
 
 export const HeaderTokens = {

@@ -56,6 +56,7 @@ export function SuccessDialog({
         title={buttonText}
         variant="primary"
         onPress={onClose}
+        icon={<AppIcon name="confirm" size={IconSizes.sm} tone="onPrimary" />}
         fullWidth
       />
     </DialogModal>

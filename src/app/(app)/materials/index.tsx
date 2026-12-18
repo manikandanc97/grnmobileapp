@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ShoppingCart } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { safePush, removeRouteFromHistory } from '@/lib/navigationHistory';
 
 import { MaterialItem } from '@/types/dashboard';
@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/Button';
 import { BottomActionBar } from '@/components/ui/BottomActionBar';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { MaterialsModuleContent, MaterialTab } from '@/components/materials/MaterialsModuleContent';
-import { Colors, LayoutTokens, Spacing } from '@/constants/theme';
+import { Colors, IconSizes, LayoutTokens, Spacing } from '@/constants/theme';
 
 export default function MaterialsScreen() {
   const params = useLocalSearchParams<{ siteId?: string }>();
@@ -252,7 +252,7 @@ export default function MaterialsScreen() {
                 params: { siteId: selectedSiteId },
               })
             }
-            icon={<ShoppingCart size={16} color={Colors.light.onPrimary} strokeWidth={2} />}
+            icon={<AppIcon name="materialOrder" size={IconSizes.sm} tone="onPrimary" />}
             style={{ flex: 1 }}
           />
         </BottomActionBar>

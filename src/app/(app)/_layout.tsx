@@ -52,8 +52,6 @@ export default function AppLayout() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
 
       <Stack.Screen name="sites/[id]" options={{ presentation: 'card' }} />
-      <Stack.Screen name="sites/add" options={{ presentation: 'modal' }} />
-      <Stack.Screen name="sites/edit" options={{ presentation: 'modal' }} />
       <Stack.Screen name="sites/site-payment" options={{ presentation: 'modal' }} />
 
       <Stack.Screen name="materials" options={{ headerShown: false }} />

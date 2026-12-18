@@ -137,7 +137,12 @@ function PdfReportPreviewInner({
   if (!pdfUri) {
     return (
       <View className="flex-1 items-center justify-center px-screen-x bg-background">
-        <AppButton title="Retry Preview" onPress={onRetry} variant="outline" />
+        <AppButton
+          title="Retry Preview"
+          onPress={onRetry}
+          variant="outline"
+          icon={<AppIcon name="refresh" size={IconSizes.sm} tone="brand" />}
+        />
       </View>
     );
   }
@@ -156,8 +161,44 @@ function PdfReportPreviewInner({
 
   return (
     <View className="flex-1 bg-surface-muted">
-      {/* Compact Page & Zoom Toolbar */}
-      <View className="flex-row items-center justify-between px-screen-x py-xs bg-surface border-b border-border">
+      {/* Native PDF Renderer on neutral document-viewer background */}
+      <View className="flex-1 px-xs pt-xs">
+        <NativePdfComponent
+          ref={pdfRef}
+          source={{ uri: pdfUri, cache: false }}
+          scale={scale}
+          minScale={MIN_ZOOM}
+          maxScale={MAX_ZOOM}
+          fitPolicy={0}
+          spacing={16}
+          enableDoubleTapZoom={true}
+          showsVerticalScrollIndicator={true}
+          enableAntialiasing={true}
+          onLoadComplete={(pages: number) => {
+            const safeTotal = Math.max(1, pages || 1);
+            setTotalPages(safeTotal);
+            setCurrentPage((prev) => Math.min(Math.max(1, prev), safeTotal));
+          }}
+          onPageChanged={(page: number, pages: number) => {
+            const safeTotal = pages > 0 ? pages : totalPages;
+            if (pages > 0) setTotalPages(pages);
+            setCurrentPage(Math.min(safeTotal, Math.max(1, page || 1)));
+          }}
+          onScaleChanged={(nextScale: number) => {
+            if (Number.isFinite(nextScale)) {
+              setScale(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(nextScale.toFixed(2)))));
+            }
+          }}
+          onError={(err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err || 'Failed to load PDF.');
+            setViewerError(msg);
+          }}
+          style={[styles.pdf, { backgroundColor: theme.surfaceMuted }]}
+        />
+      </View>
+
+      {/* Compact Bottom Viewer Toolbar (above Download Action Bar) */}
+      <View className="flex-row items-center justify-between px-screen-x py-xs bg-surface border-t border-border">
         <View className="flex-row items-center gap-xs">
           <Pressable
             accessibilityRole="button"
@@ -224,39 +265,6 @@ function PdfReportPreviewInner({
             <AppIcon name="add" size={IconSizes.sm} tone="secondary" />
           </Pressable>
         </View>
-      </View>
-
-      {/* Native PDF Renderer */}
-      <View className="flex-1">
-        <NativePdfComponent
-          ref={pdfRef}
-          source={{ uri: pdfUri, cache: false }}
-          scale={scale}
-          minScale={MIN_ZOOM}
-          maxScale={MAX_ZOOM}
-          fitPolicy={0}
-          spacing={12}
-          enableDoubleTapZoom={true}
-          showsVerticalScrollIndicator={true}
-          enableAntialiasing={true}
-          onLoadComplete={(pages: number) => {
-            setTotalPages(Math.max(1, pages || 1));
-          }}
-          onPageChanged={(page: number, pages: number) => {
-            setCurrentPage(Math.max(1, page || 1));
-            if (pages > 0) setTotalPages(pages);
-          }}
-          onScaleChanged={(nextScale: number) => {
-            if (Number.isFinite(nextScale)) {
-              setScale(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(nextScale.toFixed(2)))));
-            }
-          }}
-          onError={(err: unknown) => {
-            const msg = err instanceof Error ? err.message : String(err || 'Failed to load PDF.');
-            setViewerError(msg);
-          }}
-          style={styles.pdf}
-        />
       </View>
     </View>
   );

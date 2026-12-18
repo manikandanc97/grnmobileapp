@@ -60,6 +60,7 @@ export function ErrorDialog({
           title={closeText}
           variant="secondary"
           onPress={onClose}
+          icon={<AppIcon name="close" size={IconSizes.sm} tone="default" />}
           className="flex-1"
         />
         {onRetry ? (
@@ -68,6 +69,7 @@ export function ErrorDialog({
             title={retryText}
             variant="primary"
             onPress={handleRetry}
+            icon={<AppIcon name="refresh" size={IconSizes.sm} tone="onPrimary" />}
             className="flex-1"
           />
         ) : null}

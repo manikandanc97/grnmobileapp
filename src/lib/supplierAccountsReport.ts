@@ -1,6 +1,13 @@
 import { GRN_LOGO_BASE64 } from '@/constants/logoDataUri';
 import { formatDate } from '@/lib/dateUtils';
-import { escapeHtml, sanitizeExportFilenameBase } from '@/lib/exportUtils';
+import {
+  REPORT_PDF_THEME,
+  buildSharedReportPdfHeaderHtml,
+  escapeHtml,
+  formatReportDateLabel,
+  getSharedReportPdfStyles,
+  sanitizeExportFilenameBase,
+} from '@/lib/exportUtils';
 import { formatCurrency, roundCurrency } from '@/lib/finance';
 import type { ReportDateRange } from '@/lib/reportsCalculations';
 import { computeFilteredLedgerSummary, getLedgerEntryPresentation } from '@/lib/siteAccountsLedger';
@@ -220,6 +227,8 @@ export function buildSupplierAccountsReportCsv(data: SupplierAccountsReportData)
 
 export function buildSupplierAccountsReportPdfHtml(data: SupplierAccountsReportData): string {
   const { summary } = data;
+  const hasDistinctCashOut =
+    roundCurrency(summary.cashOutTotal) !== roundCurrency(summary.purchaseExpenseTotal);
 
   const siteRowsHtml =
     data.siteBreakdown.length > 0
@@ -228,12 +237,12 @@ export function buildSupplierAccountsReportPdfHtml(data: SupplierAccountsReportD
             (s) => `<tr>
               <td>${escapeHtml(s.siteName)}</td>
               <td class="num">${escapeHtml(String(s.transactionCount))}</td>
-              <td class="num">${escapeHtml(formatCurrency(s.purchaseExpenseTotal))}</td>
-              <td class="num">${escapeHtml(formatCurrency(s.cashOutTotal))}</td>
+              <td class="num amt-out">${escapeHtml(formatCurrency(s.purchaseExpenseTotal))}</td>
+              <td class="num amt-out">${escapeHtml(formatCurrency(s.cashOutTotal))}</td>
             </tr>`,
           )
           .join('')
-      : `<tr><td colspan="4" style="text-align:center;color:#607376;padding:14px;">No site breakdown available.</td></tr>`;
+      : `<tr><td colspan="4" style="text-align:center;color:${REPORT_PDF_THEME.textSecondary};padding:14px;">No site breakdown available.</td></tr>`;
 
   const transactionRowsHtml =
     data.entries.length > 0
@@ -249,20 +258,27 @@ export function buildSupplierAccountsReportPdfHtml(data: SupplierAccountsReportD
               item.rate !== null && Number.isFinite(item.rate)
                 ? formatCurrency(item.rate)
                 : '—';
+            const amountClass =
+              presentation.amountTone === 'success'
+                ? 'amt-in'
+                : presentation.amountTone === 'error'
+                  ? 'amt-out'
+                  : 'amt-neutral';
+            const amountText = `${presentation.amountPrefix}${formatCurrency(item.amount)}`;
 
             return `<tr>
-              <td style="white-space:nowrap;">${escapeHtml(item.date || '—')}</td>
+              <td style="white-space:nowrap;">${escapeHtml(formatReportDateLabel(item.date))}</td>
               <td>${escapeHtml(item.siteName || 'Unknown Site')}</td>
               <td><span class="type-pill">${escapeHtml(presentation.typeLabel)}</span></td>
               <td>${escapeHtml(item.description || '—')}</td>
               <td class="num">${escapeHtml(qtyText)}</td>
               <td>${escapeHtml(unitText)}</td>
               <td class="num">${escapeHtml(rateText)}</td>
-              <td class="num amount">${escapeHtml(formatCurrency(item.amount))}</td>
+              <td class="num amount ${amountClass}">${escapeHtml(amountText)}</td>
             </tr>`;
           })
           .join('')
-      : `<tr><td colspan="8" style="text-align:center;color:#607376;padding:18px;">No matching supplier transactions.</td></tr>`;
+      : `<tr><td colspan="8" style="text-align:center;color:${REPORT_PDF_THEME.textSecondary};padding:18px;">No matching supplier transactions.</td></tr>`;
 
   const unitTotalsHtml =
     summary.quantityTotalsByUnit.length > 0
@@ -279,211 +295,46 @@ export function buildSupplierAccountsReportPdfHtml(data: SupplierAccountsReportD
         </div>`
       : '';
 
+  const headerHtml =
+    typeof buildSharedReportPdfHeaderHtml === 'function'
+      ? buildSharedReportPdfHeaderHtml({
+          reportTitle: 'Supplier Accounts Report',
+          logoSrc: GRN_LOGO_BASE64,
+          generatedAtLabel: data.generatedAtLabel,
+          recordCount: summary.matchingCount,
+          recordLabel: 'Entries',
+        })
+      : '';
+
   return `<!DOCTYPE html>
 <html>
   <head>
     <meta charset="utf-8" />
-    <style>
-      @page { margin: 18px; }
-      body {
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-        color: #173C43;
-        margin: 0;
-        padding: 16px;
-        font-size: 11px;
-        line-height: 1.4;
-      }
-      .header {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        border-bottom: 2px solid #247252;
-        padding-bottom: 12px;
-        margin-bottom: 14px;
-      }
-      .brand-row {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-      .logo {
-        width: 40px;
-        height: 40px;
-        border-radius: 6px;
-        object-fit: contain;
-      }
-      .brand-title {
-        font-size: 16px;
-        font-weight: 800;
-        color: #173C43;
-      }
-      .brand-sub {
-        font-size: 11px;
-        color: #247252;
-        font-weight: 600;
-      }
-      .meta-right {
-        text-align: right;
-        font-size: 10px;
-        color: #607376;
-      }
-      .meta-box {
-        background: #F4F7F8;
-        border: 1px solid #D9E2E5;
-        border-radius: 6px;
-        padding: 10px 12px;
-        margin-bottom: 12px;
-      }
-      .meta-grid {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 16px;
-      }
-      .meta-item {
-        min-width: 120px;
-      }
-      .meta-label {
-        font-size: 9px;
-        text-transform: uppercase;
-        letter-spacing: 0.4px;
-        color: #607376;
-      }
-      .meta-val {
-        font-size: 12px;
-        font-weight: 700;
-        color: #173C43;
-      }
-      .summary-grid {
-        display: flex;
-        gap: 10px;
-        margin-bottom: 14px;
-      }
-      .summary-card {
-        flex: 1;
-        border: 1px solid #D9E2E5;
-        border-radius: 6px;
-        padding: 9px 10px;
-        background: #FFFFFF;
-      }
-      .summary-label {
-        font-size: 9px;
-        text-transform: uppercase;
-        color: #607376;
-      }
-      .summary-value {
-        font-size: 14px;
-        font-weight: 800;
-        margin-top: 2px;
-        color: #173C43;
-      }
-      .section-title {
-        font-size: 11px;
-        font-weight: 700;
-        color: #173C43;
-        margin: 12px 0 6px;
-        text-transform: uppercase;
-        letter-spacing: 0.3px;
-      }
-      .unit-section {
-        margin-bottom: 12px;
-      }
-      .unit-pills {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-      }
-      .unit-pill {
-        background: #F4F7F8;
-        border: 1px solid #D9E2E5;
-        border-radius: 999px;
-        padding: 3px 9px;
-        font-size: 10px;
-      }
-      table {
-        width: 100%;
-        border-collapse: collapse;
-        margin-top: 4px;
-      }
-      th {
-        background: #173C43;
-        color: #FFFFFF;
-        font-size: 9.5px;
-        text-align: left;
-        padding: 6px 7px;
-        font-weight: 600;
-      }
-      th.num, td.num {
-        text-align: right;
-      }
-      td {
-        padding: 6px 7px;
-        border-bottom: 1px solid #E5ECEE;
-        vertical-align: top;
-      }
-      tr:nth-child(even) td {
-        background: #FAFCFC;
-      }
-      .type-pill {
-        display: inline-block;
-        background: #E8F3EE;
-        color: #247252;
-        border-radius: 4px;
-        padding: 1px 5px;
-        font-size: 9px;
-        font-weight: 600;
-        white-space: nowrap;
-      }
-      .amount {
-        font-weight: 700;
-        white-space: nowrap;
-      }
-    </style>
+    <style>${getSharedReportPdfStyles()}</style>
   </head>
   <body>
-    <div class="header">
-      <div class="brand-row">
-        <img src="${GRN_LOGO_BASE64}" class="logo" />
-        <div>
-          <div class="brand-title">GRN Construction</div>
-          <div class="brand-sub">Cross-Site Supplier Accounts Report</div>
-        </div>
-      </div>
-      <div class="meta-right">
-        <div>Generated: ${escapeHtml(data.generatedAtLabel)}</div>
-        <div>Records: ${escapeHtml(String(summary.matchingCount))}</div>
-      </div>
-    </div>
+    ${headerHtml}
 
     <div class="meta-box">
-      <div class="meta-grid">
-        <div class="meta-item">
-          <div class="meta-label">Supplier</div>
-          <div class="meta-val">${escapeHtml(data.supplierName)}</div>
-        </div>
-        <div class="meta-item">
-          <div class="meta-label">Scope</div>
-          <div class="meta-val">${escapeHtml(data.scopeLabel)}</div>
-        </div>
-        <div class="meta-item">
-          <div class="meta-label">Site Filter</div>
-          <div class="meta-val">${escapeHtml(data.siteLabel)}</div>
-        </div>
-        <div class="meta-item">
-          <div class="meta-label">Date Range</div>
-          <div class="meta-val">${escapeHtml(data.dateRangeLabel)}</div>
-        </div>
-      </div>
+      <strong>Supplier:</strong> ${escapeHtml(data.supplierName)} &nbsp;|&nbsp;
+      <strong>Scope:</strong> ${escapeHtml(data.scopeLabel)} &nbsp;|&nbsp;
+      <strong>Site:</strong> ${escapeHtml(data.siteLabel)} &nbsp;|&nbsp;
+      <strong>Period:</strong> ${escapeHtml(data.dateRangeLabel)}
     </div>
 
     <div class="summary-grid">
       <div class="summary-card">
-        <div class="summary-label">Purchases &amp; Expenses</div>
-        <div class="summary-value">${escapeHtml(formatCurrency(summary.purchaseExpenseTotal))}</div>
+        <div class="summary-label">Total Expense</div>
+        <div class="summary-value" style="color:${REPORT_PDF_THEME.amountOut};">${escapeHtml(formatCurrency(summary.purchaseExpenseTotal))}</div>
       </div>
-      <div class="summary-card">
-        <div class="summary-label">Cash Paid Out</div>
-        <div class="summary-value" style="color:#B8413D;">${escapeHtml(formatCurrency(summary.cashOutTotal))}</div>
-      </div>
+      ${
+        hasDistinctCashOut
+          ? `<div class="summary-card">
+              <div class="summary-label">Cash Paid Out</div>
+              <div class="summary-value" style="color:${REPORT_PDF_THEME.amountOut};">${escapeHtml(formatCurrency(summary.cashOutTotal))}</div>
+            </div>`
+          : ''
+      }
       <div class="summary-card">
         <div class="summary-label">Sites Active</div>
         <div class="summary-value">${escapeHtml(String(summary.siteCount))}</div>
@@ -501,8 +352,8 @@ export function buildSupplierAccountsReportPdfHtml(data: SupplierAccountsReportD
       <thead>
         <tr>
           <th>Site</th>
-          <th class="num">Records</th>
-          <th class="num">Purchases &amp; Expenses</th>
+          <th class="num">Entries</th>
+          <th class="num">Total Expense</th>
           <th class="num">Cash Paid Out</th>
         </tr>
       </thead>
@@ -517,7 +368,7 @@ export function buildSupplierAccountsReportPdfHtml(data: SupplierAccountsReportD
         <tr>
           <th>Date</th>
           <th>Site</th>
-          <th>Type</th>
+          <th>Transaction Type</th>
           <th>Description</th>
           <th class="num">Qty</th>
           <th>Unit</th>
@@ -529,6 +380,8 @@ export function buildSupplierAccountsReportPdfHtml(data: SupplierAccountsReportD
         ${transactionRowsHtml}
       </tbody>
     </table>
+
+    <div class="footer">GRN Construction · Supplier Accounts Report</div>
   </body>
 </html>`;
 }

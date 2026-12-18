@@ -92,9 +92,7 @@ function sanitizeParams(raw?: Record<string, unknown>): RouteParams | undefined 
 
 function getAllowedParamsForRoute(normalizedPath: string): readonly string[] | null {
   if (normalizedPath === '/(app)') return [];
-  if (normalizedPath === '/(app)/sites') return ['filter'];
-  if (normalizedPath === '/(app)/sites/add') return [];
-  if (normalizedPath === '/(app)/sites/edit') return ['id'];
+  if (normalizedPath === '/(app)/sites') return ['filter', 'openSiteModal', 'siteId'];
   if (/^\/\(app\)\/sites\/[^/]+$/.test(normalizedPath)) return ['from'];
 
   if (normalizedPath === '/(app)/reports') return ['siteId'];

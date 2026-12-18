@@ -1,10 +1,10 @@
 import React, { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Pressable, TextInput, View } from 'react-native';
+import { Keyboard, TextInput, View } from 'react-native';
 import { router, useNavigation, usePathname } from 'expo-router';
-import { safeGoBack, safePush, type StackNavigationLike } from '@/lib/navigationHistory';
-import { Building2, Check } from 'lucide-react-native';
+import { safeGoBack, type StackNavigationLike } from '@/lib/navigationHistory';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { IconSizes } from '@/constants/theme';
 import { Text } from '@/components/primitives/text';
-import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
 import { useSites } from '@/hooks/useSites';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
@@ -26,6 +26,7 @@ import { Money } from '@/components/ui/Money';
 
 // Shared UI Architecture
 import { FormScreen } from '@/components/ui/FormScreen';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { MaterialFormSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { OptionalDetails } from '@/components/ui/OptionalDetails';
 import { FormField } from '@/components/ui/FormField';
@@ -37,6 +38,7 @@ import { Button } from '@/components/ui/Button';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { TextPromptModal } from '@/components/ui/TextPromptModal';
+import { SiteFormModal } from '@/components/sites/SiteFormModal';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { toast, createMutationAttemptId } from '@/lib/toast';
 
@@ -69,7 +71,6 @@ export function MaterialForm({
   initialData,
   onSuccess,
 }: MaterialFormProps) {
-  const theme = useTheme();
   const isEdit = mode === 'edit';
 
   const { sites, loading: sitesLoading } = useSites();
@@ -141,6 +142,7 @@ export function MaterialForm({
   const [errorDialogMessage, setErrorDialogMessage] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<'load' | 'save' | null>(null);
   const [showAddCategoryModal, setShowAddCategoryModal] = useState(false);
+  const [showCreateSiteModal, setShowCreateSiteModal] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [savedLocally, setSavedLocally] = useState(false);
   const [savedMaterialName, setSavedMaterialName] = useState('');
@@ -511,6 +513,9 @@ export function MaterialForm({
     );
   }
 
+  const isSubmitDisabled = !isFormValid || !hasChanges || isSaving || (!isEdit && showSuccess);
+  const showMutedDisabled = isSubmitDisabled && !isSaving;
+
   return (
     <FormScreen
       title={isEdit ? 'Edit Material' : 'Add Material'}
@@ -526,24 +531,35 @@ export function MaterialForm({
         <BottomActionBar>
           <Button
             title="Cancel"
-            variant="secondary"
+            variant="outline"
+            icon={<AppIcon name="close" size={IconSizes.sm} tone="brand" />}
             onPress={handleCancel}
             disabled={isSaving}
+            className="flex-1"
           />
           <Button
             title={isEdit ? 'Save Changes' : 'Save Material'}
             variant="primary"
-            icon={<Check size={18} color={theme.onPrimary} />}
+            icon={
+              <AppIcon
+                name="save"
+                size={IconSizes.sm}
+                tone={showMutedDisabled ? 'muted' : 'onPrimary'}
+              />
+            }
             onPress={handleSave}
             loading={isSaving}
-            disabled={!isFormValid || !hasChanges || isSaving || (!isEdit && showSuccess)}
-            className="flex-2"
+            disabled={isSubmitDisabled}
+            className={cn(
+              'flex-1',
+              showMutedDisabled && 'bg-surface-muted border border-border opacity-100',
+            )}
+            textClassName={showMutedDisabled ? 'text-muted' : undefined}
           />
         </BottomActionBar>
       }
     >
-      {/* MATERIAL DETAILS */}
-      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
+      <View className="pt-xs">
         <FormField id="name" label="Material Name" required error={errors.name}>
           <TextField
             id="name"
@@ -553,13 +569,20 @@ export function MaterialForm({
               setName(v);
               if (errors.name) setErrors((e) => ({ ...e, name: '' }));
             }}
+            leftIcon={
+              <AppIcon
+                name="materials"
+                size={IconSizes.md}
+                tone={errors.name ? 'error' : 'secondary'}
+              />
+            }
             error={errors.name}
             returnKeyType="next"
             editable={!isSaving}
           />
         </FormField>
 
-        <View className="flex-row gap-md">
+        <View className="flex-row gap-smd mb-smd">
           <View className="flex-1">
             <FormField id="category" label="Category" required error={errors.category} className="mb-0">
               <SelectField
@@ -574,6 +597,7 @@ export function MaterialForm({
                 onDeleteOption={handleDeleteCategory}
                 manageLabel="Add Category"
                 error={errors.category}
+                disabled={isSaving}
               />
             </FormField>
           </View>
@@ -589,121 +613,124 @@ export function MaterialForm({
                 }}
                 placeholder="Select Unit"
                 error={errors.unit}
+                disabled={isSaving}
               />
             </FormField>
           </View>
         </View>
-      </View>
 
-      {/* PROJECT */}
-      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
-        <FormField id="siteId" label="Site" required error={errors.siteId} className="mb-0">
-          {((!isEdit && initialData?.site_id) || lockSite) ? <TextField
-            value={siteOptions.find(option => option.value === effectiveSiteId)?.label || (sitesLoading ? 'Loading site...' : 'Selected site')}
-            editable={false}
-            leftIcon={<Building2 size={18} color={theme.textMuted} />}
-          /> : !sitesLoading && siteOptions.length === 0 ? (
+        <FormField id="siteId" label="Site" required error={errors.siteId}>
+          {((!isEdit && initialData?.site_id) || lockSite) ? (
+            <TextField
+              value={siteOptions.find((option) => option.value === effectiveSiteId)?.label || (sitesLoading ? 'Loading site...' : 'Selected site')}
+              editable={false}
+              leftIcon={<AppIcon name="site" size={IconSizes.md} tone="secondary" />}
+            />
+          ) : !sitesLoading && siteOptions.length === 0 ? (
             <View className="gap-sm">
               <Text variant="small" className="text-foreground-secondary">
                 No active sites available. Create an active site before adding materials.
               </Text>
               <Button
                 title="Create Site"
-                variant="secondary"
-                onPress={() => safePush(router, '/(app)/sites/add')}
+                variant="outline"
+                icon={<AppIcon name="create" size={IconSizes.sm} tone="brand" />}
+                onPress={() => setShowCreateSiteModal(true)}
               />
             </View>
-          ) : <SelectField
-            value={effectiveSiteId}
-            options={siteOptions}
-            onChange={(v) => {
-              setSiteId(v);
-              if (errors.siteId) setErrors((e) => ({ ...e, siteId: '' }));
-            }}
-            placeholder={sitesLoading ? 'Loading sites...' : 'Select Site'}
-            leftIcon={<Building2 size={18} color={theme.textMuted} />}
-            error={errors.siteId}
-          />}
+          ) : (
+            <SelectField
+              value={effectiveSiteId}
+              options={siteOptions}
+              onChange={(v) => {
+                setSiteId(v);
+                if (errors.siteId) setErrors((e) => ({ ...e, siteId: '' }));
+              }}
+              placeholder={sitesLoading ? 'Loading sites...' : 'Select Site'}
+              leftIcon={<AppIcon name="site" size={IconSizes.md} tone="secondary" />}
+              error={errors.siteId}
+              disabled={isSaving}
+            />
+          )}
         </FormField>
-      </View>
 
-      {/* STATUS CHIPS (Edit Mode) */}
-      {isEdit ? (
-        <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
-          <FormField label="Inventory Status" className="mb-0">
-            <View className="flex-row flex-wrap gap-sm mt-xs">
-              {MATERIAL_STATUSES.map((st) => {
-                const isActive = st === status;
-                return (
-                  <Pressable
-                    key={st}
-                    className={cn(
-                      'px-smd py-2 rounded-xl border',
-                      isActive
-                        ? 'bg-foreground border-foreground'
-                        : 'bg-surface border-surface-muted'
-                    )}
-                    onPress={() => setStatus(st)}
-                    disabled={isSaving}
-                  >
-                    <Text
-                      variant="small"
-                      className={cn(
-                        isActive ? 'text-on-primary font-bold' : 'text-foreground-secondary font-medium'
-                      )}
-                    >
-                      {st}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+        {isEdit ? (
+          <FormField label="Inventory Status">
+            <SegmentedControl<MaterialStatus>
+              variant="subtle"
+              disabled={isSaving}
+              value={status}
+              onChange={setStatus}
+              options={MATERIAL_STATUSES.map((st) => ({
+                key: st,
+                label: st,
+              }))}
+            />
           </FormField>
+        ) : null}
+
+        <View className="flex-row gap-smd mb-smd">
+          <View className="flex-1">
+            <FormField id="quantity" label="Total Stock" required error={errors.quantity} className="mb-0">
+              <TextField
+                ref={quantityInputRef}
+                id="quantity"
+                placeholder="0.00"
+                keyboardType="numeric"
+                value={quantity}
+                onChangeText={(v) => {
+                  setQuantity(v);
+                  if (errors.quantity) setErrors((e) => ({ ...e, quantity: '' }));
+                }}
+                leftIcon={
+                  <AppIcon
+                    name="quantity"
+                    size={IconSizes.md}
+                    tone={errors.quantity ? 'error' : 'secondary'}
+                  />
+                }
+                returnKeyType="next"
+                nextFieldRef={isEdit ? usedInputRef : undefined}
+                error={errors.quantity}
+                editable={!isSaving}
+              />
+            </FormField>
+          </View>
+
+          <View className="flex-1">
+            <FormField id="unitPrice" label="Unit Price (₹)" error={errors.unitPrice} className="mb-0">
+              <TextField
+                id="unitPrice"
+                placeholder="0.00"
+                keyboardType="numeric"
+                value={unitPrice}
+                onChangeText={(v) => {
+                  setUnitPrice(v);
+                  if (errors.unitPrice) setErrors((e) => ({ ...e, unitPrice: '' }));
+                }}
+                leftIcon={
+                  <AppIcon
+                    name="currency"
+                    size={IconSizes.md}
+                    tone={errors.unitPrice ? 'error' : 'brand'}
+                  />
+                }
+                containerClassName={errors.unitPrice ? undefined : 'bg-brand-bg'}
+                className={unitPrice.length > 0 ? 'font-semibold text-heading' : undefined}
+                returnKeyType="next"
+                nextFieldRef={isEdit ? usedInputRef : supplierInputRef}
+                error={errors.unitPrice}
+                editable={!isSaving}
+              />
+            </FormField>
+          </View>
         </View>
-      ) : null}
 
-      {/* QUANTITY & PROCUREMENT */}
-      <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
-        <FormField id="quantity" label="Total Stock / Quantity" required error={errors.quantity}>
-          <TextField
-            ref={quantityInputRef}
-            id="quantity"
-            placeholder="0.00"
-            keyboardType="numeric"
-            value={quantity}
-            onChangeText={(v) => {
-              setQuantity(v);
-              if (errors.quantity) setErrors((e) => ({ ...e, quantity: '' }));
-            }}
-            returnKeyType="next"
-            nextFieldRef={isEdit ? usedInputRef : undefined}
-            error={errors.quantity}
-            editable={!isSaving}
-          />
-        </FormField>
-
-        <FormField id="unitPrice" label="Unit Price" error={errors.unitPrice}>
-          <TextField
-            id="unitPrice"
-            placeholder="0.00"
-            keyboardType="numeric"
-            value={unitPrice}
-            onChangeText={(v) => {
-              setUnitPrice(v);
-              if (errors.unitPrice) setErrors((e) => ({ ...e, unitPrice: '' }));
-            }}
-            returnKeyType="next"
-            nextFieldRef={isEdit ? usedInputRef : supplierInputRef}
-            error={errors.unitPrice}
-            editable={!isSaving}
-          />
-        </FormField>
-
-        <View className="flex-row justify-between items-center bg-surface-muted p-md rounded-sm mb-md">
-          <Text variant="default" className="text-foreground-secondary font-medium">
+        <View className="flex-row justify-between items-center bg-brand-bg border border-border-subtle px-md py-smd rounded-input mb-smd">
+          <Text variant="default" className="text-form-label text-foreground-secondary">
             Total Cost
           </Text>
-          <Money amount={totalCost} className="text-financial-large text-heading font-bold" />
+          <Money amount={totalCost} className="text-financial-large text-brand" />
         </View>
 
         {isEdit ? (
@@ -718,6 +745,13 @@ export function MaterialForm({
                 setUsed(v);
                 if (errors.used) setErrors((e) => ({ ...e, used: '' }));
               }}
+              leftIcon={
+                <AppIcon
+                  name="stockOut"
+                  size={IconSizes.md}
+                  tone={errors.used ? 'error' : 'secondary'}
+                />
+              }
               returnKeyType="next"
               error={errors.used}
               editable={!isSaving}
@@ -725,29 +759,29 @@ export function MaterialForm({
           </FormField>
         ) : null}
 
-        <FormField id="purchaseDate" label="Purchase Date" className="mb-0">
+        <FormField id="purchaseDate" label="Purchase Date">
           <DateField
             value={purchaseDate}
             onChange={(d) => setPurchaseDate(d)}
+            disabled={isSaving}
           />
         </FormField>
-      </View>
 
-      <OptionalDetails initiallyOpen={isEdit || Boolean(supplier || notes)}>
-        <FormField id="supplier" label="Supplier">
-          <TextField
-            ref={supplierInputRef}
-            id="supplier"
-            placeholder="Supplier Name"
-            value={supplier}
-            onChangeText={setSupplier}
-            returnKeyType="next"
-            nextFieldRef={notesInputRef}
-            editable={!isSaving}
-          />
-        </FormField>
-        {/* ADDITIONAL INFO */}
-        <View className="bg-surface rounded-card p-card border border-border-subtle shadow-sm mb-md">
+        <OptionalDetails initiallyOpen={isEdit || Boolean(supplier || notes)}>
+          <FormField id="supplier" label="Supplier">
+            <TextField
+              ref={supplierInputRef}
+              id="supplier"
+              placeholder="Supplier Name"
+              value={supplier}
+              onChangeText={setSupplier}
+              leftIcon={<AppIcon name="supplier" size={IconSizes.md} tone="secondary" />}
+              returnKeyType="next"
+              nextFieldRef={notesInputRef}
+              editable={!isSaving}
+            />
+          </FormField>
+
           <FormField id="notes" label="Notes" className="mb-0">
             <TextField
               ref={notesInputRef}
@@ -760,8 +794,8 @@ export function MaterialForm({
               editable={!isSaving}
             />
           </FormField>
-        </View>
-      </OptionalDetails>
+        </OptionalDetails>
+      </View>
 
       {/* Success Dialog */}
       <SuccessDialog
@@ -802,6 +836,16 @@ export function MaterialForm({
         }}
         onConfirm={handleConfirmAddCategory}
         onCancel={() => setShowAddCategoryModal(false)}
+      />
+
+      <SiteFormModal
+        visible={showCreateSiteModal}
+        mode="create"
+        onClose={() => setShowCreateSiteModal(false)}
+        onSuccess={(createdSite) => {
+          setSiteId(createdSite.id);
+          if (errors.siteId) setErrors((e) => ({ ...e, siteId: '' }));
+        }}
       />
     </FormScreen>
   );

@@ -73,6 +73,7 @@ function loadWorkflowModules(overrides = {}) {
     '@/lib/siteAccountsLedger': siteAccountsLedger,
   });
   const reportsCalculations = loadTs('src/lib/reportsCalculations.ts', {
+    '@/constants/logoDataUri': logoDataUri,
     '@/lib/dateUtils': dateUtils,
     '@/lib/exportUtils': exportUtils,
     '@/lib/finance': finance,
@@ -80,6 +81,7 @@ function loadWorkflowModules(overrides = {}) {
     '@/lib/siteAccounts': siteAccounts,
   });
   const smartSearch = loadTs('src/lib/smartSearch.ts', {
+    '@/constants/logoDataUri': logoDataUri,
     '@/lib/dateUtils': dateUtils,
     '@/lib/exportUtils': exportUtils,
     '@/lib/finance': finance,

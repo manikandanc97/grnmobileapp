@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
-import { FlatList, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import {
+  BottomSheetFlatList,
+  BottomSheetModal,
+} from '@/components/ui/BottomSheetModal';
 import { IconSizes } from '@/constants/theme';
 import { inputFocusManager } from '@/lib/inputFocusManager';
 import { cn } from '@/lib/utils';
@@ -20,6 +23,7 @@ interface SelectFieldProps {
   placeholder?: string;
   leftIcon?: React.ReactNode;
   error?: boolean | string;
+  disabled?: boolean;
   onAddOption?: () => void;
   onDeleteOption?: (value: string) => void;
   manageLabel?: string;
@@ -32,6 +36,7 @@ export function SelectField({
   placeholder = 'Select...',
   leftIcon,
   error,
+  disabled = false,
   onAddOption,
   onDeleteOption,
   manageLabel,
@@ -42,6 +47,7 @@ export function SelectField({
   const hasError = Boolean(error);
 
   const handleOpen = () => {
+    if (disabled) return;
     inputFocusManager.dismissActiveInput();
     setModalVisible(true);
   };
@@ -51,12 +57,14 @@ export function SelectField({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${placeholder}: ${selectedOption?.label ?? 'Not selected'}`}
-        accessibilityState={{ expanded: modalVisible }}
+        accessibilityState={{ expanded: modalVisible, disabled }}
+        disabled={disabled}
         className={cn(
           'flex-row items-center justify-between rounded-input border px-input-px min-h-input-height',
           hasError
             ? 'bg-error-bg border-error'
-            : 'bg-surface border-border-strong'
+            : 'bg-surface border-border',
+          disabled && 'opacity-disabled',
         )}
         onPress={handleOpen}
       >
@@ -81,7 +89,7 @@ export function SelectField({
         maxHeight="75%"
         keyboardAware={false}
       >
-        <FlatList
+        <BottomSheetFlatList
           data={options}
           keyExtractor={(item) => item.value}
           renderItem={({ item }) => {

@@ -1,19 +1,24 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
-import { Check, Plus } from 'lucide-react-native';
+import { Pressable, View } from 'react-native';
 import { Input } from '@/components/primitives/input';
 import { Text } from '@/components/primitives/text';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { AppTabs } from '@/components/ui/AppTabs';
-import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
+import {
+  BottomSheetModal,
+  BottomSheetScrollView,
+} from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { LabourAttendanceGrid } from '@/components/labor/LabourAttendanceGrid';
 import { LabourShiftSelector, ShiftOptionValue, SHIFT_OPTIONS } from '@/components/labor/LabourShiftSelector';
 import { LabourAttendanceSummary, SummaryBreakdownLine } from '@/components/labor/LabourAttendanceSummary';
+import { IconSizes } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { LABOR_TRADES, TradeKey, LaborShiftDraft, CustomWorkPreset, getDraftRoleTotals } from '@/lib/laborShifts';
 import { WORKER_ROLES } from '@/services/siteLabor';
 import { formatDateHuman } from '@/lib/dateUtils';
 import { formatCurrency } from '@/lib/finance';
+import { cn } from '@/lib/utils';
 
 interface SiteLabourModalProps {
   visible: boolean;
@@ -173,19 +178,56 @@ export function SiteLabourModal({
     setNewWorkName('');
   };
 
+  const isSubmitDisabled = isSaving || isSaveDisabled;
+  const showMutedDisabled = isSubmitDisabled && !isSaving;
+
+  const footer = (
+    <View className="flex-row gap-smd">
+      <Button
+        title="Cancel"
+        variant="outline"
+        onPress={onClose}
+        icon={<AppIcon name="close" size={IconSizes.sm} tone="brand" />}
+        className="flex-1"
+        disabled={isSaving}
+      />
+      <Button
+        title="Save Attendance"
+        loading={isSaving}
+        loadingText="Saving..."
+        onPress={onSave}
+        icon={
+          <AppIcon
+            name="save"
+            size={IconSizes.sm}
+            tone={showMutedDisabled ? 'muted' : 'onPrimary'}
+          />
+        }
+        className={cn(
+          'flex-1',
+          showMutedDisabled && 'bg-surface-muted border border-border opacity-100',
+        )}
+        textClassName={showMutedDisabled ? 'text-muted' : undefined}
+        disabled={isSubmitDisabled}
+      />
+    </View>
+  );
+
   return (
     <BottomSheetModal
       visible={visible}
       title="Labour Attendance"
+      titleIcon={<AppIcon name="labour" size={IconSizes.md} tone="brand" />}
       subtitle={`${formatDateHuman(selectedDate)} • ${siteName}`}
       onClose={onClose}
       closeAccessibilityLabel="Close labour attendance modal"
       dismissible={!isSaving}
       dismissOnBackdropPress={!isSaving}
       confirmOnDismiss={!isSaveDisabled}
+      footer={footer}
       maxHeight="88%"
     >
-      <ScrollView
+      <BottomSheetScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="always"
         className="max-h-110 my-sm"
@@ -247,7 +289,7 @@ export function SiteLabourModal({
                 accessibilityLabel="Add custom work"
                 className="w-10 h-10 rounded-sm bg-brand items-center justify-center active:opacity-pressed"
               >
-                <Plus size={16} color={theme.onPrimary} />
+                <AppIcon name="add" size={IconSizes.sm} tone="onPrimary" />
               </Pressable>
             </View>
             {customWorkError ? (
@@ -282,7 +324,7 @@ export function SiteLabourModal({
               accessibilityLabel="Done editing wage rate"
               className="w-10 h-10 rounded-sm bg-brand items-center justify-center active:opacity-pressed"
             >
-              <Check size={14} color={theme.onPrimary} />
+              <AppIcon name="confirm" size={IconSizes.sm} tone="onPrimary" />
             </Pressable>
           </View>
         ) : null}
@@ -298,25 +340,7 @@ export function SiteLabourModal({
           totalWages={modalTotalWages}
           breakdown={breakdown}
         />
-      </ScrollView>
-
-      <View className="flex-row gap-sm pt-sm border-t border-border-subtle">
-        <Button
-          title="Cancel"
-          variant="secondary"
-          onPress={onClose}
-          className="flex-1"
-          disabled={isSaving}
-        />
-        <Button
-          title="Save Attendance"
-          loading={isSaving}
-          loadingText="Saving..."
-          onPress={onSave}
-          className="flex-1"
-          disabled={isSaving || isSaveDisabled}
-        />
-      </View>
+      </BottomSheetScrollView>
     </BottomSheetModal>
   );
 }

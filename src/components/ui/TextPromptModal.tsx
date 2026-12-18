@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Text } from '@/components/primitives/text';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Button } from '@/components/ui/Button';
 import { DialogModal } from '@/components/ui/DialogModal';
+import { IconSizes } from '@/constants/theme';
 import { TextField } from '@/components/ui/TextField';
 
 export interface TextPromptModalProps {
@@ -93,6 +95,7 @@ function PromptBody({
           variant="secondary"
           onPress={onCancel}
           disabled={submitting}
+          icon={<AppIcon name="close" size={IconSizes.sm} tone="default" />}
           className="flex-1"
         />
         <Button
@@ -103,6 +106,7 @@ function PromptBody({
           }}
           loading={submitting}
           disabled={submitting}
+          icon={<AppIcon name="confirm" size={IconSizes.sm} tone="onPrimary" />}
           className="flex-1"
         />
       </View>

@@ -1,6 +1,13 @@
 import { GRN_LOGO_BASE64 } from '@/constants/logoDataUri';
 import { formatDate } from '@/lib/dateUtils';
-import { escapeHtml, sanitizeExportFilenameBase } from '@/lib/exportUtils';
+import {
+  REPORT_PDF_THEME,
+  buildSharedReportPdfHeaderHtml,
+  escapeHtml,
+  formatReportDateLabel,
+  getSharedReportPdfStyles,
+  sanitizeExportFilenameBase,
+} from '@/lib/exportUtils';
 import { formatCurrency, roundCurrency } from '@/lib/finance';
 import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
 import {
@@ -23,6 +30,7 @@ export interface SiteAccountsReportOptions {
   scope: SiteAccountsExportScope;
   filters: SiteAccountLedgerFilters;
   entries: readonly UnifiedLedgerItem[];
+  totalBudget?: number | null;
   generatedAt?: Date;
 }
 
@@ -34,6 +42,7 @@ export interface SiteAccountsReportData {
   generatedAtLabel: string;
   entries: UnifiedLedgerItem[];
   summary: FilteredLedgerSummary;
+  totalBudget: number | null;
 }
 
 export const SITE_ACCOUNTS_CSV_HEADERS: string[] = [
@@ -100,6 +109,14 @@ export function prepareSiteAccountsReportData(
   const generatedAtLabel = formatDate(generatedAt, 'dd MMM yyyy, hh:mm a');
   const summary = computeFilteredLedgerSummary(scopedEntries);
 
+  const totalBudget =
+    options.scope === 'full' &&
+    options.totalBudget !== null &&
+    options.totalBudget !== undefined &&
+    Number.isFinite(options.totalBudget)
+      ? roundCurrency(options.totalBudget)
+      : null;
+
   return {
     siteName,
     scopeLabel,
@@ -108,6 +125,7 @@ export function prepareSiteAccountsReportData(
     generatedAtLabel,
     entries: scopedEntries,
     summary,
+    totalBudget,
   };
 }
 
@@ -152,14 +170,15 @@ export function buildSiteAccountsReportCsv(data: SiteAccountsReportData): {
       item.entryKind === 'labour_settlement'
         ? getWeeklySalaryDisplayMetadata(item)
         : null;
+    const salaryMeta = salaryDisplay
+      ? [salaryDisplay.workGroupsLabel, salaryDisplay.salaryPeriodLabel].filter(Boolean).join(' · ')
+      : '';
     const desc = salaryDisplay
-      ? salaryDisplay.title
+      ? [salaryDisplay.title, salaryMeta].filter(Boolean).join(' — ')
       : item.entryKind === 'labour_wages' && item.labourMeta && item.labourMeta.workersCount > 0
         ? `${formatLedgerEntryTitle(item)} (${item.labourMeta.workersCount} worker${item.labourMeta.workersCount === 1 ? '' : 's'})`
         : formatLedgerEntryTitle(item);
-    const supplier = salaryDisplay
-      ? [salaryDisplay.workGroupsLabel, salaryDisplay.salaryPeriodLabel].filter(Boolean).join(' · ')
-      : item.supplierName ?? '';
+    const supplier = salaryDisplay ? '' : item.supplierName ?? '';
 
     rows.push([
       item.date || '',
@@ -202,7 +221,12 @@ export function buildSiteAccountsReportCsv(data: SiteAccountsReportData): {
 
 export function buildSiteAccountsReportPdfHtml(data: SiteAccountsReportData): string {
   const { summary } = data;
-  const balanceColor = summary.balance >= 0 ? '#247252' : '#B8413D';
+  const balanceColor =
+    summary.balance >= 0 ? REPORT_PDF_THEME.amountIn : REPORT_PDF_THEME.amountOut;
+  const showBudgetCard =
+    data.scopeLabel === 'Full Site Accounts' &&
+    data.totalBudget !== null &&
+    data.totalBudget > 0;
 
   const transactionRowsHtml =
     data.entries.length > 0
@@ -222,31 +246,43 @@ export function buildSiteAccountsReportPdfHtml(data: SiteAccountsReportData): st
               item.entryKind === 'labour_settlement'
                 ? getWeeklySalaryDisplayMetadata(item)
                 : null;
-            const supplierText = salaryDisplay
-              ? [salaryDisplay.workGroupsLabel, salaryDisplay.salaryPeriodLabel].filter(Boolean).join(' · ') || '—'
-              : item.supplierName && item.supplierName.trim()
+            const supplierText =
+              !salaryDisplay && item.supplierName && item.supplierName.trim()
                 ? item.supplierName.trim()
                 : '—';
 
+            const salaryMeta = salaryDisplay
+              ? [salaryDisplay.workGroupsLabel, salaryDisplay.salaryPeriodLabel]
+                  .filter(Boolean)
+                  .join(' · ')
+              : '';
             const descText = salaryDisplay
-              ? salaryDisplay.title
+              ? [salaryDisplay.title, salaryMeta].filter(Boolean).join(' — ')
               : item.entryKind === 'labour_wages' && item.labourMeta && item.labourMeta.workersCount > 0
                 ? `${formatLedgerEntryTitle(item) || '—'} (${item.labourMeta.workersCount} worker${item.labourMeta.workersCount === 1 ? '' : 's'})`
                 : formatLedgerEntryTitle(item) || '—';
 
+            const amountClass =
+              presentation.amountTone === 'success'
+                ? 'amt-in'
+                : presentation.amountTone === 'error'
+                  ? 'amt-out'
+                  : 'amt-neutral';
+            const amountText = `${presentation.amountPrefix}${formatCurrency(item.amount)}`;
+
             return `<tr>
-              <td style="white-space:nowrap;">${escapeHtml(item.date || '—')}</td>
+              <td style="white-space:nowrap;">${escapeHtml(formatReportDateLabel(item.date))}</td>
               <td><span class="type-pill">${escapeHtml(presentation.typeLabel)}</span></td>
               <td>${escapeHtml(descText)}</td>
               <td>${escapeHtml(supplierText)}</td>
               <td class="num">${escapeHtml(qtyText)}</td>
               <td>${escapeHtml(unitText)}</td>
               <td class="num">${escapeHtml(rateText)}</td>
-              <td class="num amount">${escapeHtml(formatCurrency(item.amount))}</td>
+              <td class="num amount ${amountClass}">${escapeHtml(amountText)}</td>
             </tr>`;
           })
           .join('')
-      : `<tr><td colspan="8" style="text-align:center;color:#607376;padding:18px;">No matching site account entries.</td></tr>`;
+      : `<tr><td colspan="8" style="text-align:center;color:${REPORT_PDF_THEME.textSecondary};padding:18px;">No matching site account entries.</td></tr>`;
 
   const unitTotalsHtml =
     summary.quantityTotalsByUnit.length > 0
@@ -263,198 +299,50 @@ export function buildSiteAccountsReportPdfHtml(data: SiteAccountsReportData): st
         </div>`
       : '';
 
+  const budgetCardHtml = showBudgetCard
+    ? `<div class="summary-card">
+        <div class="summary-label">Total Budget</div>
+        <div class="summary-value">${escapeHtml(formatCurrency(data.totalBudget as number))}</div>
+      </div>`
+    : '';
+
+  const headerHtml =
+    typeof buildSharedReportPdfHeaderHtml === 'function'
+      ? buildSharedReportPdfHeaderHtml({
+          reportTitle: 'Site Accounts Report',
+          logoSrc: GRN_LOGO_BASE64,
+          generatedAtLabel: data.generatedAtLabel,
+          recordCount: summary.matchingCount,
+          recordLabel: 'Entries',
+        })
+      : '';
+
   return `<!DOCTYPE html>
 <html>
   <head>
     <meta charset="utf-8" />
-    <style>
-      @page { margin: 18px; }
-      body {
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-        color: #173C43;
-        margin: 0;
-        padding: 16px;
-        background: #FFFFFF;
-      }
-      .header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        border-bottom: 2px solid #0F5D71;
-        padding-bottom: 12px;
-        margin-bottom: 14px;
-      }
-      .brand-row {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-      .logo {
-        width: 38px;
-        height: 38px;
-        border-radius: 6px;
-        object-fit: cover;
-      }
-      .brand-name {
-        font-size: 18px;
-        font-weight: 700;
-        color: #0F5D71;
-        margin: 0;
-      }
-      .report-subtitle {
-        font-size: 12px;
-        color: #CB863F;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.6px;
-        margin-top: 2px;
-      }
-      .meta-right {
-        text-align: right;
-        font-size: 11px;
-        color: #607376;
-        line-height: 1.5;
-      }
-      .meta-box {
-        background: #F8F7F4;
-        border: 1px solid #DFE7E3;
-        border-radius: 6px;
-        padding: 10px 12px;
-        margin-bottom: 14px;
-        font-size: 12px;
-        line-height: 1.6;
-      }
-      .meta-box strong { color: #0F5D71; }
-      .summary-grid {
-        display: flex;
-        gap: 10px;
-        margin-bottom: 14px;
-      }
-      .summary-card {
-        flex: 1;
-        border: 1px solid #DFE7E3;
-        border-radius: 6px;
-        padding: 8px 10px;
-        background: #FFFFFF;
-      }
-      .summary-label {
-        font-size: 10px;
-        text-transform: uppercase;
-        color: #607376;
-        font-weight: 600;
-        margin-bottom: 3px;
-      }
-      .summary-value {
-        font-size: 14px;
-        font-weight: 700;
-        color: #173C43;
-      }
-      .unit-section {
-        margin-bottom: 14px;
-      }
-      .section-title {
-        font-size: 11px;
-        font-weight: 700;
-        text-transform: uppercase;
-        color: #0F5D71;
-        letter-spacing: 0.4px;
-        margin-bottom: 6px;
-      }
-      .unit-pills {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-      }
-      .unit-pill {
-        display: inline-block;
-        background: #E7F0F2;
-        border: 1px solid #BBCDC8;
-        color: #173C43;
-        border-radius: 999px;
-        padding: 3px 10px;
-        font-size: 11px;
-      }
-      table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 11px;
-      }
-      th {
-        background: #0F5D71;
-        color: #FFFFFF;
-        text-align: left;
-        padding: 7px 6px;
-        font-weight: 600;
-        border: 1px solid #0F5D71;
-      }
-      th.num, td.num {
-        text-align: right;
-      }
-      td {
-        border: 1px solid #DFE7E3;
-        padding: 6px;
-        vertical-align: top;
-      }
-      tr:nth-child(even) td {
-        background: #F8F7F4;
-      }
-      td.amount {
-        font-weight: 700;
-        white-space: nowrap;
-      }
-      .type-pill {
-        display: inline-block;
-        background: #F0F4F1;
-        border: 1px solid #DFE7E3;
-        border-radius: 4px;
-        padding: 1px 5px;
-        font-size: 10px;
-        white-space: nowrap;
-      }
-      .footer {
-        margin-top: 14px;
-        font-size: 10px;
-        color: #607376;
-        text-align: right;
-      }
-    </style>
+    <style>${getSharedReportPdfStyles()}</style>
   </head>
   <body>
-    <div class="header">
-      <div class="brand-row">
-        <img class="logo" src="${GRN_LOGO_BASE64}" alt="GRN Construction" />
-        <div>
-          <div class="brand-name">GRN Construction</div>
-          <div class="report-subtitle">Site Accounts Report</div>
-        </div>
-      </div>
-      <div class="meta-right">
-        <div>Generated: ${escapeHtml(data.generatedAtLabel)}</div>
-        <div>Records: ${escapeHtml(String(summary.matchingCount))}</div>
-      </div>
-    </div>
+    ${headerHtml}
 
     <div class="meta-box">
-      <div><strong>Site:</strong> ${escapeHtml(data.siteName)}</div>
-      <div><strong>Scope:</strong> ${escapeHtml(data.scopeLabel)} &nbsp;|&nbsp; <strong>Date Range:</strong> ${escapeHtml(data.dateRangeLabel)}</div>
+      <div><strong>Site:</strong> ${escapeHtml(data.siteName)} &nbsp;|&nbsp; <strong>Scope:</strong> ${escapeHtml(data.scopeLabel)} &nbsp;|&nbsp; <strong>Period:</strong> ${escapeHtml(data.dateRangeLabel)}</div>
       ${data.activeFilterSummary ? `<div><strong>Filters:</strong> ${escapeHtml(data.activeFilterSummary)}</div>` : ''}
     </div>
 
     <div class="summary-grid">
+      ${budgetCardHtml}
+      <div class="summary-card">
+        <div class="summary-label">Received Amount</div>
+        <div class="summary-value" style="color:${REPORT_PDF_THEME.amountIn};">${escapeHtml(formatCurrency(summary.paymentIn))}</div>
+      </div>
       <div class="summary-card">
         <div class="summary-label">Total Expense</div>
-        <div class="summary-value">${escapeHtml(formatCurrency(summary.expensesTotal))}</div>
+        <div class="summary-value" style="color:${REPORT_PDF_THEME.amountOut};">${escapeHtml(formatCurrency(summary.expensesTotal))}</div>
       </div>
       <div class="summary-card">
-        <div class="summary-label">Total Payment In</div>
-        <div class="summary-value" style="color:#247252;">${escapeHtml(formatCurrency(summary.paymentIn))}</div>
-      </div>
-      <div class="summary-card">
-        <div class="summary-label">Total Payment Out</div>
-        <div class="summary-value" style="color:#B8413D;">${escapeHtml(formatCurrency(summary.paymentOut))}</div>
-      </div>
-      <div class="summary-card">
-        <div class="summary-label">Net Balance</div>
+        <div class="summary-label">Balance Amount</div>
         <div class="summary-value" style="color:${balanceColor};">${escapeHtml(formatCurrency(summary.balance))}</div>
       </div>
     </div>
