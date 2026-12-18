@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   ScrollView,
@@ -23,6 +23,7 @@ import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
 import { useTheme } from '@/hooks/use-theme';
 import { Spacing } from '@/constants/theme';
+import { markStartupContentReady } from '@/lib/startupReadiness';
 
 export default function HomeDashboardScreen() {
   const router = useRouter();
@@ -40,6 +41,12 @@ export default function HomeDashboardScreen() {
     lastUpdated,
     refetch: refetchDashboard,
   } = useDashboard('all');
+
+  useEffect(() => {
+    if (metrics) {
+      markStartupContentReady();
+    }
+  }, [metrics]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

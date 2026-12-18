@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { Text } from '@/components/primitives/text';
 import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
 import { AppIcon } from '@/components/ui/AppIcon';
@@ -50,7 +50,7 @@ export function SiteCoverPhoto({
         )}
       >
         <Pressable
-          accessibilityRole="button"
+          accessibilityRole={Platform.OS === 'web' ? undefined : 'button'}
           accessibilityLabel="View site cover photo"
           disabled={isInteractionDisabled}
           onPress={onPressPreview ?? onPressAction}
@@ -116,6 +116,8 @@ export function SiteCoverPhoto({
               fallbackUrl={fallbackUrl}
               localUri={localUri}
               containerStyle={{ width: '100%', height: '100%' }}
+              fallback={<AppIcon name="gallery" size={IconSizes.md} tone="brand" />}
+              showErrorRetry={false}
             />
           ) : (
             <AppIcon name="imagePlus" size={IconSizes.md} tone="brand" />

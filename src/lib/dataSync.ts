@@ -53,12 +53,12 @@ export type SyncEvent<E extends SyncEntity = SyncEntity> =
 export type SyncListener<E extends SyncEntity = SyncEntity> = (event: SyncEvent<E>) => void;
 
 const ENTITY_CACHE_PREFIXES: Record<SyncEntity, string[]> = {
-  sites: ['sites_list', 'site_', 'dashboard_', 'expenses_', 'materials_', 'report_'],
-  materials: ['materials_', 'material_movements_', 'dashboard_', 'report_'],
-  expenses: ['expenses_', 'dashboard_', 'report_'],
-  site_labor: ['labor_', 'site_labor_', 'dashboard_', 'report_'],
-  site_budget: ['site_budget_'],
-  site_cash: ['cash_tx_', 'cash_summary_'],
+  sites: ['sites_list', 'site_', 'site_accounts_', 'dashboard_', 'expenses_', 'materials_', 'report_'],
+  materials: ['materials_', 'material_movements_', 'site_accounts_', 'dashboard_', 'report_'],
+  expenses: ['expenses_', 'site_accounts_', 'weekly_settlements_ttl_', 'weekly_salary_view_', 'dashboard_', 'report_'],
+  site_labor: ['labor_', 'site_labor_', 'site_accounts_', 'weekly_settlements_ttl_', 'salary_setting_', 'weekly_salary_view_', 'dashboard_', 'report_'],
+  site_budget: ['site_budget_', 'site_accounts_'],
+  site_cash: ['cash_tx_', 'cash_summary_', 'site_accounts_'],
   dashboard: ['dashboard_'],
   notifications: ['notifications_'],
 };

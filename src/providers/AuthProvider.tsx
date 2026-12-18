@@ -5,6 +5,7 @@ import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { supabase } from '@/lib/supabase';
 import { dataSync } from '@/lib/dataSync';
 import { clearAllCachedSignedUrls } from '@/services/siteImages';
+import { resetStartupContentReady } from '@/lib/startupReadiness';
 
 type AuthContextType = {
   session: Session | null;
@@ -38,7 +39,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     } catch (e) {
       console.warn('Google Sign-In signOut error:', e);
     }
-    await supabase.auth.signOut();
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        await supabase.auth.signOut({ scope: 'local' });
+      }
+    } catch {
+      await supabase.auth.signOut({ scope: 'local' });
+    }
   }, []);
 
   useEffect(() => {
@@ -68,6 +76,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         if (event === 'SIGNED_OUT' || (prevUserId && nextUserId && prevUserId !== nextUserId)) {
           dataSync.clearAll();
           clearAllCachedSignedUrls();
+          resetStartupContentReady();
         }
 
         if (event === 'SIGNED_OUT') {

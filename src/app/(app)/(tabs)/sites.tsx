@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import {
   View,
   FlatList,
@@ -31,6 +31,7 @@ import { parseAppError } from '@/lib/errorHandler';
 import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
 import { IconSizes, Spacing } from '@/constants/theme';
+import { markStartupContentReady } from '@/lib/startupReadiness';
 
 export default function SitesListScreen() {
   const theme = useTheme();
@@ -41,6 +42,11 @@ export default function SitesListScreen() {
   }>();
 
   const state = useSitesListScreen({ filter, openSiteModal, deepLinkSiteId });
+  useEffect(() => {
+    if (state.sites.length > 0 || !state.loading) {
+      markStartupContentReady();
+    }
+  }, [state.sites.length, state.loading]);
   const siteKeyExtractor = useCallback((item: SiteItem) => item.id, []);
 
   const renderSiteItem = useCallback(

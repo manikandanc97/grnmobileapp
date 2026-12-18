@@ -123,7 +123,7 @@ export function useSites(options?: UseSitesOptions): UseSitesResult {
     try {
       if (paginated && networkStatus.getNetworkState().isConnected) {
         try {
-          const page = await getSitesPage({ limit: pageSize, statusFilter, searchQuery });
+          const page = await getSitesPage({ limit: pageSize, statusFilter, searchQuery, userId });
           if (isMountedRef.current && requestIdRef.current === myRequestId) {
             nextCursorRef.current = page.nextCursor;
             setHasMore(page.hasMore);

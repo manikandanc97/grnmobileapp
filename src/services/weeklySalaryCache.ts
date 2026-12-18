@@ -1,4 +1,10 @@
-import { WeeklyLabourSettlementRow } from '@/types/database';
+import {
+  ExpenseRow,
+  SalaryWeekPreset,
+  SiteLaborDailyRow,
+  SiteSalarySettingRow,
+  WeeklyLabourSettlementRow,
+} from '@/types/database';
 import {
   WorkGroupSummaryItem,
   formatSalaryPeriodLabel,
@@ -6,9 +12,94 @@ import {
   resolveWorkGroupDisplayName,
 } from '@/lib/weeklySalaryCalculations';
 import { dataSync } from '@/lib/dataSync';
-import { bumpMutationEpoch, invalidateRequestCache } from '@/lib/requestCache';
+import { bumpMutationEpoch, getMutationEpoch, invalidateRequestCache } from '@/lib/requestCache';
 import { offlineStorage } from './offlineStorage';
 import { upsertExpenseInOfflineCaches, type ExpenseWithSite } from './expenses';
+
+export interface WeeklySalaryViewSnapshot {
+  userId: string;
+  siteId: string;
+  weekStart: string;
+  weekEnd: string;
+  weekPreset: SalaryWeekPreset;
+  startWeekday: number;
+  endWeekday: number;
+  mutationEpoch: number;
+  setting: SiteSalarySettingRow | null;
+  records: SiteLaborDailyRow[];
+  expenses: ExpenseRow[];
+  settlements: WeeklyLabourSettlementRow[];
+  cachedAt: string;
+}
+
+export function buildWeeklySalaryCacheKey(params: {
+  userId: string;
+  siteId: string;
+  weekStart: string;
+  weekEnd: string;
+  weekPreset: SalaryWeekPreset;
+  startWeekday: number;
+  endWeekday: number;
+}): string {
+  const safeUser = (params.userId || '').trim() || 'anonymous';
+  const safeSite = (params.siteId || '').trim();
+  const safeStart = (params.weekStart || 'none').trim();
+  const safeEnd = (params.weekEnd || 'none').trim();
+  return `weekly_salary_view_${safeUser}_${safeSite}_${safeStart}_${safeEnd}_${params.weekPreset}_${params.startWeekday}_${params.endWeekday}`;
+}
+
+export function getWeeklySalarySnapshot(params: {
+  userId: string;
+  siteId: string;
+  weekStart: string;
+  weekEnd: string;
+  weekPreset: SalaryWeekPreset;
+  startWeekday: number;
+  endWeekday: number;
+}): WeeklySalaryViewSnapshot | null {
+  if (!params.userId || !params.siteId || !params.weekStart || !params.weekEnd) return null;
+  const key = buildWeeklySalaryCacheKey(params);
+  const mem = offlineStorage.getMemory<WeeklySalaryViewSnapshot>(params.userId, key);
+  const data = mem?.data;
+  if (!data) return null;
+  const currentEpoch = getMutationEpoch(params.userId, `weekly_salary_${params.siteId}`);
+  if (
+    mem.ownerId !== params.userId ||
+    data.userId !== params.userId ||
+    data.siteId !== params.siteId ||
+    data.weekStart !== params.weekStart ||
+    data.weekEnd !== params.weekEnd ||
+    data.weekPreset !== params.weekPreset ||
+    data.startWeekday !== params.startWeekday ||
+    data.endWeekday !== params.endWeekday ||
+    data.mutationEpoch !== currentEpoch
+  ) {
+    return null;
+  }
+  return data;
+}
+
+export function setWeeklySalarySnapshot(
+  snapshot: Omit<WeeklySalaryViewSnapshot, 'mutationEpoch'>,
+): void {
+  if (!snapshot.userId || !snapshot.siteId || !snapshot.weekStart || !snapshot.weekEnd) return;
+  const key = buildWeeklySalaryCacheKey(snapshot);
+  const currentEpoch = getMutationEpoch(snapshot.userId, `weekly_salary_${snapshot.siteId}`);
+  void offlineStorage.set(snapshot.userId, key, {
+    ...snapshot,
+    mutationEpoch: currentEpoch,
+  });
+}
+
+export function invalidateWeeklySalaryViewCaches(userId: string, siteId: string): void {
+  if (!userId || !siteId) return;
+  bumpMutationEpoch(userId, `weekly_salary_${siteId}`);
+  invalidateRequestCache(`weekly_salary_view_${userId}_${siteId}_`, userId);
+  invalidateRequestCache(`weekly_settlements_ttl_${siteId}`, userId);
+  invalidateRequestCache(`site_labor_history_${siteId}`, userId);
+  invalidateRequestCache(`expenses_labour_advances_${siteId}`, userId);
+  invalidateRequestCache(`salary_setting_${siteId}`, userId);
+}
 
 export function formatBatchVendorLabel(
   breakdown: readonly WorkGroupSummaryItem[],
@@ -102,7 +193,7 @@ export async function reconcileRecordedSettlementCaches(params: {
     ...prevList.filter((s) => s.id !== saved.id && s.id !== excludeSettlementId),
   ];
   await offlineStorage.set(userId, cacheKey, nextList);
-  invalidateRequestCache(`weekly_settlements_ttl_${siteId}`, userId);
+  invalidateWeeklySalaryViewCaches(userId, siteId);
 
   if (saved.net_paid > 0 && saved.expense_id) {
     bumpMutationEpoch(userId, 'expenses');
@@ -150,8 +241,7 @@ export async function reconcileReversedSettlementCaches(params: {
     cacheKey,
     prevList.filter((s) => s.id !== settlementId),
   );
-  invalidateRequestCache(`weekly_settlements_ttl_${siteId}`, userId);
-  invalidateRequestCache(`site_labor_history_${siteId}`, userId);
+  invalidateWeeklySalaryViewCaches(userId, siteId);
 
   if (expenseId) {
     bumpMutationEpoch(userId, 'expenses');

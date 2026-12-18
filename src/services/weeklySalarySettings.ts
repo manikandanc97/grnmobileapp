@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { SalaryWeekPreset, SiteSalarySettingRow } from '@/types/database';
 import { getPresetWeekConfig, validateSalaryWeekConfig } from '@/lib/weeklySalaryCalculations';
-import { dedupeInFlight, invalidateRequestCache } from '@/lib/requestCache';
+import { bumpMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
 import { resolveUserId } from '@/lib/supabaseHelpers';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue } from './offlineQueue';
@@ -67,7 +67,7 @@ export async function getSiteSalarySetting(
     return cachedSetting;
   }
 
-  return dedupeInFlight(currentUserId, cacheKey, async () => {
+  return getWithShortTtl(currentUserId, cacheKey, 10_000, async () => {
     try {
       const { data, error } = await supabase
         .from('site_salary_settings')
@@ -157,7 +157,9 @@ export async function saveSiteSalarySetting(
       parent_id: siteId,
     });
     await offlineStorage.set(currentUserId, cacheKey, optimisticRow);
+    bumpMutationEpoch(currentUserId, `weekly_salary_${siteId}`);
     invalidateRequestCache(`salary_setting_${siteId}`, currentUserId);
+    invalidateRequestCache(`weekly_salary_view_${currentUserId}_${siteId}_`, currentUserId);
     return optimisticRow;
   };
 
@@ -177,7 +179,9 @@ export async function saveSiteSalarySetting(
       if (config.weekPreset === 'date_based' && isConstraintError(error)) {
         if (currentUserId) {
           await offlineStorage.set(currentUserId, cacheKey, optimisticRow);
+          bumpMutationEpoch(currentUserId, `weekly_salary_${siteId}`);
           invalidateRequestCache(`salary_setting_${siteId}`, currentUserId);
+          invalidateRequestCache(`weekly_salary_view_${currentUserId}_${siteId}_`, currentUserId);
         }
         return optimisticRow;
       }
@@ -187,7 +191,9 @@ export async function saveSiteSalarySetting(
     const saved = data as SiteSalarySettingRow;
     if (currentUserId) {
       await offlineStorage.set(currentUserId, cacheKey, saved);
+      bumpMutationEpoch(currentUserId, `weekly_salary_${siteId}`);
       invalidateRequestCache(`salary_setting_${siteId}`, currentUserId);
+      invalidateRequestCache(`weekly_salary_view_${currentUserId}_${siteId}_`, currentUserId);
     }
     return saved;
   } catch (err) {

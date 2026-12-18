@@ -3,6 +3,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { offlineSync, SyncResult } from '@/services/offlineSync';
 import { CorruptedQueueRecord, offlineQueue, QueuedOperation } from '@/services/offlineQueue';
+import { onStartupContentReady } from '@/lib/startupReadiness';
 
 export type SyncStateLabel =
   | 'initializing'
@@ -145,7 +146,16 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
       return;
     }
 
-    void Promise.resolve().then(() => refreshCounts(userId));
+    if (!userId) {
+      void Promise.resolve().then(() => refreshCounts(userId));
+      return;
+    }
+
+    return onStartupContentReady(() => {
+      if (mountedRef.current && activeUserIdRef.current === userId) {
+        void refreshCounts(userId);
+      }
+    });
   }, [userId, authLoading, refreshCounts]);
 
   useEffect(() => {

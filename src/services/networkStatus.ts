@@ -42,8 +42,10 @@ class NetworkStatusService {
   }
 
   private mapNetInfoToState(netState: NetInfoState): NetworkState {
-    const isConnected = netState.isConnected !== false;
-    const isInternetReachable = netState.isInternetReachable;
+    const webOffline =
+      Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false;
+    const isConnected = webOffline ? false : netState.isConnected !== false;
+    const isInternetReachable = webOffline ? false : netState.isInternetReachable;
 
     let status: ConnectivityStatus = 'unknown';
     if (!isConnected) {

@@ -1,5 +1,5 @@
 import React, { ComponentRef, forwardRef, useEffect, useState } from 'react';
-import { Pressable, StyleProp, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleProp, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Input } from '@/components/primitives/input';
 import { ButtonTokens, IconSizes } from '@/constants/theme';
@@ -62,7 +62,12 @@ export const SearchBar = forwardRef<ComponentRef<typeof TextInput>, SearchBarPro
         </View>
         <Input
           ref={ref}
-          className="flex-1 border-0 bg-transparent shadow-none px-0 h-auto min-h-input-height"
+          className={cn(
+            'flex-1 border-0 bg-transparent shadow-none px-0 h-auto min-h-input-height rounded-none',
+            Platform.select({
+              web: 'outline-none focus-visible:border-0 focus-visible:ring-0',
+            }),
+          )}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}

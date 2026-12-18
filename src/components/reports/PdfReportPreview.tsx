@@ -13,6 +13,7 @@ import { ErrorState } from '@/components/ui/ErrorState';
 import { IconSizes } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
+import { getNativePdfComponent } from './nativePdf';
 
 interface PdfReportPreviewProps {
   pdfUri: string | null;
@@ -25,20 +26,6 @@ interface PdfReportPreviewProps {
 const MIN_ZOOM = 1.0;
 const MAX_ZOOM = 3.0;
 const ZOOM_STEP = 0.25;
-
-let cachedPdfComponent: React.ComponentType<Record<string, unknown>> | null | undefined;
-
-function getNativePdfComponent(): React.ComponentType<Record<string, unknown>> | null {
-  if (cachedPdfComponent !== undefined) return cachedPdfComponent;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require('react-native-pdf');
-    cachedPdfComponent = mod?.default ?? mod ?? null;
-  } catch {
-    cachedPdfComponent = null;
-  }
-  return cachedPdfComponent ?? null;
-}
 
 export function PdfReportPreview({
   pdfUri,

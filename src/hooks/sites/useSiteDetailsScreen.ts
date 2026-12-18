@@ -24,11 +24,16 @@ export function useSiteDetailsScreen(id: string | undefined, from?: string) {
   const [accountsSubTab, setAccountsSubTab] = useState<AccountsSubTab>('all');
   const [weeklyExportSheetVisible, setWeeklyExportSheetVisible] = useState(false);
   const [canExportWeekly, setCanExportWeekly] = useState(false);
+  const [hasVisitedAccountsTab, setHasVisitedAccountsTab] = useState(false);
   const [hasVisitedLaborTab, setHasVisitedLaborTab] = useState(false);
+  const [hasRequestedLaborEdit, setHasRequestedLaborEdit] = useState(false);
   const [showDatePickerModal, setShowDatePickerModal] = useState(false);
 
+  const accountsSummaryOnly = !(hasVisitedAccountsTab || activeTab === 'accounts');
+  const laborEnabled = hasVisitedLaborTab || activeTab === 'labor' || hasRequestedLaborEdit;
+
   const { site, loading, error, isOffline, lastUpdated, refetch: refetchSite } = useSiteDetails(id);
-  const siteAccounts = useSiteAccounts(id);
+  const siteAccounts = useSiteAccounts(id, undefined, { summaryOnly: accountsSummaryOnly });
   const {
     labor,
     history: laborHistory,
@@ -42,7 +47,7 @@ export function useSiteDetailsScreen(id: string | undefined, from?: string) {
     selectedDate,
     setSelectedDate,
   } = useSiteLabor(id, undefined, {
-    enabled: hasVisitedLaborTab || activeTab === 'labor' || activeTab === 'accounts',
+    enabled: laborEnabled,
   });
 
   const budgetSummary = useMemo(() => {
@@ -54,13 +59,15 @@ export function useSiteDetailsScreen(id: string | undefined, from?: string) {
 
   const budgetLoading = loading || (siteAccounts.loading && !siteAccounts.summary);
 
+  const refetchSiteAccounts = siteAccounts.refetch;
   const refetchBudget = useCallback(async () => {
-    await Promise.all([refetchSite(), siteAccounts.refetch()]);
-  }, [refetchSite, siteAccounts]);
+    await Promise.all([refetchSite(), refetchSiteAccounts()]);
+  }, [refetchSite, refetchSiteAccounts]);
 
   const labourState = useSiteLabourState({
     siteId: id,
     siteName: site?.name,
+    enabled: laborEnabled,
     labor,
     history: laborHistory,
     selectedDate,
@@ -80,6 +87,8 @@ export function useSiteDetailsScreen(id: string | undefined, from?: string) {
     navigation: navigation as unknown as StackNavigationLike,
   });
 
+  const handleRequestLaborEdit = useCallback(() => setHasRequestedLaborEdit(true), []);
+
   const accountEntryActions = useSiteAccountEntryActions({
     site,
     settlements: siteAccounts.settlements,
@@ -88,15 +97,20 @@ export function useSiteDetailsScreen(id: string | undefined, from?: string) {
     setSelectedDate,
     labor,
     laborLoading,
+    laborEnabled,
+    onRequestLaborEdit: handleRequestLaborEdit,
     setIsEditingAttendance: labourState.setIsEditingAttendance,
     onOpenLabourModal: labourState.handleOpenLabourModal,
   });
 
+  const handleVisitAccountsTab = useCallback(() => setHasVisitedAccountsTab(true), []);
   const handleVisitLaborTab = useCallback(() => setHasVisitedLaborTab(true), []);
   const handleResetOnSiteChange = useCallback(() => {
     setAccountsSubTab('all');
     setWeeklyExportSheetVisible(false);
+    setHasVisitedAccountsTab(false);
     setHasVisitedLaborTab(false);
+    setHasRequestedLaborEdit(false);
   }, []);
 
   const pager = useSiteDetailsPager({
@@ -104,6 +118,7 @@ export function useSiteDetailsScreen(id: string | undefined, from?: string) {
     tabKeys: SITE_TAB_KEYS,
     activeTab,
     setActiveTab,
+    onVisitAccountsTab: handleVisitAccountsTab,
     onVisitLaborTab: handleVisitLaborTab,
     onResetOnSiteChange: handleResetOnSiteChange,
   });
@@ -123,23 +138,24 @@ export function useSiteDetailsScreen(id: string | undefined, from?: string) {
     [labor],
   );
 
+  const setIsEditingAttendance = labourState.setIsEditingAttendance;
   const changeDate = useCallback(
     (days: number) => {
       const nextDate = stepSiteDate(selectedDate, days, getTodayLocalDateStr());
       if (nextDate !== selectedDate) {
         setSelectedDate(nextDate);
-        labourState.setIsEditingAttendance(false);
+        setIsEditingAttendance(false);
       }
     },
-    [selectedDate, setSelectedDate, labourState],
+    [selectedDate, setSelectedDate, setIsEditingAttendance],
   );
 
   const selectDateAndResetEdit = useCallback(
     (d: string) => {
       setSelectedDate(d);
-      labourState.setIsEditingAttendance(false);
+      setIsEditingAttendance(false);
     },
-    [setSelectedDate, labourState],
+    [setSelectedDate, setIsEditingAttendance],
   );
 
   const handleBack = useCallback(() => {

@@ -7,7 +7,7 @@ import {
   mergeCustomWorkPresets,
 } from '@/lib/laborShifts';
 import { dataSync } from '@/lib/dataSync';
-import { invalidateRequestCache } from '@/lib/requestCache';
+import { dedupeInFlight, invalidateRequestCache } from '@/lib/requestCache';
 import { resolveUserId } from '@/lib/supabaseHelpers';
 import { getMostRecentSiteLabor } from './siteLaborQueries';
 
@@ -38,7 +38,9 @@ export async function getSiteWageRates(
 
   if (shouldFetchOnline) {
     try {
-      const recent = await getMostRecentSiteLabor(siteId);
+      const recent = await dedupeInFlight(currentUserId, cacheKey, () =>
+        getMostRecentSiteLabor(siteId),
+      );
       if (recent) {
         const rates: Record<string, number> = {};
         WORKER_ROLES.forEach((role) => {

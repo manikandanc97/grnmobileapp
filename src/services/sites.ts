@@ -132,6 +132,9 @@ export async function createSite(params: CreateSiteParams, userId?: string): Pro
     if (error) throw error;
 
     if (currentUserId) {
+      bumpMutationEpoch(currentUserId, 'sites');
+      invalidateRequestCache('sites_', currentUserId);
+      invalidateRequestCache(`site_${data.id}`, currentUserId);
       const cached = await offlineStorage.get<SiteRow[]>(currentUserId, 'sites_list');
       const currentList = cached?.data || [];
       const updatedList = [data, ...currentList.filter((s) => s.id !== data.id)];
@@ -259,6 +262,9 @@ export async function updateSite(
   }
 
   if (currentUserId) {
+    bumpMutationEpoch(currentUserId, 'sites');
+    invalidateRequestCache('sites_', currentUserId);
+    invalidateRequestCache(`site_${id}`, currentUserId);
     await offlineStorage.set(currentUserId, `site_${id}`, data);
     const listCached = await offlineStorage.get<SiteRow[]>(currentUserId, 'sites_list');
     if (listCached) {

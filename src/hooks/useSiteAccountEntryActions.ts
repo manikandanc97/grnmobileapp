@@ -22,6 +22,8 @@ export function useSiteAccountEntryActions(params: {
   setSelectedDate: (date: string) => void;
   labor: SiteLaborDailyRow | null;
   laborLoading: boolean;
+  laborEnabled?: boolean;
+  onRequestLaborEdit?: () => void;
   setIsEditingAttendance: (val: boolean) => void;
   onOpenLabourModal: (workKey?: string) => void;
 }) {
@@ -33,6 +35,8 @@ export function useSiteAccountEntryActions(params: {
     setSelectedDate,
     labor,
     laborLoading,
+    laborEnabled = true,
+    onRequestLaborEdit,
     setIsEditingAttendance,
     onOpenLabourModal,
   } = params;
@@ -48,15 +52,20 @@ export function useSiteAccountEntryActions(params: {
   const [accountEntryToDelete, setAccountEntryToDelete] = useState<UnifiedLedgerItem | null>(null);
   const [settlementToReverse, setSettlementToReverse] = useState<WeeklyLabourSettlementRow | null>(null);
   const pendingLabourEditRef = useRef<{ date: string; workKey?: string } | null>(null);
+  const latestLabourStateRef = useRef({ selectedDate, labor, laborLoading });
+
+  useEffect(() => {
+    latestLabourStateRef.current = { selectedDate, labor, laborLoading };
+  }, [selectedDate, labor, laborLoading]);
 
   useEffect(() => {
     const pending = pendingLabourEditRef.current;
     if (!pending) return;
-    if (selectedDate !== pending.date || laborLoading) return;
+    if (!laborEnabled || selectedDate !== pending.date || laborLoading) return;
     if (labor && labor.work_date !== pending.date) return;
     pendingLabourEditRef.current = null;
     onOpenLabourModal(pending.workKey);
-  }, [selectedDate, laborLoading, labor, onOpenLabourModal]);
+  }, [laborEnabled, selectedDate, laborLoading, labor, onOpenLabourModal]);
 
   const handleEditEntry = useCallback(
     (entry: UnifiedLedgerItem) => {
@@ -71,12 +80,18 @@ export function useSiteAccountEntryActions(params: {
         return;
       }
       if (entry.source === 'site_labor_daily') {
-        const targetDate = entry.date || selectedDate;
+        const {
+          selectedDate: currentSelectedDate,
+          labor: currentLabor,
+          laborLoading: currentLaborLoading,
+        } = latestLabourStateRef.current;
+        const targetDate = entry.date || currentSelectedDate;
         setIsEditingAttendance(false);
         if (
-          targetDate === selectedDate &&
-          !laborLoading &&
-          (!labor || labor.work_date === targetDate)
+          laborEnabled &&
+          targetDate === currentSelectedDate &&
+          !currentLaborLoading &&
+          (!currentLabor || currentLabor.work_date === targetDate)
         ) {
           onOpenLabourModal(entry.labourMeta?.workKey);
         } else {
@@ -84,6 +99,7 @@ export function useSiteAccountEntryActions(params: {
             date: targetDate,
             workKey: entry.labourMeta?.workKey,
           };
+          onRequestLaborEdit?.();
           setSelectedDate(targetDate);
         }
         return;
@@ -114,10 +130,9 @@ export function useSiteAccountEntryActions(params: {
       site,
       settlements,
       allocatedAdvanceIds,
-      selectedDate,
+      laborEnabled,
+      onRequestLaborEdit,
       setSelectedDate,
-      labor,
-      laborLoading,
       setIsEditingAttendance,
       onOpenLabourModal,
     ],

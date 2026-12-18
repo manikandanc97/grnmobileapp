@@ -1,13 +1,17 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   getSiteAccountLedgerPage,
+  getSiteAccountSummary,
   type SiteAccountLedgerCursor,
+  type SiteAccountLedgerPageResult,
   type SiteAccountSummary,
   type UnifiedLedgerItem,
 } from '@/services/siteAccounts';
 import type { WeeklyLabourSettlementRow } from '@/types/database';
 import type { FilteredLedgerSummary } from '@/lib/siteAccountsLedger';
 import { dataSync } from '@/lib/dataSync';
+import { peekShortTtl } from '@/lib/requestCache';
+import { offlineStorage } from '@/services/offlineStorage';
 import { useAuth } from '@/providers/AuthProvider';
 import { toast } from '@/lib/toast';
 import { useSiteAccountFilters } from '@/hooks/accounts/useSiteAccountFilters';
@@ -15,23 +19,97 @@ import { useSiteAccountActions } from '@/hooks/accounts/useSiteAccountActions';
 
 export const ACCOUNTS_PAGE_SIZE = 25;
 
-export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAGE_SIZE) {
+function peekCachedAccounts(
+  userId: string | null | undefined,
+  siteId: string,
+  pageSize: number,
+  summaryOnly: boolean,
+  filtersAreActive: boolean,
+): {
+  summary: SiteAccountSummary | null;
+  page: Partial<SiteAccountLedgerPageResult> | null;
+  cachedAt: string | null;
+} | null {
+  if (!userId || !siteId) return null;
+
+  const summaryTtl = peekShortTtl<SiteAccountSummary>(userId, `site_accounts_summary_${siteId}`);
+  const summaryMem = offlineStorage.getMemory<SiteAccountSummary>(
+    userId,
+    `accounts_summary_${siteId}`,
+  );
+  const resolvedSummary =
+    summaryTtl ?? (summaryMem?.ownerId === userId ? summaryMem.data : null) ?? null;
+
+  let resolvedPage: Partial<SiteAccountLedgerPageResult> | null = null;
+  if (!summaryOnly && !filtersAreActive) {
+    const pageMem = offlineStorage.getMemory<Partial<SiteAccountLedgerPageResult>>(
+      userId,
+      `accounts_ledger_page1_${siteId}`,
+    );
+    if (pageMem?.ownerId === userId && Array.isArray(pageMem.data?.entries)) {
+      resolvedPage = {
+        ...pageMem.data,
+        cachedAt: pageMem.cachedAt,
+      };
+    }
+  }
+
+  if (!resolvedSummary && !resolvedPage) return null;
+
+  return {
+    summary: resolvedPage?.summary ?? resolvedSummary,
+    page: resolvedPage,
+    cachedAt:
+      resolvedPage?.cachedAt ??
+      (summaryMem?.ownerId === userId ? summaryMem.cachedAt : null) ??
+      null,
+  };
+}
+
+export function useSiteAccounts(
+  siteId?: string,
+  pageSize: number = ACCOUNTS_PAGE_SIZE,
+  options?: { summaryOnly?: boolean },
+) {
+  const summaryOnly = options?.summaryOnly ?? false;
   const { userId } = useAuth();
-  const [entries, setEntries] = useState<UnifiedLedgerItem[]>([]);
-  const [nextCursor, setNextCursor] = useState<SiteAccountLedgerCursor | null>(null);
-  const [hasMore, setHasMore] = useState(false);
-  const [matchingCount, setMatchingCount] = useState(0);
-  const [allEntriesCount, setAllEntriesCount] = useState(0);
+  const normalizedSiteId = siteId?.trim() ?? '';
+
+  const initialCache = peekCachedAccounts(userId, normalizedSiteId, pageSize, summaryOnly, false);
+
+  const [entries, setEntries] = useState<UnifiedLedgerItem[]>(
+    () => initialCache?.page?.entries ?? [],
+  );
+  const [nextCursor, setNextCursor] = useState<SiteAccountLedgerCursor | null>(
+    () => initialCache?.page?.nextCursor ?? null,
+  );
+  const [hasMore, setHasMore] = useState(() => Boolean(initialCache?.page?.hasMore));
+  const [matchingCount, setMatchingCount] = useState(
+    () => initialCache?.page?.matchingCount ?? 0,
+  );
+  const [allEntriesCount, setAllEntriesCount] = useState(
+    () => initialCache?.page?.matchingCount ?? 0,
+  );
   const [serverFilteredSummary, setServerFilteredSummary] = useState<FilteredLedgerSummary | null>(null);
-  const [summary, setSummary] = useState<SiteAccountSummary | null>(null);
-  const [settlements, setSettlements] = useState<WeeklyLabourSettlementRow[]>([]);
-  const [allocatedAdvanceIdList, setAllocatedAdvanceIdList] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [summary, setSummary] = useState<SiteAccountSummary | null>(
+    () => initialCache?.summary ?? null,
+  );
+  const [settlements, setSettlements] = useState<WeeklyLabourSettlementRow[]>(
+    () => initialCache?.page?.settlements ?? [],
+  );
+  const [allocatedAdvanceIdList, setAllocatedAdvanceIdList] = useState<string[]>(
+    () => initialCache?.page?.allocatedAdvanceIds ?? [],
+  );
+  const [loading, setLoading] = useState(() => {
+    if (!normalizedSiteId) return false;
+    if (summaryOnly) return !initialCache?.summary;
+    return !initialCache?.page && !initialCache?.summary;
+  });
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isCached, setIsCached] = useState(false);
-  const [cachedAt, setCachedAt] = useState<string | null>(null);
+  const [isCached, setIsCached] = useState(() => Boolean(initialCache));
+  const [cachedAt, setCachedAt] = useState<string | null>(() => initialCache?.cachedAt ?? null);
 
   const {
     searchQuery,
@@ -51,6 +129,8 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
   const mountedRef = useRef(true);
   const requestVersionRef = useRef(0);
   const loadingMoreRef = useRef(false);
+  const lastScopeRef = useRef(`${userId ?? ''}::${normalizedSiteId}`);
+  const hasLoadedLedgerForSiteRef = useRef(Boolean(initialCache?.page));
 
   useEffect(() => {
     mountedRef.current = true;
@@ -59,10 +139,8 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
     };
   }, []);
 
-  const normalizedSiteId = siteId?.trim() ?? '';
-
   const runFetch = useCallback(
-    async (options?: { forceRefresh?: boolean; isPullRefresh?: boolean }) => {
+    async (fetchOptions?: { forceRefresh?: boolean; isPullRefresh?: boolean }) => {
       if (!normalizedSiteId) {
         await Promise.resolve();
         if (mountedRef.current) {
@@ -85,11 +163,78 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
       const requestVersion = ++requestVersionRef.current;
       loadingMoreRef.current = false;
       setLoadingMore(false);
-      if (options?.isPullRefresh) {
+      const currentScope = `${userId ?? ''}::${normalizedSiteId}`;
+      if (lastScopeRef.current !== currentScope) {
+        lastScopeRef.current = currentScope;
+        const cached = peekCachedAccounts(
+          userId,
+          normalizedSiteId,
+          pageSize,
+          summaryOnly,
+          filtersAreActive,
+        );
+        hasLoadedLedgerForSiteRef.current = Boolean(cached?.page);
+        setEntries(cached?.page?.entries ?? []);
+        setNextCursor(cached?.page?.nextCursor ?? null);
+        setHasMore(cached?.page?.hasMore ?? false);
+        setMatchingCount(cached?.page?.matchingCount ?? 0);
+        setAllEntriesCount(cached?.page?.matchingCount ?? 0);
+        setServerFilteredSummary(null);
+        setSummary(cached?.summary ?? null);
+        setSettlements(cached?.page?.settlements ?? []);
+        setAllocatedAdvanceIdList(cached?.page?.allocatedAdvanceIds ?? []);
+        setIsCached(Boolean(cached));
+        setCachedAt(cached?.cachedAt ?? null);
+        setError(null);
+        setLoading(summaryOnly ? !cached?.summary : !cached?.page && !cached?.summary);
+      } else if (!summaryOnly && !hasLoadedLedgerForSiteRef.current && !fetchOptions?.isPullRefresh) {
+        const cached = peekCachedAccounts(
+          userId,
+          normalizedSiteId,
+          pageSize,
+          false,
+          filtersAreActive,
+        );
+        if (cached?.page) {
+          hasLoadedLedgerForSiteRef.current = true;
+          setEntries(cached.page.entries ?? []);
+          setNextCursor(cached.page.nextCursor ?? null);
+          setHasMore(Boolean(cached.page.hasMore));
+          setMatchingCount(cached.page.matchingCount ?? 0);
+          setAllEntriesCount(cached.page.matchingCount ?? 0);
+          if (cached.summary) setSummary(cached.summary);
+          setSettlements(cached.page.settlements ?? []);
+          setAllocatedAdvanceIdList(cached.page.allocatedAdvanceIds ?? []);
+          setIsCached(true);
+          setCachedAt(cached.cachedAt);
+          setLoading(false);
+        } else {
+          setLoading(true);
+        }
+      }
+      if (fetchOptions?.isPullRefresh) {
         setRefreshing(true);
       }
 
       try {
+        if (summaryOnly) {
+          const result = await getSiteAccountSummary({
+            siteId: normalizedSiteId,
+            userId: userId ?? undefined,
+            forceRefresh: fetchOptions?.forceRefresh,
+          });
+
+          if (!mountedRef.current || requestVersion !== requestVersionRef.current) {
+            return;
+          }
+
+          setSummary(result.summary);
+          setIsCached(result.isCached);
+          setCachedAt(result.cachedAt);
+          setError(null);
+          return;
+        }
+
         const result = await getSiteAccountLedgerPage({
           siteId: normalizedSiteId,
           userId: userId ?? undefined,
@@ -101,13 +246,14 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
           cursor: null,
           limit: pageSize,
           includeSummary: true,
-          forceRefresh: options?.forceRefresh,
+          forceRefresh: fetchOptions?.forceRefresh,
         });
 
         if (!mountedRef.current || requestVersion !== requestVersionRef.current) {
           return;
         }
 
+        hasLoadedLedgerForSiteRef.current = true;
         setEntries(result.entries);
         setNextCursor(result.nextCursor);
         setHasMore(result.hasMore);
@@ -141,6 +287,7 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
     [
       normalizedSiteId,
       userId,
+      summaryOnly,
       debouncedQuery,
       transactionType,
       dateRange,

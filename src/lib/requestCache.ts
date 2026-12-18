@@ -105,6 +105,23 @@ export function dedupeInFlight<T>(
 }
 
 /**
+ * Synchronously peek at a fresh short-TTL cached entry for this user without
+ * triggering a network fetch. Returns undefined if missing, expired, or owned
+ * by a different user.
+ */
+export function peekShortTtl<T>(userId: string, key: string): T | undefined {
+  if (!userId) return undefined;
+  const scopedKey = buildScopedKey(userId, key);
+  const entry = ttlCache.get(scopedKey) as TtlEntry<T> | undefined;
+  if (!entry) return undefined;
+  if (entry.userId !== userId || Date.now() >= entry.expiresAt) {
+    ttlCache.delete(scopedKey);
+    return undefined;
+  }
+  return entry.value;
+}
+
+/**
  * Return a short-lived cached result if still fresh for this user, otherwise
  * deduplicate and execute the fetcher.
  */
@@ -140,6 +157,25 @@ export function getWithShortTtl<T>(
       });
     }
     return result;
+  });
+}
+
+/**
+ * Seed a short-TTL cache entry directly (e.g., from a paginated list fetch)
+ * for an authenticated user without triggering an extra network request.
+ */
+export function primeShortTtl<T>(
+  userId: string,
+  key: string,
+  value: T,
+  ttlMs: number,
+): void {
+  if (!userId || ttlMs <= 0) return;
+  const scopedKey = buildScopedKey(userId, key);
+  setTtlEntry(scopedKey, {
+    value,
+    expiresAt: Date.now() + ttlMs,
+    userId,
   });
 }
 

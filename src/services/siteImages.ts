@@ -22,6 +22,7 @@ export {
   clearAllCachedSignedUrls,
   getCachedSiteCoverImageUrl,
   getSiteCoverImageUrl,
+  invalidateCachedSignedUrl,
   pickAndCompressSiteImage,
 };
 export type { PreparedSiteImage };

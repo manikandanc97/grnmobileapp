@@ -43,6 +43,7 @@ interface UseWeeklySalaryActionsParams {
   loadWeeklyData: (options?: { silent?: boolean }) => Promise<void>;
   onCloseExportSheet: () => void;
   mountedRef: { current: boolean };
+  canAuthorizePayment?: boolean;
 }
 
 export function useWeeklySalaryActions({
@@ -62,6 +63,7 @@ export function useWeeklySalaryActions({
   loadWeeklyData,
   onCloseExportSheet,
   mountedRef,
+  canAuthorizePayment = true,
 }: UseWeeklySalaryActionsParams) {
   const exportingRef = useRef(false);
   const payingRef = useRef(false);
@@ -72,13 +74,14 @@ export function useWeeklySalaryActions({
   const [paying, setPaying] = useState(false);
 
   const handleOpenConfirmSheet = useCallback(() => {
-    if (eligibleWorkGroups.length === 0 || payableTotal <= 0 || paying) return;
+    if (!canAuthorizePayment || eligibleWorkGroups.length === 0 || payableTotal <= 0 || paying) return;
     setConfirmIdempotencyKey(`wls_${generateUUID()}`);
     setConfirmSheetOpen(true);
-  }, [eligibleWorkGroups.length, payableTotal, paying]);
+  }, [canAuthorizePayment, eligibleWorkGroups.length, payableTotal, paying]);
 
   const handleConfirmPayment = useCallback(async () => {
     if (
+      !canAuthorizePayment ||
       payingRef.current ||
       paying ||
       !siteId ||
@@ -166,6 +169,7 @@ export function useWeeklySalaryActions({
       if (mountedRef.current) setPaying(false);
     }
   }, [
+    canAuthorizePayment,
     paying,
     siteId,
     siteName,

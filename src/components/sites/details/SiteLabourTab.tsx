@@ -77,7 +77,7 @@ function LabourRow({ icon, title, subtitle, count, amount }: LabourRowProps) {
   );
 }
 
-export function SiteLabourTab({
+export const SiteLabourTab = React.memo(function SiteLabourTab({
   selectedDate,
   labor,
   laborLoading,
@@ -215,4 +215,4 @@ export function SiteLabourTab({
       )}
     </View>
   );
-}
+});

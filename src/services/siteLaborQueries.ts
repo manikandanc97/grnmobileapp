@@ -3,7 +3,7 @@ import { Database } from '@/types/database';
 import { offlineStorage } from './offlineStorage';
 import { networkStatus } from './networkStatus';
 import { dataSync } from '@/lib/dataSync';
-import { dedupeInFlight, fetchAllSupabasePages, getWithShortTtl } from '@/lib/requestCache';
+import { fetchAllSupabasePages, getWithShortTtl } from '@/lib/requestCache';
 import { resolveUserId } from '@/lib/supabaseHelpers';
 
 export const SITE_LABOR_COLUMNS =
@@ -70,55 +70,61 @@ export async function getSiteLaborByDate(
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
-    return dedupeInFlight(currentUserId, cacheKey, async () => {
-      try {
-        const { data, error } = await supabase
-          .from('site_labor_daily')
-          .select(SITE_LABOR_COLUMNS)
-          .eq('site_id', siteId)
-          .eq('work_date', dateStr)
-          .maybeSingle();
+    return getWithShortTtl(
+      currentUserId,
+      cacheKey,
+      10_000,
+      async () => {
+        try {
+          const { data, error } = await supabase
+            .from('site_labor_daily')
+            .select(SITE_LABOR_COLUMNS)
+            .eq('site_id', siteId)
+            .eq('work_date', dateStr)
+            .maybeSingle();
 
-        if (error) {
-          throw error;
-        }
-        if (!data) {
-          // Record doesn't exist on server. Return local draft if user edited offline, else null
-          return (localData as SiteLaborDailyRow) || null;
-        }
+          if (error) {
+            throw error;
+          }
+          if (!data) {
+            // Record doesn't exist on server. Return local draft if user edited offline, else null
+            return (localData as SiteLaborDailyRow) || null;
+          }
 
-        if (currentUserId) {
-          await offlineStorage.set(currentUserId, cacheKey, data);
-        }
+          if (currentUserId) {
+            await offlineStorage.set(currentUserId, cacheKey, data);
+          }
 
-        return {
-          ...localData,
-          ...data,
-          painter_count: data.painter_count ?? localData?.painter_count ?? 0,
-          painter_rate: data.painter_rate ?? localData?.painter_rate ?? 0,
-          carpenter_count: data.carpenter_count ?? localData?.carpenter_count ?? 0,
-          carpenter_rate: data.carpenter_rate ?? localData?.carpenter_rate ?? 0,
-          plumber_count: data.plumber_count ?? localData?.plumber_count ?? 0,
-          plumber_rate: data.plumber_rate ?? localData?.plumber_rate ?? 0,
-          electrician_count: data.electrician_count ?? localData?.electrician_count ?? 0,
-          electrician_rate: data.electrician_rate ?? localData?.electrician_rate ?? 0,
-          bar_bender_count: data.bar_bender_count ?? localData?.bar_bender_count ?? 0,
-          bar_bender_rate: data.bar_bender_rate ?? localData?.bar_bender_rate ?? 0,
-          welder_count: data.welder_count ?? localData?.welder_count ?? 0,
-          welder_rate: data.welder_rate ?? localData?.welder_rate ?? 0,
-          flooring_count: data.flooring_count ?? localData?.flooring_count ?? 0,
-          flooring_rate: data.flooring_rate ?? localData?.flooring_rate ?? 0,
-        };
-      } catch (err: any) {
-        if (__DEV__) {
-          console.warn('[siteLabor] Error fetching from remote, checking cache:', err);
+          return {
+            ...localData,
+            ...data,
+            painter_count: data.painter_count ?? localData?.painter_count ?? 0,
+            painter_rate: data.painter_rate ?? localData?.painter_rate ?? 0,
+            carpenter_count: data.carpenter_count ?? localData?.carpenter_count ?? 0,
+            carpenter_rate: data.carpenter_rate ?? localData?.carpenter_rate ?? 0,
+            plumber_count: data.plumber_count ?? localData?.plumber_count ?? 0,
+            plumber_rate: data.plumber_rate ?? localData?.plumber_rate ?? 0,
+            electrician_count: data.electrician_count ?? localData?.electrician_count ?? 0,
+            electrician_rate: data.electrician_rate ?? localData?.electrician_rate ?? 0,
+            bar_bender_count: data.bar_bender_count ?? localData?.bar_bender_count ?? 0,
+            bar_bender_rate: data.bar_bender_rate ?? localData?.bar_bender_rate ?? 0,
+            welder_count: data.welder_count ?? localData?.welder_count ?? 0,
+            welder_rate: data.welder_rate ?? localData?.welder_rate ?? 0,
+            flooring_count: data.flooring_count ?? localData?.flooring_count ?? 0,
+            flooring_rate: data.flooring_rate ?? localData?.flooring_rate ?? 0,
+          };
+        } catch (err: any) {
+          if (__DEV__) {
+            console.warn('[siteLabor] Error fetching from remote, checking cache:', err);
+          }
+          if (localData) {
+            return localData as SiteLaborDailyRow;
+          }
+          throw err;
         }
-        if (localData) {
-          return localData as SiteLaborDailyRow;
-        }
-        throw err;
-      }
-    });
+      },
+      dataSync.isStale('site_labor'),
+    );
   }
 
   // Offline: return local data
@@ -242,12 +248,9 @@ export async function getMostRecentSiteLabor(siteId: string): Promise<SiteLaborD
     .eq('site_id', siteId)
     .order('work_date', { ascending: false })
     .limit(1)
-    .single();
+    .maybeSingle();
 
   if (error) {
-    if (error.code === 'PGRST116') {
-      return null;
-    }
     throw error;
   }
   if (!data) return null;

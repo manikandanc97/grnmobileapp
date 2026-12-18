@@ -1,6 +1,6 @@
 import { EntityActionMenu } from '@/components/actions/EntityActionMenu';
 import React from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, Platform } from 'react-native';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { MetadataItem } from '@/components/ui/MetadataItem';
 import { IconSizes } from '@/constants/theme';
@@ -19,7 +19,7 @@ interface SiteCardProps {
 export const SiteCard = React.memo(function SiteCard({ site, onPress, onEdit, onDelete }: SiteCardProps) {
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={Platform.OS === 'web' ? undefined : 'button'}
       accessibilityLabel={`Site ${site.name}, ${site.location}`}
       className="bg-surface border border-border rounded-card p-smd mb-smd shadow-sm active:bg-surface-muted active:opacity-90 active:scale-[0.985]"
       onPress={() => onPress?.(site)}

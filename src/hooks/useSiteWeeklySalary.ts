@@ -7,8 +7,15 @@ import {
 } from '@/services/weeklySalary';
 import type {
   ExpenseRow,
+  SiteSalarySettingRow,
   WeeklyLabourSettlementRow,
 } from '@/types/database';
+import { useAuth } from '@/providers/AuthProvider';
+import { offlineStorage } from '@/services/offlineStorage';
+import {
+  getWeeklySalarySnapshot,
+  setWeeklySalarySnapshot,
+} from '@/services/weeklySalaryCache';
 import {
   WEEKDAY_FULL_NAMES,
   computeWeeklyAdvanceDeductions,
@@ -49,28 +56,111 @@ export function useSiteWeeklySalary(params: {
     onExportAvailabilityChange,
   } = params;
 
+  const { userId } = useAuth();
   const mountedRef = useRef(true);
-  const hasLoadedOnceRef = useRef(false);
+  const requestVersionRef = useRef(0);
+  const activeScopeRef = useRef(`${userId ?? ''}::${siteId}`);
 
   const initialWeekSelection = useMemo(
     () => findCurrentWeekInMonthSystem(new Date(), getPresetWeekConfig('monday_saturday')),
     [],
   );
 
-  const [selectedYear, setSelectedYear] = useState<number>(initialWeekSelection.year);
-  const [selectedMonth, setSelectedMonth] = useState<number>(initialWeekSelection.monthIndex);
+  const initialMemoryHydration = (() => {
+    if (!userId || !siteId) return null;
+    const settingMem = offlineStorage.getMemory<SiteSalarySettingRow | null>(
+      userId,
+      `salary_setting_${siteId}`,
+    );
+    const laborMem = offlineStorage.getMemory<SiteLaborDailyRow[]>(
+      userId,
+      `labor_history_${siteId}`,
+    );
+    const advancesMem = offlineStorage.getMemory<ExpenseRow[]>(
+      userId,
+      `expenses_labour_advances_${siteId}`,
+    );
+    const settlementsMem = offlineStorage.getMemory<WeeklyLabourSettlementRow[]>(
+      userId,
+      `weekly_settlements_${siteId}`,
+    );
+
+    const cfg = settingMem?.data
+      ? {
+          weekPreset: settingMem.data.week_preset,
+          startWeekday: settingMem.data.start_weekday,
+          endWeekday: settingMem.data.end_weekday,
+        }
+      : getPresetWeekConfig('monday_saturday');
+    const targetWeek = findCurrentWeekInMonthSystem(new Date(), cfg);
+    const weeks = getWeeksForMonth(targetWeek.year, targetWeek.monthIndex, cfg);
+    const wk = weeks.find((w) => w.weekNumber === targetWeek.weekNumber) ?? weeks[0] ?? null;
+
+    const snapshot = wk
+      ? getWeeklySalarySnapshot({
+          userId,
+          siteId,
+          weekStart: wk.weekStartYmd,
+          weekEnd: wk.weekEndYmd,
+          weekPreset: cfg.weekPreset,
+          startWeekday: cfg.startWeekday,
+          endWeekday: cfg.endWeekday,
+        })
+      : null;
+
+    if (snapshot) {
+      return {
+        setting: snapshot.setting,
+        records: snapshot.records,
+        expenses: snapshot.expenses,
+        settlements: snapshot.settlements,
+        weekSelection: targetWeek,
+      };
+    }
+
+    if (
+      laborMem?.ownerId === userId &&
+      Array.isArray(laborMem.data) &&
+      advancesMem?.ownerId === userId &&
+      Array.isArray(advancesMem.data) &&
+      settlementsMem?.ownerId === userId &&
+      Array.isArray(settlementsMem.data)
+    ) {
+      return {
+        setting: settingMem?.ownerId === userId ? (settingMem.data ?? null) : null,
+        records: laborMem.data,
+        expenses: advancesMem.data,
+        settlements: settlementsMem.data,
+        weekSelection: targetWeek,
+      };
+    }
+
+    return null;
+  })();
+
+  const hasLoadedOnceRef = useRef(Boolean(initialMemoryHydration));
+
+  const [selectedYear, setSelectedYear] = useState<number>(
+    initialMemoryHydration?.weekSelection.year ?? initialWeekSelection.year,
+  );
+  const [selectedMonth, setSelectedMonth] = useState<number>(
+    initialMemoryHydration?.weekSelection.monthIndex ?? initialWeekSelection.monthIndex,
+  );
   const [selectedWeekNumber, setSelectedWeekNumber] = useState<number>(
-    initialWeekSelection.weekNumber,
+    initialMemoryHydration?.weekSelection.weekNumber ?? initialWeekSelection.weekNumber,
   );
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
-  const [records, setRecords] = useState<SiteLaborDailyRow[]>(cachedLaborHistory ?? []);
-  const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
-  const [settlements, setSettlements] = useState<WeeklyLabourSettlementRow[]>(
-    cachedSettlements ?? [],
+  const [records, setRecords] = useState<SiteLaborDailyRow[]>(
+    initialMemoryHydration?.records ?? cachedLaborHistory ?? [],
   );
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [expenses, setExpenses] = useState<ExpenseRow[]>(initialMemoryHydration?.expenses ?? []);
+  const [settlements, setSettlements] = useState<WeeklyLabourSettlementRow[]>(
+    initialMemoryHydration?.settlements ?? cachedSettlements ?? [],
+  );
+  const [hasLoadedOnce, setHasLoadedOnce] = useState<boolean>(Boolean(initialMemoryHydration));
+  const [hasFreshCalculation, setHasFreshCalculation] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(!initialMemoryHydration);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -142,23 +232,66 @@ export function useSiteWeeklySalary(params: {
   const fromDate = selectedWeek?.weekStartYmd || '';
   const toDate = selectedWeek?.weekEndYmd || '';
 
+  const fromDateRef = useRef(fromDate);
+  const toDateRef = useRef(toDate);
+  const activeConfigRef = useRef(activeConfig);
+  useEffect(() => {
+    fromDateRef.current = fromDate;
+    toDateRef.current = toDate;
+    activeConfigRef.current = activeConfig;
+  }, [fromDate, toDate, activeConfig]);
+
+  useEffect(() => {
+    if (initialMemoryHydration?.setting && !settingLoadedRef.current) {
+      applyInitialSetting(initialMemoryHydration.setting);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const nextScope = `${userId ?? ''}::${siteId}`;
+    if (activeScopeRef.current !== nextScope) {
+      activeScopeRef.current = nextScope;
+      settingLoadedRef.current = false;
+      salarySettingRef.current = null;
+      hasLoadedOnceRef.current = false;
+      setHasLoadedOnce(false);
+      setHasFreshCalculation(false);
+      setRecords(cachedLaborHistory ?? []);
+      setExpenses([]);
+      setSettlements(cachedSettlements ?? []);
+      setLoading(true);
+      setError(null);
+    }
+  }, [userId, siteId, cachedLaborHistory, cachedSettlements, settingLoadedRef, salarySettingRef]);
+
   const loadWeeklyData = useCallback(
     async (options?: { silent?: boolean }) => {
       if (!siteId) return;
-      if (!options?.silent) {
+      const scopeAtStart = `${userId ?? ''}::${siteId}`;
+      const requestVersion = ++requestVersionRef.current;
+      if (!options?.silent && !hasLoadedOnceRef.current) {
         setLoading(true);
       }
       setError(null);
 
       try {
         const [setting, laborData, advanceExpenses, settlementList] = await Promise.all([
-          settingLoadedRef.current ? Promise.resolve(salarySettingRef.current) : getSiteSalarySetting(siteId),
-          getSiteLaborHistory(siteId),
-          getSiteLabourAdvanceExpenses(siteId),
-          getWeeklyLabourSettlements(siteId),
+          settingLoadedRef.current
+            ? Promise.resolve(salarySettingRef.current)
+            : getSiteSalarySetting(siteId, userId ?? undefined),
+          getSiteLaborHistory(siteId, undefined, undefined, userId ?? undefined),
+          getSiteLabourAdvanceExpenses(siteId, userId ?? undefined),
+          getWeeklyLabourSettlements(siteId, userId ?? undefined),
         ]);
 
-        if (!mountedRef.current) return;
+        if (
+          !mountedRef.current ||
+          requestVersion !== requestVersionRef.current ||
+          activeScopeRef.current !== scopeAtStart
+        ) {
+          return;
+        }
 
         applyInitialSetting(setting);
         setRecords(laborData);
@@ -166,17 +299,50 @@ export function useSiteWeeklySalary(params: {
         setSettlements(settlementList);
         hasLoadedOnceRef.current = true;
         setHasLoadedOnce(true);
+        setHasFreshCalculation(true);
+
+        if (userId && fromDateRef.current && toDateRef.current) {
+          const cfg = setting
+            ? {
+                weekPreset: setting.week_preset,
+                startWeekday: setting.start_weekday,
+                endWeekday: setting.end_weekday,
+              }
+            : activeConfigRef.current;
+          setWeeklySalarySnapshot({
+            userId,
+            siteId,
+            weekStart: fromDateRef.current,
+            weekEnd: toDateRef.current,
+            weekPreset: cfg.weekPreset,
+            startWeekday: cfg.startWeekday,
+            endWeekday: cfg.endWeekday,
+            setting,
+            records: laborData,
+            expenses: advanceExpenses,
+            settlements: settlementList,
+            cachedAt: new Date().toISOString(),
+          });
+        }
       } catch (err) {
-        if (mountedRef.current) {
+        if (
+          mountedRef.current &&
+          requestVersion === requestVersionRef.current &&
+          activeScopeRef.current === scopeAtStart
+        ) {
           setError(parseAppError(err, 'Failed to load weekly salary report.').message);
         }
       } finally {
-        if (mountedRef.current) {
+        if (
+          mountedRef.current &&
+          requestVersion === requestVersionRef.current &&
+          activeScopeRef.current === scopeAtStart
+        ) {
           setLoading(false);
         }
       }
     },
-    [siteId, settingLoadedRef, salarySettingRef, applyInitialSetting],
+    [siteId, userId, settingLoadedRef, salarySettingRef, applyInitialSetting],
   );
 
   useEffect(() => {
@@ -318,6 +484,7 @@ export function useSiteWeeklySalary(params: {
     loadWeeklyData,
     onCloseExportSheet,
     mountedRef,
+    canAuthorizePayment: hasFreshCalculation && !loading,
   });
 
   const salaryButtonState = useMemo(

@@ -96,7 +96,9 @@ interface SiteAccountsTabProps {
   onReverseSettlement?: (settlement: WeeklyLabourSettlementRow) => void;
 }
 
-export function SiteAccountsTab({
+const NOOP = () => {};
+
+export const SiteAccountsTab = React.memo(function SiteAccountsTab({
   siteId,
   siteName,
   siteLocation,
@@ -199,6 +201,10 @@ export function SiteAccountsTab({
     Keyboard.dismiss();
     setExportSheetVisible(true);
   }, []);
+
+  const handleCloseFilterSheet = useCallback(() => setFilterSheetVisible(false), []);
+  const handleCloseExportSheetModal = useCallback(() => setExportSheetVisible(false), []);
+  const handleCloseDetailsSheet = useCallback(() => setDetailsEntry(null), []);
 
   const handleExport = useCallback(
     async (scope: SiteAccountsExportScope, format: ReportFormat) => {
@@ -490,7 +496,7 @@ export function SiteAccountsTab({
             cachedLaborHistory={cachedLaborHistory}
             cachedSettlements={memoizedSettlements}
             exportSheetVisible={weeklyExportSheetVisible}
-            onCloseExportSheet={onCloseWeeklyExportSheet ?? (() => {})}
+            onCloseExportSheet={onCloseWeeklyExportSheet ?? NOOP}
             onExportAvailabilityChange={onWeeklyExportAvailabilityChange}
             summaryHeaderComponent={renderSummaryHeader()}
             stickyHeaderComponent={stickyControlsNode}
@@ -498,43 +504,45 @@ export function SiteAccountsTab({
         </View>
       ) : null}
 
-      <SiteAccountsFilterSheet
-        visible={filterSheetVisible}
-        filters={filters}
-        onClose={() => setFilterSheetVisible(false)}
-        onApply={onApplyFilters}
-        onResetAll={onResetFilters}
-      />
+      {filterSheetVisible ? (
+        <SiteAccountsFilterSheet
+          visible={filterSheetVisible}
+          filters={filters}
+          onClose={handleCloseFilterSheet}
+          onApply={onApplyFilters}
+          onResetAll={onResetFilters}
+        />
+      ) : null}
 
-      <SiteAccountsExportSheet
-        visible={exportSheetVisible}
-        siteName={siteName}
-        hasActiveFilters={hasActiveFilters}
-        allCount={allEntriesCount ?? fullExportEntries.length}
-        filteredCount={totalEntriesCount}
-        exporting={exporting}
-        onClose={() => setExportSheetVisible(false)}
-        onExport={(scope, format) => void handleExport(scope, format)}
-      />
+      {exportSheetVisible ? (
+        <SiteAccountsExportSheet
+          visible={exportSheetVisible}
+          siteName={siteName}
+          hasActiveFilters={hasActiveFilters}
+          allCount={allEntriesCount ?? fullExportEntries.length}
+          filteredCount={totalEntriesCount}
+          exporting={exporting}
+          onClose={handleCloseExportSheetModal}
+          onExport={(scope, format) => void handleExport(scope, format)}
+        />
+      ) : null}
 
-      <SiteAccountEntryDetailsSheet
-        visible={Boolean(detailsEntry)}
-        item={detailsEntry}
-        siteName={siteName}
-        capabilities={
-          detailsEntry
-            ? getLedgerEntryCapabilities(detailsEntry, {
-                isSiteReadOnly,
-                settlements,
-                allocatedAdvanceIds,
-              })
-            : null
-        }
-        onClose={() => setDetailsEntry(null)}
-        onEdit={onEditEntry}
-        onDelete={onRequestDeleteEntry}
-        onReverseSettlement={onReverseSettlement}
-      />
+      {detailsEntry ? (
+        <SiteAccountEntryDetailsSheet
+          visible
+          item={detailsEntry}
+          siteName={siteName}
+          capabilities={getLedgerEntryCapabilities(detailsEntry, {
+            isSiteReadOnly,
+            settlements,
+            allocatedAdvanceIds,
+          })}
+          onClose={handleCloseDetailsSheet}
+          onEdit={onEditEntry}
+          onDelete={onRequestDeleteEntry}
+          onReverseSettlement={onReverseSettlement}
+        />
+      ) : null}
     </View>
   );
-}
+});

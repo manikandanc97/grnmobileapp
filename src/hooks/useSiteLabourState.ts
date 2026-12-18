@@ -35,6 +35,7 @@ import { useSiteLabourMutations } from '@/hooks/labor/useSiteLabourMutations';
 interface UseSiteLabourStateParams {
   siteId: string | undefined;
   siteName: string | undefined;
+  enabled?: boolean;
   labor: SiteLaborDailyRow | null | undefined;
   history?: SiteLaborDailyRow[];
   selectedDate: string;
@@ -49,6 +50,7 @@ interface UseSiteLabourStateParams {
 export function useSiteLabourState({
   siteId,
   siteName,
+  enabled = true,
   labor,
   history = [],
   selectedDate,
@@ -114,31 +116,42 @@ export function useSiteLabourState({
   const [showLabourModal, setShowLabourModal] = useState(false);
   const [initialLabourSnapshot, setInitialLabourSnapshot] = useState<string | null>(null);
 
+  const [savedCustomWorks, setSavedCustomWorks] = useState<CustomWorkPreset[]>([]);
+
   useEffect(() => {
     let cancelled = false;
-    if (siteId) {
+    if (enabled && siteId) {
       Promise.all([getRecentRates(), getSiteCustomWorks(siteId, userId)]).then(([res, savedWorks]) => {
         if (!cancelled) {
           setCachedRecentRates(res ?? null);
-          const historyPresets: CustomWorkPreset[] = [];
-          for (const row of history) {
-            for (const cw of readCustomWorkEntries(row)) {
-              historyPresets.push({ key: cw.key, name: cw.name, defaultRate: cw.rate });
-            }
-          }
-          if (labor) {
-            for (const cw of readCustomWorkEntries(labor)) {
-              historyPresets.push({ key: cw.key, name: cw.name, defaultRate: cw.rate });
-            }
-          }
-          setCustomWorkPresets(mergeCustomWorkPresets(savedWorks, historyPresets));
+          setSavedCustomWorks(savedWorks);
         }
       });
+    } else if (!siteId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCachedRecentRates(null);
+      setSavedCustomWorks([]);
     }
     return () => {
       cancelled = true;
     };
-  }, [siteId, userId, getRecentRates, history, labor, setCustomWorkPresets]);
+  }, [enabled, siteId, userId, getRecentRates]);
+
+  useEffect(() => {
+    if (!enabled || !siteId) return;
+    const historyPresets: CustomWorkPreset[] = [];
+    for (const row of history) {
+      for (const cw of readCustomWorkEntries(row)) {
+        historyPresets.push({ key: cw.key, name: cw.name, defaultRate: cw.rate });
+      }
+    }
+    if (labor) {
+      for (const cw of readCustomWorkEntries(labor)) {
+        historyPresets.push({ key: cw.key, name: cw.name, defaultRate: cw.rate });
+      }
+    }
+    setCustomWorkPresets(mergeCustomWorkPresets(savedCustomWorks, historyPresets));
+  }, [enabled, siteId, savedCustomWorks, history, labor, setCustomWorkPresets]);
 
   useEffect(() => {
     if (showLabourModal || isEditingAttendance) return;

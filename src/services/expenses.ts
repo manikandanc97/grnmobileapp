@@ -68,6 +68,18 @@ export async function upsertExpenseInOfflineCaches(
         await offlineStorage.set(userId, key, nextList);
       }),
     );
+    if (row.site_id) {
+      bumpMutationEpoch(userId, `weekly_salary_${row.site_id}`);
+      const advKey = `expenses_labour_advances_${row.site_id}`;
+      const advCached = await offlineStorage.get<ExpenseWithSite[]>(userId, advKey);
+      if (Array.isArray(advCached?.data)) {
+        const filtered = advCached.data.filter((e) => e.id !== row.id);
+        const nextAdv =
+          row.entry_kind === 'labour_advance' && !row.deleted_at ? [row, ...filtered] : filtered;
+        await offlineStorage.set(userId, advKey, nextAdv);
+      }
+      invalidateRequestCache(`weekly_salary_view_${userId}_${row.site_id}_`, userId);
+    }
   } catch {
     // Non-fatal cache sync error
   }
@@ -81,7 +93,14 @@ async function removeExpenseFromOfflineCaches(
   if (!userId || !id) return;
   try {
     await offlineStorage.remove(userId, `expense_${id}`);
-    const listKeys = ['expenses_all', ...(siteId ? [`expenses_${siteId}`] : [])];
+    const listKeys = [
+      'expenses_all',
+      ...(siteId ? [`expenses_${siteId}`, `expenses_labour_advances_${siteId}`] : []),
+    ];
+    if (siteId) {
+      bumpMutationEpoch(userId, `weekly_salary_${siteId}`);
+      invalidateRequestCache(`weekly_salary_view_${userId}_${siteId}_`, userId);
+    }
     await Promise.all(
       listKeys.map(async (key) => {
         const cached = await offlineStorage.get<ExpenseWithSite[]>(userId, key);

@@ -157,13 +157,8 @@ export const SiteAccountLedgerRow = React.memo(function SiteAccountLedgerRow({
     });
   }
 
-  const rowContent = (
-    <View
-      className={cn(
-        'flex-row items-center pl-smd pr-xs py-sm gap-smd min-h-14',
-        !isLastInGroup && 'border-b border-border-subtle',
-      )}
-    >
+  const mainRowContent = (
+    <>
       <View className={cn('w-9 h-9 rounded-sm items-center justify-center shrink-0', bgClass)}>
         {icon}
       </View>
@@ -193,49 +188,60 @@ export const SiteAccountLedgerRow = React.memo(function SiteAccountLedgerRow({
           </Text>
         ) : null}
       </View>
-
-      <EntityActionMenu
-        title={displayTitle}
-        subtitle={menuSubtitle}
-        compactTrigger
-        triggerIconColor={theme.textMuted}
-        accessibilityLabel={`Actions for ${displayTitle}`}
-        onViewDetails={
-          capabilities.canViewDetails && onViewDetails
-            ? () => onViewDetails(item)
-            : undefined
-        }
-        onEdit={
-          capabilities.canEdit && onEdit
-            ? () => onEdit(item)
-            : undefined
-        }
-        onDelete={
-          capabilities.canDelete && onDelete
-            ? () => onDelete(item)
-            : undefined
-        }
-        editLabel={capabilities.editLabel}
-        deleteLabel={capabilities.deleteLabel}
-        customActions={settlementActions}
-        readOnlyReason={capabilities.readOnlyReason}
-        testID={`ledger-entry-menu-${item.id}`}
-      />
-    </View>
+    </>
   );
 
-  if (canPressRow) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`View details for ${displayTitle}`}
-        onPress={handleRowPress}
-        className="bg-surface active:bg-surface-muted"
-      >
-        {rowContent}
-      </Pressable>
-    );
-  }
+  return (
+    <View
+      className={cn(
+        'flex-row items-center bg-surface',
+        !isLastInGroup && 'border-b border-border-subtle',
+      )}
+    >
+      {canPressRow ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`View details for ${displayTitle}`}
+          onPress={handleRowPress}
+          className="flex-1 min-w-0 flex-row items-center pl-smd py-sm gap-smd min-h-14 active:bg-surface-muted"
+        >
+          {mainRowContent}
+        </Pressable>
+      ) : (
+        <View className="flex-1 min-w-0 flex-row items-center pl-smd py-sm gap-smd min-h-14">
+          {mainRowContent}
+        </View>
+      )}
 
-  return <View className="bg-surface">{rowContent}</View>;
+      <View className="pl-smd pr-xs py-sm justify-center shrink-0">
+        <EntityActionMenu
+          title={displayTitle}
+          subtitle={menuSubtitle}
+          compactTrigger
+          triggerIconColor={theme.textMuted}
+          accessibilityLabel={`Actions for ${displayTitle}`}
+          onViewDetails={
+            capabilities.canViewDetails && onViewDetails
+              ? () => onViewDetails(item)
+              : undefined
+          }
+          onEdit={
+            capabilities.canEdit && onEdit
+              ? () => onEdit(item)
+              : undefined
+          }
+          onDelete={
+            capabilities.canDelete && onDelete
+              ? () => onDelete(item)
+              : undefined
+          }
+          editLabel={capabilities.editLabel}
+          deleteLabel={capabilities.deleteLabel}
+          customActions={settlementActions}
+          readOnlyReason={capabilities.readOnlyReason}
+          testID={`ledger-entry-menu-${item.id}`}
+        />
+      </View>
+    </View>
+  );
 });

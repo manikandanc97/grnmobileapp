@@ -30,6 +30,7 @@ import {
 } from '@/providers/notifications/notificationStateHelpers';
 import { useNotificationBanner } from '@/providers/notifications/useNotificationBanner';
 import { useNotificationSubscriptions } from '@/providers/notifications/useNotificationSubscriptions';
+import { onStartupContentReady } from '@/lib/startupReadiness';
 
 interface NotificationContextType {
   notifications: NotificationItem[];
@@ -61,6 +62,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [hasMore, setHasMore] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [subscriptionsReady, setSubscriptionsReady] = useState<boolean>(false);
 
   const { activeBanner, triggerBanner, dismissBanner, resetBanner } = useNotificationBanner();
 
@@ -198,24 +200,23 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
     if (!currentUserId) {
       setLoading(false);
+      setSubscriptionsReady(false);
       return;
     }
 
     setLoading(true);
-    let cancelled = false;
-    const rafId = requestAnimationFrame(() => {
-      if (!cancelled && activeUserIdRef.current === currentUserId) {
+    setSubscriptionsReady(false);
+    const cancelDeferred = onStartupContentReady(() => {
+      if (activeUserIdRef.current === currentUserId) {
+        setSubscriptionsReady(true);
         void loadNotifications(false, currentUserId);
       }
     });
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(rafId);
-    };
+    return cancelDeferred;
   }, [currentUserId, loadNotifications, resetBanner]);
 
   useNotificationSubscriptions({
-    currentUserId,
+    currentUserId: subscriptionsReady ? currentUserId : undefined,
     activeUserIdRef,
     upsertIncomingNotification,
     handleUpdateNotification,

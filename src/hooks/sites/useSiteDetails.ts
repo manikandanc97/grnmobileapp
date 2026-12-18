@@ -4,6 +4,8 @@ import { SiteItem } from '@/types/dashboard';
 import { SiteRow } from '@/types/database';
 import { getSiteById, transformSiteRow } from '@/services/sites';
 import { offlineStorage } from '@/services/offlineStorage';
+import { peekShortTtl } from '@/lib/requestCache';
+import type { SitesFetchResult } from '@/services/siteTransformers';
 import { dataSync } from '@/lib/dataSync';
 import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
@@ -20,6 +22,54 @@ export interface UseSiteDetailsResult {
   refetch: (isSilent?: boolean) => Promise<void>;
 }
 
+function hasRequiredSiteFields(row: SiteRow | null | undefined): row is SiteRow {
+  return Boolean(
+    row &&
+      typeof row.id === 'string' &&
+      row.id.trim().length > 0 &&
+      typeof row.name === 'string' &&
+      row.name.trim().length > 0 &&
+      typeof row.status === 'string' &&
+      row.status.trim().length > 0 &&
+      typeof row.created_at === 'string' &&
+      row.created_at.length > 0 &&
+      !row.deleted_at,
+  );
+}
+
+function resolveSiteFromMemoryCache(
+  userId: string | null | undefined,
+  id: string | undefined,
+): { data: SiteRow; cachedAt: string | null; fromList: boolean } | null {
+  if (!userId || !id) return null;
+
+  const direct = offlineStorage.getMemory<SiteRow>(userId, `site_${id}`);
+  if (
+    direct?.ownerId === userId &&
+    hasRequiredSiteFields(direct.data) &&
+    direct.data.id === id &&
+    direct.data.owner_id === userId
+  ) {
+    return { data: direct.data, cachedAt: direct.cachedAt, fromList: false };
+  }
+
+  const listTtl = peekShortTtl<SitesFetchResult>(userId, 'sites_list');
+  const ttlMatch = listTtl?.data?.find((s) => s.id === id);
+  if (hasRequiredSiteFields(ttlMatch) && ttlMatch.owner_id === userId) {
+    return { data: ttlMatch, cachedAt: listTtl?.cachedAt ?? null, fromList: true };
+  }
+
+  const listMem = offlineStorage.getMemory<SiteRow[]>(userId, 'sites_list');
+  if (listMem?.ownerId === userId && Array.isArray(listMem.data)) {
+    const match = listMem.data.find((s) => s.id === id);
+    if (hasRequiredSiteFields(match) && match.owner_id === userId) {
+      return { data: match, cachedAt: listMem.cachedAt, fromList: true };
+    }
+  }
+
+  return null;
+}
+
 export function useSiteDetails(
   id: string | undefined,
   options?: { enabled?: boolean },
@@ -28,14 +78,7 @@ export function useSiteDetails(
   const { userId } = useAuth();
   const { isOffline } = useNetworkStatus();
 
-  const initialMem = (() => {
-    if (!enabled || !userId || !id) return null;
-    const direct = offlineStorage.getMemory<SiteRow>(userId, `site_${id}`);
-    if (direct?.data) return direct;
-    const list = offlineStorage.getMemory<SiteRow[]>(userId, 'sites_list');
-    const match = list?.data?.find((s) => s.id === id);
-    return match ? { data: match, cachedAt: list!.cachedAt, ownerId: userId } : null;
-  })();
+  const initialMem = enabled ? resolveSiteFromMemoryCache(userId, id) : null;
 
   const [site, setSite] = useState<SiteItem | null>(() =>
     initialMem?.data ? transformSiteRow(initialMem.data) : null,
@@ -46,13 +89,14 @@ export function useSiteDetails(
   const [isCached, setIsCached] = useState<boolean>(Boolean(initialMem?.data));
   const [lastUpdated, setLastUpdated] = useState<string | null>(initialMem?.cachedAt ?? null);
 
-  const isFetchingRef = useRef(false);
+  const requestVersionRef = useRef(0);
+  const activeIdRef = useRef(id);
+  const activeScopeRef = useRef(`${userId ?? ''}::${id ?? ''}`);
   const isMountedRef = useRef(true);
   const hasSiteRef = useRef(Boolean(initialMem?.data));
 
   const loadDetail = useCallback(async (targetId: string, isSilent = false, forceRefresh = false) => {
-    if (isFetchingRef.current) return;
-    isFetchingRef.current = true;
+    const requestVersion = ++requestVersionRef.current;
 
     if (!isSilent && !hasSiteRef.current) {
       setLoading(true);
@@ -63,8 +107,12 @@ export function useSiteDetails(
       if (forceRefresh) {
         await networkStatus.refresh();
       }
-      const data = await getSiteById(targetId, userId);
-      if (isMountedRef.current) {
+      const data = await getSiteById(targetId, userId, forceRefresh);
+      if (
+        isMountedRef.current &&
+        requestVersion === requestVersionRef.current &&
+        activeIdRef.current === targetId
+      ) {
         if (!data) {
           setSite(null);
           setRawSite(null);
@@ -79,28 +127,47 @@ export function useSiteDetails(
         }
       }
     } catch (err) {
-      if (isMountedRef.current) {
+      if (
+        isMountedRef.current &&
+        requestVersion === requestVersionRef.current &&
+        activeIdRef.current === targetId
+      ) {
         const message = err instanceof Error ? err.message : 'Unable to load site details.';
         setError(message);
       }
     } finally {
-      if (isMountedRef.current) {
+      if (
+        isMountedRef.current &&
+        requestVersion === requestVersionRef.current &&
+        activeIdRef.current === targetId
+      ) {
         setLoading(false);
       }
-      isFetchingRef.current = false;
     }
   }, [userId]);
 
   useEffect(() => {
     if (!enabled || !id) return;
     isMountedRef.current = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadDetail(id);
+    const nextScope = `${userId ?? ''}::${id}`;
+    if (activeIdRef.current !== id || activeScopeRef.current !== nextScope) {
+      activeIdRef.current = id;
+      activeScopeRef.current = nextScope;
+      const mem = resolveSiteFromMemoryCache(userId, id);
+      setRawSite(mem?.data ?? null);
+      setSite(mem?.data ? transformSiteRow(mem.data) : null);
+      hasSiteRef.current = Boolean(mem?.data);
+      setIsCached(Boolean(mem?.data));
+      setLastUpdated(mem?.cachedAt ?? null);
+      setLoading(!mem?.data);
+      setError(null);
+    }
+    loadDetail(id, hasSiteRef.current);
     return () => {
       isMountedRef.current = false;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, enabled]);
+  }, [id, userId, enabled]);
 
   useEffect(() => {
     if (!enabled || !id) return;

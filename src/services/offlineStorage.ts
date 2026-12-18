@@ -191,6 +191,25 @@ export const offlineStorage = {
   },
 
   /**
+   * Synchronous L1 memory-only cache write with strict account boundary.
+   * Useful for seeding detail records from paginated list fetches without
+   * incurring AsyncStorage encryption writes for every item.
+   */
+  setMemory<T>(userId: string, key: string, data: T, ttlMs?: number): void {
+    if (!userId) return;
+    const storageKey = buildKey(userId, key);
+    const now = Date.now();
+    const record: CachedRecord<T> = {
+      data,
+      cachedAt: new Date(now).toISOString(),
+      ownerId: userId,
+      coverage: 'full',
+      ...(ttlMs && ttlMs > 0 ? { expiresAt: new Date(now + ttlMs).toISOString() } : {}),
+    };
+    touchMemoryEntry(storageKey, record);
+  },
+
+  /**
    * Synchronous L1 memory cache lookup with strict account boundary and expiry check.
    */
   getMemory<T>(userId: string, key: string, maxAgeMs?: number): CachedRecord<T> | null {

@@ -308,18 +308,26 @@ export const formatRelativeTime = (isoString?: string | null): string => {
   }
 };
 
+const humanDateFormatter = new Intl.DateTimeFormat('en-IN', {
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+});
+
+const displayDateFormatter = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+});
+
 /**
  * Formats a YYYY-MM-DD string as human-readable e.g. "03 Dec 2026".
  */
 export const formatDateHuman = (dateStr: string): string => {
   const [y, m, d] = dateStr.split('-').map(Number);
   if (!y || !m || !d) return dateStr;
-  const dateObj = new Date(y, m - 1, d);
-  return dateObj.toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  return humanDateFormatter.format(new Date(y, m - 1, d));
 };
 
 /**
@@ -330,10 +338,5 @@ export const formatDateDisplay = (dateStr: string): string => {
   if (dateStr === getYesterdayLocalDateStr()) return `Yesterday • ${formatDateHuman(dateStr)}`;
   const [y, m, d] = dateStr.split('-').map(Number);
   if (!y || !m || !d) return dateStr;
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', {
-    weekday: 'short',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  return displayDateFormatter.format(new Date(y, m - 1, d));
 };

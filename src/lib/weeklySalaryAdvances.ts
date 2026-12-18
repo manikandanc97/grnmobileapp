@@ -457,19 +457,25 @@ export function computeWeeklyAdvanceDeductions(params: {
         for (const w of monthWeeks) {
           if (!w.weekStartYmd || w.weekStartYmd >= weekStart) continue;
 
-          // Skip weeks already covered by a historical settlement
-          const settledWeek = findMatchingSettlement(
-            relevantSettlements,
-            siteId,
-            w.weekStartYmd,
-            w.weekEndYmd,
-            'all'
+          // Skip weeks already covered by a legacy whole-week ('all') settlement
+          const legacyAllSettled = relevantSettlements.some(
+            (s) =>
+              s.site_id === siteId &&
+              s.week_start === w.weekStartYmd &&
+              s.week_end === w.weekEndYmd &&
+              s.work_group === 'all',
           );
-          if (settledWeek) continue;
+          if (legacyAllSettled) continue;
 
           const hasLaborInWeek = w.dates.some((d) => recordByDate.has(d.ymd));
           if (!hasLaborInWeek) continue;
 
+          const wSettlementAlloc = getSameWeekSettlementAllocations(
+            relevantSettlements,
+            siteId,
+            w.weekStartYmd,
+            w.weekEndYmd,
+          );
           const wBreakdown = computeWeeklyWorkBreakdown(w.dates, recordByDate, 0);
           const simResult = allocateAdvancesForWorkGroups({
             workGroups: wBreakdown.workGroups,
@@ -477,6 +483,8 @@ export function computeWeeklyAdvanceDeductions(params: {
             consumedPaiseMap,
             weekEnd: w.weekEndYmd,
             selectedWorkGroup: 'all',
+            alreadyPaidByGroupPaise: wSettlementAlloc.paidByGroupPaise,
+            alreadyAdvByGroupPaise: wSettlementAlloc.advByGroupPaise,
           });
 
           for (const d of simResult.deductions) {

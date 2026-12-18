@@ -36,7 +36,7 @@ export interface AppTabsProps<T extends string = string> {
   testID?: string;
 }
 
-export function AppTabs<T extends string = string>({
+function AppTabsImpl<T extends string = string>({
   tabs,
   activeKey,
   onSelect,
@@ -75,25 +75,32 @@ export function AppTabs<T extends string = string>({
     scrollToActiveTab();
   }, [scrollToActiveTab]);
 
-  const handleTabLayout = (key: string, index: number) => (e: LayoutChangeEvent) => {
-    const { x, width } = e.nativeEvent.layout;
-    tabLayoutsRef.current[key] = { x, width };
+  const handleTabLayout = useCallback(
+    (key: string, index: number, e: LayoutChangeEvent) => {
+      const { x, width } = e.nativeEvent.layout;
+      const prev = tabLayoutsRef.current[key];
+      const changed = !prev || Math.abs(prev.x - x) > 0.5 || Math.abs(prev.width - width) > 0.5;
+      tabLayoutsRef.current[key] = { x, width };
 
-    if (hasSlidingIndicator) {
-      const nextXs = tabs.map((t, i) =>
-        i === index ? x : (tabLayoutsRef.current[t.key]?.x ?? 0),
-      );
-      const nextWidths = tabs.map((t, i) =>
-        i === index ? width : (tabLayoutsRef.current[t.key]?.width ?? 0),
-      );
-      equalTabXs.value = nextXs;
-      equalTabWidths.value = nextWidths;
-    }
+      if (hasSlidingIndicator && changed) {
+        const nextXs = tabs.map((t, i) =>
+          i === index ? x : (tabLayoutsRef.current[t.key]?.x ?? 0),
+        );
+        const nextWidths = tabs.map((t, i) =>
+          i === index ? width : (tabLayoutsRef.current[t.key]?.width ?? 0),
+        );
+        // eslint-disable-next-line react-hooks/immutability
+        equalTabXs.value = nextXs;
+        // eslint-disable-next-line react-hooks/immutability
+        equalTabWidths.value = nextWidths;
+      }
 
-    if (isScrollable && key === activeKey) {
-      scrollToActiveTab();
-    }
-  };
+      if (isScrollable && key === activeKey) {
+        scrollToActiveTab();
+      }
+    },
+    [hasSlidingIndicator, tabs, equalTabXs, equalTabWidths, isScrollable, activeKey, scrollToActiveTab],
+  );
 
   const indicatorAnimatedStyle = useAnimatedStyle(() => {
     if (!scrollProgress) {
@@ -134,7 +141,11 @@ export function AppTabs<T extends string = string>({
         accessibilityLabel={tab.accessibilityLabel ?? tab.label}
         accessibilityState={{ selected: isActive, disabled: isDisabled }}
         disabled={isDisabled}
-        onLayout={isScrollable || hasSlidingIndicator ? handleTabLayout(tab.key, index) : undefined}
+        onLayout={
+          isScrollable || hasSlidingIndicator
+            ? (e) => handleTabLayout(tab.key, index, e)
+            : undefined
+        }
         onPress={() => {
           if (!isDisabled) {
             onSelect(tab.key);
@@ -230,6 +241,8 @@ export function AppTabs<T extends string = string>({
     </View>
   );
 }
+
+export const AppTabs = React.memo(AppTabsImpl) as typeof AppTabsImpl;
 
 const styles = StyleSheet.create({
   container: {

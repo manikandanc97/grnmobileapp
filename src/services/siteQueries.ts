@@ -7,6 +7,8 @@ import {
   fetchAllSupabasePages,
   getMutationEpoch,
   getWithShortTtl,
+  peekShortTtl,
+  primeShortTtl,
 } from '@/lib/requestCache';
 import { offlineStorage } from './offlineStorage';
 import { resolveUserId as resolveCurrentUserId } from '@/lib/supabaseHelpers';
@@ -25,6 +27,22 @@ function buildIlikeOr(columns: string[], rawQuery: string): string | null {
   return columns.map((col) => `${col}.ilike.%${safe}%`).join(',');
 }
 
+function hasVerifiedSiteDetailFields(row: SiteRow | null | undefined, ownerId: string): row is SiteRow {
+  return Boolean(
+    row &&
+      row.owner_id === ownerId &&
+      typeof row.id === 'string' &&
+      row.id.trim().length > 0 &&
+      typeof row.name === 'string' &&
+      row.name.trim().length > 0 &&
+      typeof row.status === 'string' &&
+      row.status.trim().length > 0 &&
+      typeof row.created_at === 'string' &&
+      row.created_at.length > 0 &&
+      !row.deleted_at,
+  );
+}
+
 /**
  * Fetch a deterministic cursor-paginated page of active sites.
  */
@@ -34,7 +52,10 @@ export async function getSitesPage(params?: {
   limit?: number;
   statusFilter?: SiteStatusFilter;
   searchQuery?: string;
+  userId?: string;
 }): Promise<SitesPageResult> {
+  const currentUserId = params?.userId ?? (await resolveCurrentUserId().catch(() => ''));
+  const startEpoch = currentUserId ? getMutationEpoch(currentUserId, 'sites') : 0;
   const pageSize = Math.max(1, Math.min(params?.limit ?? 20, 100));
   const isFirstPage = !(params?.cursorCreatedAt && params?.cursorId);
   let query = supabase
@@ -75,6 +96,16 @@ export async function getSitesPage(params?: {
   const hasMore = rows.length > pageSize;
   const items = hasMore ? rows.slice(0, pageSize) : rows;
   const last = items[items.length - 1];
+
+  if (currentUserId && getMutationEpoch(currentUserId, 'sites') === startEpoch) {
+    for (const row of items) {
+      if (hasVerifiedSiteDetailFields(row, currentUserId)) {
+        offlineStorage.setMemory(currentUserId, `site_${row.id}`, row);
+        primeShortTtl(currentUserId, `site_${row.id}`, row, 10_000);
+      }
+    }
+  }
+
   return {
     items,
     hasMore,
@@ -180,6 +211,19 @@ export async function getSiteById(
   const isConnected = networkStatus.getNetworkState().isConnected;
 
   if (isConnected) {
+    if (!forceRefresh && !dataSync.isStale('sites') && currentUserId) {
+      const freshList = peekShortTtl<SitesFetchResult>(currentUserId, 'sites_list');
+      const listMatch = freshList?.data?.find((s) => s.id === id);
+      if (
+        listMatch &&
+        listMatch.owner_id === currentUserId &&
+        !listMatch.deleted_at &&
+        typeof listMatch.name === 'string' &&
+        listMatch.name.trim().length > 0
+      ) {
+        return listMatch;
+      }
+    }
     return getWithShortTtl(
       currentUserId,
       `site_${id}`,

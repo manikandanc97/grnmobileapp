@@ -148,6 +148,26 @@ export function setForceXChaChaFallbackForTesting(force: boolean): void {
   forceFallbackCipherForTesting = force;
 }
 
+function isWebDevOrTestMasterKeyFallbackAllowed(): boolean {
+  let isWeb = false;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const rn = require('react-native') as { Platform?: { OS?: string } };
+    isWeb = rn?.Platform?.OS === 'web';
+  } catch {
+    isWeb = false;
+  }
+  if (!isWeb) return false;
+  const isDev = typeof __DEV__ !== 'undefined' && __DEV__ === true;
+  const isIsolatedTestEnv =
+    typeof process !== 'undefined' &&
+    Boolean(
+      process.env?.EXPO_PUBLIC_SUPABASE_URL?.includes('cpyplqnjioamxudhaspn') ||
+        process.env?.E2E_TEST_OPT_IN === '1',
+    );
+  return isDev || isIsolatedTestEnv;
+}
+
 async function getOrCreateMasterKey(): Promise<Uint8Array> {
   if (cachedMasterKey) return cachedMasterKey;
   if (pendingMasterKeyLoad) return pendingMasterKeyLoad;
@@ -155,15 +175,38 @@ async function getOrCreateMasterKey(): Promise<Uint8Array> {
   pendingMasterKeyLoad = (async () => {
     const store = getSecureStore();
     if (store?.getItemAsync && store?.setItemAsync) {
-      const existingHex = await store.getItemAsync(MASTER_KEY_STORE_NAME);
-      if (existingHex && /^[0-9a-fA-F]{64}$/.test(existingHex)) {
-        cachedMasterKey = fromHex(existingHex);
-        return cachedMasterKey;
+      try {
+        const existingHex = await store.getItemAsync(MASTER_KEY_STORE_NAME);
+        if (existingHex && /^[0-9a-fA-F]{64}$/.test(existingHex)) {
+          cachedMasterKey = fromHex(existingHex);
+          return cachedMasterKey;
+        }
+        const generated = getSecureRandomBytes(32);
+        await store.setItemAsync(MASTER_KEY_STORE_NAME, toHex(generated));
+        cachedMasterKey = generated;
+        return generated;
+      } catch {
+        // SecureStore is unavailable or unsupported on this platform (e.g. Expo Web).
       }
-      const generated = getSecureRandomBytes(32);
-      await store.setItemAsync(MASTER_KEY_STORE_NAME, toHex(generated));
-      cachedMasterKey = generated;
-      return generated;
+    }
+    if (
+      isWebDevOrTestMasterKeyFallbackAllowed() &&
+      typeof window !== 'undefined' &&
+      typeof window.localStorage !== 'undefined'
+    ) {
+      try {
+        const existingHex = window.localStorage.getItem(MASTER_KEY_STORE_NAME);
+        if (existingHex && /^[0-9a-fA-F]{64}$/.test(existingHex)) {
+          cachedMasterKey = fromHex(existingHex);
+          return cachedMasterKey;
+        }
+        const generated = getSecureRandomBytes(32);
+        window.localStorage.setItem(MASTER_KEY_STORE_NAME, toHex(generated));
+        cachedMasterKey = generated;
+        return generated;
+      } catch {
+        // Ignore storage quota/access errors and fall back to ephemeral key.
+      }
     }
     const fallback = getSecureRandomBytes(32);
     cachedMasterKey = fallback;

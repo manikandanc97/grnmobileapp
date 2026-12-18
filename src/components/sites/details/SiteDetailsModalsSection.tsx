@@ -106,48 +106,67 @@ export function SiteDetailsModalsSection({
     }
   };
 
+  const hasAnyDialogOpen = Boolean(
+    accountEntryToDelete ||
+      labourState.roleToDelete ||
+      labourState.laborToDelete ||
+      siteActions.showConfirmDelete ||
+      siteActions.showDeleteSuccess ||
+      labourState.attendanceError ||
+      siteActions.deleteError ||
+      siteActions.showCompleteConfirm ||
+      showDatePickerModal ||
+      siteActions.photoSheetVisible ||
+      siteActions.showRemovePhotoConfirm ||
+      siteActions.photoPreviewVisible,
+  );
+
   return (
     <>
-      <SiteRatesModal
-        visible={labourState.showRatesModal}
-        siteName={site.name}
-        workerRates={labourState.workerRates}
-        isSaving={labourState.isSavingRates}
-        isSaveDisabled={!labourState.hasRatesChanges || !labourState.isRatesValid}
-        onChangeRate={(roleKey, val) =>
-          labourState.setWorkerRates((prev) => ({ ...prev, [roleKey]: val }))
-        }
-        onClose={labourState.handleCloseRatesModal}
-        onSave={labourState.handleSaveRates}
-      />
+      {labourState.showRatesModal ? (
+        <SiteRatesModal
+          visible={labourState.showRatesModal}
+          siteName={site.name}
+          workerRates={labourState.workerRates}
+          isSaving={labourState.isSavingRates}
+          isSaveDisabled={!labourState.hasRatesChanges || !labourState.isRatesValid}
+          onChangeRate={(roleKey, val) =>
+            labourState.setWorkerRates((prev) => ({ ...prev, [roleKey]: val }))
+          }
+          onClose={labourState.handleCloseRatesModal}
+          onSave={labourState.handleSaveRates}
+        />
+      ) : null}
 
-      <SiteLabourModal
-        visible={labourState.showLabourModal}
-        selectedDate={selectedDate}
-        siteName={site.name}
-        modalTrade={labourState.modalTrade}
-        modalShift={labourState.modalShift}
-        workerCounts={labourState.workerCounts}
-        workerShiftCounts={labourState.workerShiftCounts}
-        workerRates={labourState.workerRates}
-        customWorkPresets={labourState.customWorkPresets}
-        customWorkCounts={labourState.customWorkCounts}
-        customWorkShiftCounts={labourState.customWorkShiftCounts}
-        customWorkRates={labourState.customWorkRates}
-        rateEditorRoleKey={labourState.rateEditorRoleKey}
-        modalTotalWorkers={labourState.modalTotalWorkers}
-        modalTotalWages={labourState.modalTotalWages}
-        isSaving={labourState.isSavingAttendance}
-        isSaveDisabled={!labourState.hasLabourChanges}
-        onSelectTrade={labourState.setModalTrade}
-        onSelectShift={labourState.setModalShift}
-        onChangeWorkerCount={labourState.handleChangeWorkerCount}
-        onToggleRateEditor={labourState.setRateEditorRoleKey}
-        onChangeWorkerRate={labourState.handleChangeAnyWorkerRate}
-        onAddCustomWork={labourState.handleAddCustomWork}
-        onClose={labourState.handleCloseLabourModal}
-        onSave={labourState.handleSaveAttendance}
-      />
+      {labourState.showLabourModal ? (
+        <SiteLabourModal
+          visible={labourState.showLabourModal}
+          selectedDate={selectedDate}
+          siteName={site.name}
+          modalTrade={labourState.modalTrade}
+          modalShift={labourState.modalShift}
+          workerCounts={labourState.workerCounts}
+          workerShiftCounts={labourState.workerShiftCounts}
+          workerRates={labourState.workerRates}
+          customWorkPresets={labourState.customWorkPresets}
+          customWorkCounts={labourState.customWorkCounts}
+          customWorkShiftCounts={labourState.customWorkShiftCounts}
+          customWorkRates={labourState.customWorkRates}
+          rateEditorRoleKey={labourState.rateEditorRoleKey}
+          modalTotalWorkers={labourState.modalTotalWorkers}
+          modalTotalWages={labourState.modalTotalWages}
+          isSaving={labourState.isSavingAttendance}
+          isSaveDisabled={!labourState.hasLabourChanges}
+          onSelectTrade={labourState.setModalTrade}
+          onSelectShift={labourState.setModalShift}
+          onChangeWorkerCount={labourState.handleChangeWorkerCount}
+          onToggleRateEditor={labourState.setRateEditorRoleKey}
+          onChangeWorkerRate={labourState.handleChangeAnyWorkerRate}
+          onAddCustomWork={labourState.handleAddCustomWork}
+          onClose={labourState.handleCloseLabourModal}
+          onSave={labourState.handleSaveAttendance}
+        />
+      ) : null}
 
       <SiteQuickExpenseModal
         visible={expenseModalState.visible}
@@ -169,77 +188,77 @@ export function SiteDetailsModalsSection({
         onSaved={refetchBudget}
       />
 
-      <ConfirmDeleteDialog
-        visible={Boolean(settlementToReverse)}
-        title="Delete Weekly Salary Entry?"
-        message={
-          settlementToReverse
-            ? `Delete the ${formatCurrency(settlementToReverse.net_paid)} weekly salary entry (${formatCompactWeekRangeLabel(settlementToReverse.week_start, settlementToReverse.week_end)})? This only removes the recorded payment in the app, not an actual bank or cash transfer. Linked advance allocations and remaining salary will be restored so you can record the payment again.`
-            : ''
-        }
-        confirmText="Delete Entry"
-        loading={isReversingSettlement}
-        onConfirm={handleConfirmReverseSettlement}
-        onCancel={() => {
-          if (!isReversingSettlement) onClearSettlementToReverse();
-        }}
-      />
+      {settlementToReverse ? (
+        <ConfirmDeleteDialog
+          visible
+          title="Delete Weekly Salary Entry?"
+          message={`Delete the ${formatCurrency(settlementToReverse.net_paid)} weekly salary entry (${formatCompactWeekRangeLabel(settlementToReverse.week_start, settlementToReverse.week_end)})? This only removes the recorded payment in the app, not an actual bank or cash transfer. Linked advance allocations and remaining salary will be restored so you can record the payment again.`}
+          confirmText="Delete Entry"
+          loading={isReversingSettlement}
+          onConfirm={handleConfirmReverseSettlement}
+          onCancel={() => {
+            if (!isReversingSettlement) onClearSettlementToReverse();
+          }}
+        />
+      ) : null}
 
-      <SiteDetailsDialogs
-        site={site}
-        selectedDate={selectedDate}
-        onSelectDate={onSelectDate}
-        materialToDelete={null}
-        isDeletingMaterial={false}
-        onConfirmDeleteMaterial={() => {}}
-        onCancelDeleteMaterial={() => {}}
-        expenseToDelete={null}
-        isDeletingExpense={false}
-        onConfirmDeleteExpense={() => {}}
-        onCancelDeleteExpense={() => {}}
-        accountEntryToDelete={accountEntryToDelete}
-        isDeletingAccountEntry={isDeletingAccountEntry}
-        onConfirmDeleteAccountEntry={handleConfirmDeleteAccountEntry}
-        onCancelDeleteAccountEntry={() => {
-          if (!isDeletingAccountEntry) onClearAccountEntryToDelete();
-        }}
-        roleToDelete={labourState.roleToDelete}
-        isDeletingRole={labourState.isDeletingRole}
-        onConfirmDeleteRole={labourState.handleConfirmDeleteRole}
-        onCancelDeleteRole={() => labourState.setRoleToDelete(null)}
-        laborToDelete={labourState.laborToDelete}
-        isDeletingLabor={labourState.isDeletingLabor}
-        onConfirmDeleteLabor={labourState.handleConfirmDeleteLabor}
-        onCancelDeleteLabor={() => labourState.setLaborToDelete(null)}
-        showConfirmDelete={siteActions.showConfirmDelete}
-        isDeletingSite={siteActions.isDeleting}
-        onConfirmDeleteSite={siteActions.handleDeleteConfirm}
-        onCancelDeleteSite={() => siteActions.setShowConfirmDelete(false)}
-        showDeleteSuccess={siteActions.showDeleteSuccess}
-        deletedSiteName={siteActions.deletedSiteName}
-        onCloseDeleteSuccess={siteActions.handleDeleteSuccessClose}
-        attendanceError={labourState.attendanceError}
-        onCloseAttendanceError={() => labourState.setAttendanceError(null)}
-        deleteError={siteActions.deleteError}
-        onCloseDeleteError={() => siteActions.setDeleteError(null)}
-        showCompleteConfirm={siteActions.showCompleteConfirm}
-        isUpdatingStatus={siteActions.isUpdatingStatus}
-        onCloseCompleteConfirm={() => siteActions.setShowCompleteConfirm(false)}
-        onConfirmCompleteSite={() => siteActions.handleToggleSiteStatus('Completed')}
-        showDatePickerModal={showDatePickerModal}
-        onCloseDatePicker={onCloseDatePicker}
-        photoSheetVisible={siteActions.photoSheetVisible}
-        onClosePhotoSheet={() => siteActions.setPhotoSheetVisible(false)}
-        onTakePhoto={() => siteActions.handleUploadPhoto('camera')}
-        onChooseGallery={() => siteActions.handleUploadPhoto('gallery')}
-        onRemovePhoto={siteActions.handleRemovePhoto}
-        showRemovePhotoConfirm={siteActions.showRemovePhotoConfirm}
-        isRemovingPhoto={siteActions.uploadingCover}
-        onConfirmRemovePhoto={siteActions.handleConfirmRemovePhoto}
-        onCancelRemovePhoto={() => siteActions.setShowRemovePhotoConfirm(false)}
-        photoPreviewVisible={siteActions.photoPreviewVisible}
-        onClosePhotoPreview={() => siteActions.setPhotoPreviewVisible(false)}
-      />
+      {hasAnyDialogOpen ? (
+        <SiteDetailsDialogs
+          site={site}
+          selectedDate={selectedDate}
+          onSelectDate={onSelectDate}
+          materialToDelete={null}
+          isDeletingMaterial={false}
+          onConfirmDeleteMaterial={() => {}}
+          onCancelDeleteMaterial={() => {}}
+          expenseToDelete={null}
+          isDeletingExpense={false}
+          onConfirmDeleteExpense={() => {}}
+          onCancelDeleteExpense={() => {}}
+          accountEntryToDelete={accountEntryToDelete}
+          isDeletingAccountEntry={isDeletingAccountEntry}
+          onConfirmDeleteAccountEntry={handleConfirmDeleteAccountEntry}
+          onCancelDeleteAccountEntry={() => {
+            if (!isDeletingAccountEntry) onClearAccountEntryToDelete();
+          }}
+          roleToDelete={labourState.roleToDelete}
+          isDeletingRole={labourState.isDeletingRole}
+          onConfirmDeleteRole={labourState.handleConfirmDeleteRole}
+          onCancelDeleteRole={() => labourState.setRoleToDelete(null)}
+          laborToDelete={labourState.laborToDelete}
+          isDeletingLabor={labourState.isDeletingLabor}
+          onConfirmDeleteLabor={labourState.handleConfirmDeleteLabor}
+          onCancelDeleteLabor={() => labourState.setLaborToDelete(null)}
+          showConfirmDelete={siteActions.showConfirmDelete}
+          isDeletingSite={siteActions.isDeleting}
+          onConfirmDeleteSite={siteActions.handleDeleteConfirm}
+          onCancelDeleteSite={() => siteActions.setShowConfirmDelete(false)}
+          showDeleteSuccess={siteActions.showDeleteSuccess}
+          deletedSiteName={siteActions.deletedSiteName}
+          onCloseDeleteSuccess={siteActions.handleDeleteSuccessClose}
+          attendanceError={labourState.attendanceError}
+          onCloseAttendanceError={() => labourState.setAttendanceError(null)}
+          deleteError={siteActions.deleteError}
+          onCloseDeleteError={() => siteActions.setDeleteError(null)}
+          showCompleteConfirm={siteActions.showCompleteConfirm}
+          isUpdatingStatus={siteActions.isUpdatingStatus}
+          onCloseCompleteConfirm={() => siteActions.setShowCompleteConfirm(false)}
+          onConfirmCompleteSite={() => siteActions.handleToggleSiteStatus('Completed')}
+          showDatePickerModal={showDatePickerModal}
+          onCloseDatePicker={onCloseDatePicker}
+          photoSheetVisible={siteActions.photoSheetVisible}
+          onClosePhotoSheet={() => siteActions.setPhotoSheetVisible(false)}
+          onTakePhoto={() => siteActions.handleUploadPhoto('camera')}
+          onChooseGallery={() => siteActions.handleUploadPhoto('gallery')}
+          onRemovePhoto={siteActions.handleRemovePhoto}
+          showRemovePhotoConfirm={siteActions.showRemovePhotoConfirm}
+          isRemovingPhoto={siteActions.uploadingCover}
+          onConfirmRemovePhoto={siteActions.handleConfirmRemovePhoto}
+          onCancelRemovePhoto={() => siteActions.setShowRemovePhotoConfirm(false)}
+          photoPreviewVisible={siteActions.photoPreviewVisible}
+          onClosePhotoPreview={() => siteActions.setPhotoPreviewVisible(false)}
+        />
+      ) : null}
     </>
   );
 }

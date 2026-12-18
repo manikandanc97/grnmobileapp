@@ -68,13 +68,15 @@ function isValidCalendarDateIst(year: number, month: number, day: number): boole
   return day <= daysInMonth[month - 1];
 }
 
+const istYmdFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 function getTodayIstString(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
+  return istYmdFormatter.format(new Date());
 }
 
 export function normalizeBusinessDateStr(dateStr?: string | null): string | null {
@@ -92,12 +94,7 @@ export function normalizeBusinessDateStr(dateStr?: string | null): string | null
   if (isNaN(parsed.getTime())) {
     return null;
   }
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(parsed);
+  return istYmdFormatter.format(parsed);
 }
 
 export function getPeriodRange(period: DashboardPeriod): { startDate: string | null; endDate: string | null; todayStr: string } {

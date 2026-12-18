@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { View, Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { safePush } from '@/lib/navigationHistory';
@@ -57,7 +57,7 @@ function InfoRow({ icon, label, isLast = false, children }: InfoRowProps) {
   );
 }
 
-export function SiteOverviewTab({
+export const SiteOverviewTab = React.memo(function SiteOverviewTab({
   site,
   budgetSummary,
   budgetLoading,
@@ -68,6 +68,43 @@ export function SiteOverviewTab({
   onOpenPhotoSheet,
   onSelectTab,
 }: SiteOverviewTabProps) {
+  const handleViewFullReport = useCallback(() => {
+    safePush(router, { pathname: '/(app)/(tabs)/reports', params: { siteId: site.id } });
+  }, [site.id]);
+
+  const budgetCalculation = useMemo<HelpCalculationData | null>(() => {
+    if (!budgetSummary) return null;
+    return {
+      heading: 'Site Budget & Cost Breakdown',
+      formula: 'Remaining = Total Budget − Total Spent',
+      rows: [
+        { label: 'Total Budget', value: formatCurrency(budgetSummary.totalBudget) },
+        {
+          label: 'Materials',
+          value: formatCurrency(budgetSummary.materialCost),
+          operator: '−',
+        },
+        {
+          label: 'Labour',
+          value: formatCurrency(budgetSummary.laborCost),
+          operator: '−',
+        },
+        {
+          label: 'Expenses',
+          value: formatCurrency(budgetSummary.expenseCost),
+          operator: '−',
+        },
+        {
+          label: 'Remaining',
+          value: formatCurrency(budgetSummary.remainingBudget),
+          operator: '=',
+          isResult: true,
+        },
+      ],
+      note: `${budgetSummary.usagePercent.toFixed(1)}% used • Status: ${budgetSummary.status}`,
+    };
+  }, [budgetSummary]);
+
   return (
     <>
       {site.status === 'Completed' ? (
@@ -137,39 +174,7 @@ export function SiteOverviewTab({
             rightElement={
               <HelpInfoButton
                 helpId="site.overview_budget"
-                calculation={
-                  budgetSummary
-                    ? ({
-                        heading: 'Site Budget & Cost Breakdown',
-                        formula: 'Remaining = Total Budget − Total Spent',
-                        rows: [
-                          { label: 'Total Budget', value: formatCurrency(budgetSummary.totalBudget) },
-                          {
-                            label: 'Materials',
-                            value: formatCurrency(budgetSummary.materialCost),
-                            operator: '−',
-                          },
-                          {
-                            label: 'Labour',
-                            value: formatCurrency(budgetSummary.laborCost),
-                            operator: '−',
-                          },
-                          {
-                            label: 'Expenses',
-                            value: formatCurrency(budgetSummary.expenseCost),
-                            operator: '−',
-                          },
-                          {
-                            label: 'Remaining',
-                            value: formatCurrency(budgetSummary.remainingBudget),
-                            operator: '=',
-                            isResult: true,
-                          },
-                        ],
-                        note: `${budgetSummary.usagePercent.toFixed(1)}% used • Status: ${budgetSummary.status}`,
-                      } satisfies HelpCalculationData)
-                    : null
-                }
+                calculation={budgetCalculation}
                 accessibilityLabel="Help for Project Budget"
               />
             }
@@ -222,12 +227,10 @@ export function SiteOverviewTab({
       <View className="mt-sm">
         <Button
           title="View Full Report"
-          onPress={() =>
-            safePush(router, { pathname: '/(app)/(tabs)/reports', params: { siteId: site.id } })
-          }
+          onPress={handleViewFullReport}
           trailingIcon={<AppIcon name="navigateForward" size={IconSizes.sm} tone="onPrimary" />}
         />
       </View>
     </>
   );
-}
+});

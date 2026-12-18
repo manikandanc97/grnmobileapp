@@ -39,7 +39,21 @@ export function useSiteLabor(
   const [isCached, setIsCached] = useState<boolean>(false);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const requestVersion = useRef(0);
+  const historyRequestVersion = useRef(0);
+  const activeSiteIdRef = useRef(siteId);
   const loadedScope = useRef('');
+
+  useEffect(() => {
+    if (activeSiteIdRef.current !== siteId) {
+      activeSiteIdRef.current = siteId;
+      setLabor(null);
+      setHistory([]);
+      setError(null);
+      setIsCached(false);
+      setLastUpdated(null);
+      loadedScope.current = '';
+    }
+  }, [siteId]);
 
   const fetchLabor = useCallback(async (forceRefresh = false) => {
     const version = ++requestVersion.current;
@@ -80,19 +94,25 @@ export function useSiteLabor(
   }, [siteId, selectedDate, userId]);
 
   const fetchHistory = useCallback(async () => {
-    if (!siteId) {
+    const version = ++historyRequestVersion.current;
+    const targetSiteId = siteId;
+    if (!targetSiteId) {
       setHistory([]);
       setHistoryLoading(false);
       return;
     }
     setHistoryLoading(true);
     try {
-      const rows = await getSiteLaborHistory(siteId, undefined, undefined, userId, { limit: 60 });
-      setHistory(rows);
+      const rows = await getSiteLaborHistory(targetSiteId, undefined, undefined, userId, { limit: 60 });
+      if (version === historyRequestVersion.current && activeSiteIdRef.current === targetSiteId) {
+        setHistory(rows);
+      }
     } catch {
       // Keep existing history on transient error
     } finally {
-      setHistoryLoading(false);
+      if (version === historyRequestVersion.current && activeSiteIdRef.current === targetSiteId) {
+        setHistoryLoading(false);
+      }
     }
   }, [siteId, userId]);
 

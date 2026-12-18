@@ -5,7 +5,7 @@ import { offlineQueue } from './offlineQueue';
 import { networkStatus } from './networkStatus';
 import { calculateRecordLaborCount } from '@/lib/laborShifts';
 import { dataSync } from '@/lib/dataSync';
-import { invalidateRequestCache } from '@/lib/requestCache';
+import { bumpMutationEpoch, invalidateRequestCache } from '@/lib/requestCache';
 import { isDateLockedBySettlement } from '@/lib/weeklySalaryCalculations';
 import type { WeeklyLabourSettlementRow } from '@/types/database';
 import { resolveUserId } from '@/lib/supabaseHelpers';
@@ -88,7 +88,9 @@ async function reconcileLaborHistoryCache(
     ...existingList.filter((item) => item.work_date !== row.work_date && item.id !== row.id),
   ].sort((a, b) => (b.work_date || '').localeCompare(a.work_date || ''));
   await offlineStorage.set(currentUserId, historyCacheKey, nextList);
+  bumpMutationEpoch(currentUserId, `weekly_salary_${siteId}`);
   invalidateRequestCache(`site_labor_history_${siteId}`, currentUserId);
+  invalidateRequestCache(`weekly_salary_view_${currentUserId}_${siteId}_`, currentUserId);
 }
 
 async function assertDateNotSettled(
@@ -299,7 +301,9 @@ export async function deleteSiteLabor(
       );
       await offlineStorage.set(currentUserId, historyCacheKey, filtered);
     }
+    bumpMutationEpoch(currentUserId, `weekly_salary_${siteId}`);
     invalidateRequestCache(`site_labor_history_${siteId}`, currentUserId);
+    invalidateRequestCache(`weekly_salary_view_${currentUserId}_${siteId}_`, currentUserId);
     invalidateRequestCache(cacheKey, currentUserId);
   };
 

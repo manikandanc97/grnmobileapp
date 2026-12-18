@@ -47,6 +47,11 @@ export default function SiteDetailsScreen() {
   const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   const theme = useTheme();
   const s = useSiteDetailsScreen(id, from);
+  const setShowDatePickerModal = s.setShowDatePickerModal;
+  const handleOpenDatePicker = React.useCallback(
+    () => setShowDatePickerModal(true),
+    [setShowDatePickerModal],
+  );
 
   if (s.siteActions.isDeleted) {
     if (s.siteActions.showDeleteSuccess) {
@@ -161,6 +166,7 @@ export default function SiteDetailsScreen() {
           site={s.site}
           pagerWidth={s.pager.pagerWidth}
           pagerRef={s.pager.pagerRef}
+          visitedTabs={s.pager.visitedTabs}
           scrollHandler={s.pager.scrollHandler}
           syncTabFromOffset={s.pager.syncTabFromOffset}
           handleSelectTab={s.pager.handleSelectTab}
@@ -184,7 +190,7 @@ export default function SiteDetailsScreen() {
           dailyMetrics={s.dailyMetrics}
           onChangeDate={s.changeDate}
           onSelectDate={s.selectDateAndResetEdit}
-          onOpenDatePicker={() => s.setShowDatePickerModal(true)}
+          onOpenDatePicker={handleOpenDatePicker}
         />
       </View>
 

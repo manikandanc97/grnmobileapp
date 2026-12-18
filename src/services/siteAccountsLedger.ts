@@ -17,6 +17,8 @@ import { supabase } from '@/lib/supabase';
 import { networkStatus } from './networkStatus';
 import { offlineQueue } from './offlineQueue';
 import { offlineStorage } from './offlineStorage';
+import { getWithShortTtl } from '@/lib/requestCache';
+import { resolveUserId } from '@/lib/supabaseHelpers';
 import {
   computeFilteredLedgerSummary,
   filterAccountsLedgerEntries,
@@ -33,6 +35,13 @@ export interface SiteAccountLedgerResult {
   summary: SiteAccountSummary;
   settlements: WeeklyLabourSettlementRow[];
   allocatedAdvanceIds: string[];
+  isCached: boolean;
+  cachedAt: string | null;
+}
+
+export interface SiteAccountSummaryResult {
+  siteId: string;
+  summary: SiteAccountSummary;
   isCached: boolean;
   cachedAt: string | null;
 }
@@ -198,6 +207,92 @@ export async function getSiteAccountLedger(params: {
 }
 
 /**
+ * Lightweight site account summary fetch (used by Overview tab before Accounts tab is visited).
+ * Reuses short-TTL cache and deduplicates concurrent requests with getSiteAccountLedgerPage.
+ */
+export async function getSiteAccountSummary(params: {
+  siteId: string;
+  userId?: string;
+  forceRefresh?: boolean;
+}): Promise<SiteAccountSummaryResult> {
+  const siteId = (params.siteId ?? '').trim();
+  if (!siteId) {
+    throw new Error('siteId is required to fetch site account summary.');
+  }
+
+  const currentUserId = await resolveUserId(params.userId);
+  const effectiveUserId = currentUserId || params.userId;
+  const isConnected = networkStatus.getNetworkState().isConnected;
+  const rpcFn = (supabase as unknown as {
+    rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc;
+  const hasPendingLocal = await hasPendingLocalMutationsForSite(effectiveUserId, siteId);
+
+  if (isConnected && typeof rpcFn === 'function' && !hasPendingLocal) {
+    try {
+      const summary = await getWithShortTtl(
+        currentUserId,
+        `site_accounts_summary_${siteId}`,
+        10_000,
+        async () => {
+          const summaryRes = await rpcFn.call(supabase, 'get_site_account_summary', {
+            p_site_id: siteId,
+          });
+          if (summaryRes.error || !summaryRes.data || typeof summaryRes.data !== 'object') {
+            throw summaryRes.error || new Error('get_site_account_summary unavailable');
+          }
+          const result = summaryRes.data as SiteAccountSummary;
+          if (effectiveUserId) {
+            await offlineStorage.set(effectiveUserId, `accounts_summary_${siteId}`, result);
+          }
+          return result;
+        },
+        Boolean(params.forceRefresh),
+      );
+
+      return {
+        siteId,
+        summary,
+        isCached: false,
+        cachedAt: null,
+      };
+    } catch {
+      // Fall back to full-ledger or offline summary cache
+    }
+  }
+
+  try {
+    const full = await getSiteAccountLedger({
+      siteId,
+      userId: effectiveUserId,
+      forceRefresh: params.forceRefresh,
+    });
+    return {
+      siteId,
+      summary: full.summary,
+      isCached: full.isCached,
+      cachedAt: full.cachedAt,
+    };
+  } catch (err) {
+    if (effectiveUserId) {
+      const summaryCache = await offlineStorage.get<SiteAccountSummary>(
+        effectiveUserId,
+        `accounts_summary_${siteId}`,
+      );
+      if (summaryCache?.data) {
+        return {
+          siteId,
+          summary: summaryCache.data,
+          isCached: true,
+          cachedAt: summaryCache.cachedAt,
+        };
+      }
+    }
+    throw err;
+  }
+}
+
+/**
  * Cursor-paginated, server-filtered Site Account ledger retrieval.
  * Falls back to full-cache `getSiteAccountLedger` when offline, when pending local
  * mutations exist for the site, or when the server RPCs are unavailable.
@@ -232,7 +327,9 @@ export async function getSiteAccountLedgerPage(params: {
     rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
   }).rpc;
 
-  const hasPendingLocal = await hasPendingLocalMutationsForSite(params.userId, siteId);
+  const currentUserId = await resolveUserId(params.userId);
+  const effectiveUserId = currentUserId || params.userId;
+  const hasPendingLocal = await hasPendingLocalMutationsForSite(effectiveUserId, siteId);
 
   if (isConnected && typeof rpcFn === 'function' && !hasPendingLocal) {
     try {
@@ -242,29 +339,54 @@ export async function getSiteAccountLedgerPage(params: {
         customEndDate,
       );
 
-      const pagePromise = rpcFn.call(supabase, 'get_site_account_ledger_page', {
-        p_site_id: siteId,
-        p_search_query: searchQuery || null,
-        p_transaction_type: transactionType,
-        p_start_date: startDate,
-        p_end_date: endDate,
-        p_cursor_date: params.cursor?.date ?? null,
-        p_cursor_priority: params.cursor?.sourcePriority ?? null,
-        p_cursor_source_id: params.cursor?.sourceId ?? null,
-        p_limit: limit,
-      });
+      const pageCacheKey = [
+        'site_accounts_page',
+        siteId,
+        searchQuery || 'all',
+        transactionType,
+        dateRange,
+        startDate || 'none',
+        endDate || 'none',
+        params.cursor?.date || 'start',
+        params.cursor?.sourcePriority ?? 'none',
+        params.cursor?.sourceId || 'none',
+        limit,
+      ].join('_');
+
+      const pagePromise = getWithShortTtl(
+        currentUserId,
+        pageCacheKey,
+        10_000,
+        () =>
+          rpcFn.call(supabase, 'get_site_account_ledger_page', {
+            p_site_id: siteId,
+            p_search_query: searchQuery || null,
+            p_transaction_type: transactionType,
+            p_start_date: startDate,
+            p_end_date: endDate,
+            p_cursor_date: params.cursor?.date ?? null,
+            p_cursor_priority: params.cursor?.sourcePriority ?? null,
+            p_cursor_source_id: params.cursor?.sourceId ?? null,
+            p_limit: limit,
+          }),
+        Boolean(params.forceRefresh),
+      );
 
       const summaryPromise = includeSummary
-        ? rpcFn.call(supabase, 'get_site_account_summary', { p_site_id: siteId })
-        : Promise.resolve({ data: null, error: null });
+        ? getSiteAccountSummary({
+            siteId,
+            userId: effectiveUserId,
+            forceRefresh: params.forceRefresh,
+          })
+        : Promise.resolve(null);
 
       const settlementsPromise = includeSummary
-        ? getWeeklyLabourSettlements(siteId, params.userId).catch(
+        ? getWeeklyLabourSettlements(siteId, effectiveUserId).catch(
             () => [] as WeeklyLabourSettlementRow[],
           )
         : Promise.resolve([] as WeeklyLabourSettlementRow[]);
 
-      const [pageRes, summaryRes, settlements] = await Promise.all([
+      const [pageRes, summaryResult, settlements] = await Promise.all([
         pagePromise,
         summaryPromise,
         settlementsPromise,
@@ -289,14 +411,9 @@ export async function getSiteAccountLedgerPage(params: {
           quantityTotalsByUnit: [],
         };
 
-        let summary: SiteAccountSummary | null = null;
-        if (includeSummary) {
-          if (!summaryRes.error && summaryRes.data && typeof summaryRes.data === 'object') {
-            summary = summaryRes.data as SiteAccountSummary;
-          } else {
-            throw summaryRes.error || new Error('get_site_account_summary unavailable');
-          }
-        }
+        const summary: SiteAccountSummary | null = includeSummary
+          ? (summaryResult?.summary ?? null)
+          : null;
 
         const deductedAdvanceMap = getSettledAdvanceDeductionsMap(settlements, siteId);
         const allocatedAdvanceIds: string[] = [];
@@ -318,7 +435,15 @@ export async function getSiteAccountLedgerPage(params: {
           await offlineStorage.set(
             params.userId,
             `accounts_ledger_page1_${siteId}`,
-            { entries, filteredSummary, matchingCount, hasMore },
+            {
+              entries,
+              filteredSummary,
+              matchingCount,
+              hasMore,
+              nextCursor,
+              settlements,
+              allocatedAdvanceIds,
+            },
             undefined,
             { coverage: hasMore ? 'partial_page' : 'full', totalCount: matchingCount },
           );
@@ -408,7 +533,53 @@ export async function getSiteAccountLedgerPage(params: {
         offlineStorage.get<SiteAccountSummary>(params.userId, `accounts_summary_${siteId}`),
       ]);
       if (pageCache?.data) {
-        const filtered = filterSiteAccountLedgerEntries(pageCache.data.entries, {
+        let baseEntries = pageCache.data.entries;
+        let baseSummary = summaryCache?.data ?? null;
+        if (hasPendingLocal) {
+          const [cachedExp, queue] = await Promise.all([
+            offlineStorage.get<any[]>(params.userId, `expenses_${siteId}`),
+            offlineQueue.getQueue(params.userId).catch(() => []),
+          ]);
+          const pendingCreateIds = new Set(
+            queue
+              .filter(
+                (op) =>
+                  op.entity_type === 'expenses' &&
+                  op.operation_type === 'create' &&
+                  (op.status === 'pending' || op.status === 'syncing') &&
+                  (op.payload?.site_id === siteId || op.parent_id === siteId),
+              )
+              .map((op) => op.entity_id),
+          );
+          if (pendingCreateIds.size > 0 && Array.isArray(cachedExp?.data) && cachedExp.data.length > 0) {
+            const existingIds = new Set(baseEntries.map((e) => e.sourceId));
+            const pendingRows = cachedExp.data.filter(
+              (row) => row?.id && pendingCreateIds.has(row.id) && !existingIds.has(row.id) && !row.deleted_at,
+            );
+            const pendingLedger = filterAccountsLedgerEntries(
+              buildUnifiedLedgerEntries({
+                siteId,
+                expenses: pendingRows,
+                materials: [],
+                laborRows: [],
+                cashTransactions: [],
+              }),
+            );
+            if (pendingLedger.length > 0) {
+              baseEntries = [...pendingLedger, ...baseEntries];
+              if (baseSummary) {
+                const delta = computeFilteredLedgerSummary(pendingLedger);
+                baseSummary = {
+                  ...baseSummary,
+                  paymentIn: baseSummary.paymentIn + delta.paymentIn,
+                  paymentOut: baseSummary.paymentOut + delta.paymentOut,
+                  balance: baseSummary.balance + delta.paymentIn - delta.paymentOut,
+                };
+              }
+            }
+          }
+        }
+        const filtered = filterSiteAccountLedgerEntries(baseEntries, {
           query: searchQuery,
           transactionType,
           dateRange,
@@ -423,7 +594,7 @@ export async function getSiteAccountLedgerPage(params: {
           hasMore: false,
           matchingCount: filtered.length,
           filteredSummary,
-          summary: summaryCache?.data ?? null,
+          summary: baseSummary,
           settlements: [],
           allocatedAdvanceIds: [],
           isCached: true,
