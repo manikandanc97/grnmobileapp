@@ -65,5 +65,13 @@
     "tokens:generate": "node ./scripts/generate-tokens-css.mjs",
     "eas-build-post-install": "node ./scripts/eas-exclude-dev-client.js"
   },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.8"
+    },
+    "css-select": {
+      "css-what": "^8.1.0"
+    }
+  },
   "private": true
 }

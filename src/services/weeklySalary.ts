@@ -13,7 +13,6 @@ import { resolveUserId } from '@/lib/supabaseHelpers';
 import { generateUUID } from '@/lib/uuid';
 import { offlineQueue } from './offlineQueue';
 import { networkStatus } from './networkStatus';
-import { softDeleteExpense } from './expenses';
 import {
   getSiteSalarySetting,
   saveSiteSalarySetting,
@@ -381,33 +380,12 @@ export async function reverseWeeklyLabourSettlement(
   });
 
   if (error) {
-    if (!isMissingRpcError(error)) {
-      throw error;
+    if (isMissingRpcError(error)) {
+      throw new Error(
+        'Weekly salary reversal is temporarily unavailable. Your existing payment records were not changed. Please update the app or try again later.',
+      );
     }
-
-    const nowIso = new Date().toISOString();
-    const updatedNotes = cleanReason
-      ? settlement.notes?.trim()
-        ? `${settlement.notes.trim()} | [Reversed: ${cleanReason}]`
-        : `[Reversed: ${cleanReason}]`
-      : settlement.notes;
-
-    const { error: updateErr } = await supabase
-      .from('weekly_labour_settlements')
-      .update({
-        deleted_at: nowIso,
-        notes: updatedNotes,
-        updated_at: nowIso,
-      })
-      .eq('id', settlement.id)
-      .eq('owner_id', currentUserId)
-      .is('deleted_at', null);
-
-    if (updateErr) throw updateErr;
-
-    if (settlement.expense_id) {
-      await softDeleteExpense(settlement.expense_id, currentUserId);
-    }
+    throw error;
   }
 
   await reconcileReversedSettlementCaches({
@@ -479,39 +457,12 @@ export async function correctWeeklyLabourSettlement(
   });
 
   if (error) {
-    if (!isMissingRpcError(error)) {
-      throw error;
+    if (isMissingRpcError(error)) {
+      throw new Error(
+        'Weekly salary correction is temporarily unavailable. Your existing payment records were not changed. Please update the app or try again later.',
+      );
     }
-
-    await reverseWeeklyLabourSettlement(
-      { settlement: oldSettlement, reason: 'Superseded by settlement correction' },
-      currentUserId,
-    );
-
-    return recordWeeklyLabourSettlement(
-      {
-        siteId: oldSettlement.site_id,
-        siteName: input.siteName,
-        weekStart: oldSettlement.week_start,
-        weekEnd: oldSettlement.week_end,
-        weekPreset: oldSettlement.week_preset as SalaryWeekPreset,
-        startWeekday: oldSettlement.start_weekday,
-        endWeekday: oldSettlement.end_weekday,
-        workGroup: oldSettlement.work_group,
-        grossWages,
-        advancesDeducted,
-        netPaid,
-        excessAdvance,
-        settlementDate: input.settlementDate,
-        paymentMethod: input.paymentMethod?.trim() || 'Cash',
-        notes: input.notes?.trim() || undefined,
-        advanceDeductions: input.advanceDeductions,
-        workBreakdown: input.workBreakdown,
-        dailySnapshot: input.dailySnapshot,
-        idempotencyKey,
-      },
-      currentUserId,
-    );
+    throw error;
   }
 
   const saved = data as WeeklyLabourSettlementRow;
