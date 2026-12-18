@@ -28,7 +28,6 @@ import {
   getSnapshotTempFileUri,
   setSnapshotTempFileUri,
 } from '@/lib/reportPreviewStore';
-import { buildXlsxArrayBuffer, buildXlsxBlob } from '@/lib/xlsxGenerator';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 
@@ -147,6 +146,7 @@ export default function ReportPreviewScreen() {
       // Excel (.xlsx) download
       const filename = `${snapshot.filenameBase}.xlsx`;
       if (Platform.OS === 'web') {
+        const { buildXlsxBlob } = await import('@/lib/xlsxGenerator');
         const webBlob = await buildXlsxBlob(snapshot);
         await saveGeneratedFileToDevice({
           webBlob,
@@ -162,6 +162,7 @@ export default function ReportPreviewScreen() {
 
       let targetUri = getSnapshotTempFileUri(snapshot.id);
       if (!targetUri) {
+        const { buildXlsxArrayBuffer } = await import('@/lib/xlsxGenerator');
         const buffer = await buildXlsxArrayBuffer(snapshot);
         targetUri = await generateLocalXlsxFile(buffer, snapshot.filenameBase);
         setSnapshotTempFileUri(snapshot.id, targetUri);

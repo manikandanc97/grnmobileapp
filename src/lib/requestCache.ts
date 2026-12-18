@@ -10,9 +10,55 @@ interface TtlEntry<T> {
   userId: string;
 }
 
+const MAX_TTL_CACHE_ENTRIES = 120;
+
 const inFlightRequests = new Map<string, Promise<unknown>>();
 const ttlCache = new Map<string, TtlEntry<unknown>>();
 const mutationEpochs = new Map<string, number>();
+const invalidationVersions = new Map<string, number>();
+let globalInvalidationVersion = 0;
+
+function bumpInvalidationVersion(scopedKey: string): void {
+  invalidationVersions.set(scopedKey, (invalidationVersions.get(scopedKey) ?? 0) + 1);
+}
+
+function getInvalidationSnapshot(scopedKey: string): { global: number; key: number } {
+  return {
+    global: globalInvalidationVersion,
+    key: invalidationVersions.get(scopedKey) ?? 0,
+  };
+}
+
+function isInvalidatedSince(
+  scopedKey: string,
+  snapshot: { global: number; key: number },
+): boolean {
+  return (
+    globalInvalidationVersion !== snapshot.global ||
+    (invalidationVersions.get(scopedKey) ?? 0) !== snapshot.key
+  );
+}
+
+function evictExpiredAndExcessTtlEntries(now: number): void {
+  for (const [k, entry] of ttlCache.entries()) {
+    if (now >= entry.expiresAt) {
+      ttlCache.delete(k);
+    }
+  }
+  while (ttlCache.size >= MAX_TTL_CACHE_ENTRIES) {
+    const oldestKey = ttlCache.keys().next().value;
+    if (!oldestKey) break;
+    ttlCache.delete(oldestKey);
+  }
+}
+
+function setTtlEntry<T>(scopedKey: string, entry: TtlEntry<T>): void {
+  if (ttlCache.has(scopedKey)) {
+    ttlCache.delete(scopedKey);
+  }
+  evictExpiredAndExcessTtlEntries(Date.now());
+  ttlCache.set(scopedKey, entry);
+}
 
 function buildScopedKey(userId: string, key: string): string {
   const safeUser = userId && userId.trim() ? userId.trim() : 'anonymous';
@@ -72,15 +118,22 @@ export function getWithShortTtl<T>(
   const scopedKey = buildScopedKey(userId, key);
   if (!forceRefresh && ttlMs > 0 && userId) {
     const entry = ttlCache.get(scopedKey) as TtlEntry<T> | undefined;
-    if (entry && entry.userId === userId && Date.now() < entry.expiresAt) {
-      return Promise.resolve(entry.value);
+    if (entry) {
+      if (entry.userId === userId && Date.now() < entry.expiresAt) {
+        // Refresh LRU position
+        ttlCache.delete(scopedKey);
+        ttlCache.set(scopedKey, entry);
+        return Promise.resolve(entry.value);
+      }
+      ttlCache.delete(scopedKey);
     }
   }
 
   return dedupeInFlight(userId, key, async () => {
+    const snapshot = getInvalidationSnapshot(scopedKey);
     const result = await fetcher();
-    if (ttlMs > 0 && userId) {
-      ttlCache.set(scopedKey, {
+    if (ttlMs > 0 && userId && !isInvalidatedSince(scopedKey, snapshot)) {
+      setTtlEntry(scopedKey, {
         value: result,
         expiresAt: Date.now() + ttlMs,
         userId,
@@ -92,14 +145,28 @@ export function getWithShortTtl<T>(
 
 /**
  * Invalidate all TTL cache entries matching a key prefix (across users or for a specific user).
+ * Also marks matching in-flight requests so stale responses cannot overwrite the cache.
  */
 export function invalidateRequestCache(keyPrefix: string, userId?: string): void {
+  const matchesPrefix = (scopedKey: string): boolean => {
+    const sepIdx = scopedKey.indexOf('::');
+    const keyUser = sepIdx >= 0 ? scopedKey.slice(0, sepIdx) : '';
+    if (userId && keyUser !== userId) return false;
+    const rawKey = sepIdx >= 0 ? scopedKey.slice(sepIdx + 2) : scopedKey;
+    return rawKey.startsWith(keyPrefix);
+  };
+
   for (const [k, entry] of ttlCache.entries()) {
     if (userId && entry.userId !== userId) continue;
-    const sepIdx = k.indexOf('::');
-    const rawKey = sepIdx >= 0 ? k.slice(sepIdx + 2) : k;
-    if (rawKey.startsWith(keyPrefix)) {
+    if (matchesPrefix(k)) {
       ttlCache.delete(k);
+      bumpInvalidationVersion(k);
+    }
+  }
+
+  for (const k of inFlightRequests.keys()) {
+    if (matchesPrefix(k)) {
+      bumpInvalidationVersion(k);
     }
   }
 }
@@ -108,9 +175,11 @@ export function invalidateRequestCache(keyPrefix: string, userId?: string): void
  * Clear all in-flight and TTL caches (e.g. on sign-out or account switch).
  */
 export function clearAllRequestCaches(): void {
+  globalInvalidationVersion += 1;
   inFlightRequests.clear();
   ttlCache.clear();
   mutationEpochs.clear();
+  invalidationVersions.clear();
 }
 
 /**

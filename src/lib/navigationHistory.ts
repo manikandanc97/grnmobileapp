@@ -208,10 +208,6 @@ export function popPreviousRouteEntry(currentPathname: string, fallback = '/(app
   return historyStack[historyStack.length - 1] || { path: normalizedFallback };
 }
 
-export function popPreviousRoute(currentPathname: string, fallback = '/(app)'): string {
-  return popPreviousRouteEntry(currentPathname, fallback).path;
-}
-
 export function removeRouteFromHistory(pathname: string): void {
   const normalized = normalizeAppPath(pathname);
   if (!normalized) return;
@@ -256,10 +252,6 @@ export function resetTabGroupHistory(group: string): void {
   resetNavigationGuard();
 }
 
-export interface TabPressEventLike {
-  preventDefault: () => void;
-}
-
 export interface TabNavigationLike {
   getState?: () =>
     | {
@@ -276,86 +268,6 @@ export interface TabNavigationLike {
     | undefined;
   dispatch?: (action: { type: string; target?: string; payload?: Record<string, unknown> }) => void;
   navigate?: (name: string, params?: Record<string, unknown>) => void;
-}
-
-export interface StackTabRootOptions {
-  clearParams?: Record<string, unknown>;
-}
-
-/**
- * Centralized bottom-tab root-selection policy for stack-backed tabs (e.g. Sites, More).
- * Ensures tapping the tab always lands on `<tabName>/index` with any nested stack
- * (even at index 0 when opened directly from another tab) and stale params cleared.
- */
-export function handleStackTabPress(
-  tabName: 'sites' | 'more',
-  e: TabPressEventLike,
-  navigation: TabNavigationLike,
-  currentPathname = '',
-  options?: StackTabRootOptions,
-): boolean {
-  const state = navigation.getState?.();
-  const activeTabName =
-    typeof state?.index === 'number' ? state.routes?.[state.index]?.name : undefined;
-  const targetRoute = state?.routes?.find((r) => r.name === tabName);
-  const nestedState = targetRoute?.state;
-  const nestedRoutes = nestedState?.routes;
-  const nestedIndex = typeof nestedState?.index === 'number' ? nestedState.index : 0;
-  const activeNestedRoute = nestedRoutes?.[nestedIndex];
-
-  const isNestedByIndex = Boolean(
-    nestedState && typeof nestedState.index === 'number' && nestedState.index > 0,
-  );
-  const isNestedByRouteName = Boolean(activeNestedRoute && activeNestedRoute.name !== 'index');
-  const normalizedPath = normalizeAppPath(currentPathname);
-  const isNestedByPathname = Boolean(
-    normalizedPath && normalizedPath.startsWith(`/(app)/${tabName}/`),
-  );
-
-  const clearParams = options?.clearParams;
-  const indexRoute = nestedRoutes?.find((r) => r.name === 'index') ?? nestedRoutes?.[0];
-  const hasStaleParams = Boolean(
-    clearParams &&
-      indexRoute?.params &&
-      Object.keys(clearParams).some(
-        (key) => key in indexRoute.params! && indexRoute.params![key] !== undefined,
-      ),
-  );
-
-  if (!isNestedByIndex && !isNestedByRouteName && !isNestedByPathname && !hasStaleParams) {
-    return false;
-  }
-
-  e.preventDefault();
-  resetTabGroupHistory(tabName);
-
-  const rootRoute: { name: string; params?: Record<string, unknown> } = clearParams
-    ? { name: 'index', params: clearParams }
-    : { name: 'index' };
-
-  if (nestedState?.key && navigation.dispatch) {
-    navigation.dispatch({
-      type: 'RESET',
-      target: nestedState.key,
-      payload: {
-        index: 0,
-        routes: [rootRoute],
-      },
-    });
-    if (activeTabName !== tabName) {
-      navigation.dispatch({
-        type: 'JUMP_TO',
-        payload: { name: tabName },
-      });
-    }
-    return true;
-  }
-
-  navigation.navigate?.(
-    tabName,
-    clearParams ? { screen: 'index', params: clearParams } : { screen: 'index' },
-  );
-  return true;
 }
 
 /**
@@ -381,13 +293,6 @@ export function handleSitesTabPress(
   }
 
   navigation.setParams?.({ filter: undefined });
-}
-
-/**
- * Ensures tapping the More bottom tab resets any stale history for the More group.
- */
-export function handleMoreTabPress(): void {
-  resetTabGroupHistory('more');
 }
 
 /**

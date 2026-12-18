@@ -58,10 +58,3 @@ export const MotionSprings = {
     friction: 11,
   },
 } as const;
-
-export function resolveMotionDuration(
-  durationMs: number,
-  reducedMotion: boolean | null | undefined,
-): number {
-  return reducedMotion ? MotionDurations.reducedMotion : durationMs;
-}

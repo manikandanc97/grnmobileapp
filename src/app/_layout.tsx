@@ -16,13 +16,15 @@ import { HelpProvider } from '@/providers/HelpProvider';
 import { AppDialogHost } from '@/components/ui/AppDialogHost';
 import { ButtonTokens, Colors, Typography } from '@/constants/theme';
 
-LogBox.ignoreLogs([
-  '"shadow*" style props are deprecated',
-  'RNGoogleSignIn: you are calling a not-implemented method',
-  'Animated: `useNativeDriver` is not supported',
-  // Known expo-router@57.0.32 useLinking.native.js:127 dev-mode warning during ExpoRoot mount
-  "Can't perform a React state update on a component that hasn't mounted yet",
-]);
+if (__DEV__) {
+  LogBox.ignoreLogs([
+    '"shadow*" style props are deprecated',
+    'RNGoogleSignIn: you are calling a not-implemented method',
+    'Animated: `useNativeDriver` is not supported',
+    // Known expo-router@57.0.32 useLinking.native.js:127 dev-mode warning during ExpoRoot mount
+    "Can't perform a React state update on a component that hasn't mounted yet",
+  ]);
+}
 
 SplashScreen.preventAutoHideAsync();
 

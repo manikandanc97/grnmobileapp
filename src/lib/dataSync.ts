@@ -1,6 +1,6 @@
 import { SiteRow, NotificationRow } from '@/types/database';
 import { MaterialItem } from '@/types/dashboard';
-import type { ExpenseWithSite } from '@/services/expenses';
+import type { ExpenseWithSite } from '@/types/dashboard';
 import { invalidateRequestCache, clearAllRequestCaches } from '@/lib/requestCache';
 import { offlineStorage } from '@/services/offlineStorage';
 

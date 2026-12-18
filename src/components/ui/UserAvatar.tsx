@@ -77,7 +77,7 @@ export function UserAvatar({
             },
           ]}
           numberOfLines={1}
-          allowFontScaling={false}
+          maxFontSizeMultiplier={1.2}
         >
           {initials}
         </Text>

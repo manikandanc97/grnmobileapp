@@ -1,10 +1,11 @@
-import writeXlsxFile from 'write-excel-file/universal';
 import type { Cell, Row } from 'write-excel-file/universal';
 import type {
   CanonicalReportSnapshot,
   SpreadsheetCellValue,
   SpreadsheetColumn,
 } from '@/lib/reportExport';
+
+export const MAX_XLSX_EXPORT_ROWS = 15_000;
 
 const FORMULA_DANGEROUS_START_RE = /^[\s\u0000-\u001F\u007F]*[=+\-@]|^[\t\r\n]/;
 
@@ -107,6 +108,11 @@ export function buildXlsxSheetData(snapshot: CanonicalReportSnapshot): {
   columns: { width: number }[];
 } {
   const { spreadsheet } = snapshot;
+  if (spreadsheet.rows.length > MAX_XLSX_EXPORT_ROWS) {
+    throw new Error(
+      `Excel export supports up to ${MAX_XLSX_EXPORT_ROWS.toLocaleString()} rows in-memory (${spreadsheet.rows.length.toLocaleString()} requested). Narrow the site or date-range filter to export without truncation.`,
+    );
+  }
   const colCount = Math.max(spreadsheet.columns.length, 2);
 
   const padRow = (cells: Cell[]): Row => {
@@ -221,6 +227,7 @@ export function buildXlsxSheetData(snapshot: CanonicalReportSnapshot): {
 export async function buildXlsxArrayBuffer(
   snapshot: CanonicalReportSnapshot,
 ): Promise<ArrayBuffer> {
+  const { default: writeXlsxFile } = await import('write-excel-file/universal');
   const { sheetData, sheetName, columns } = buildXlsxSheetData(snapshot);
   const result = writeXlsxFile(sheetData, {
     sheet: sheetName,
@@ -232,6 +239,7 @@ export async function buildXlsxArrayBuffer(
 export async function buildXlsxBlob(
   snapshot: CanonicalReportSnapshot,
 ): Promise<Blob> {
+  const { default: writeXlsxFile } = await import('write-excel-file/universal');
   const { sheetData, sheetName, columns } = buildXlsxSheetData(snapshot);
   const result = writeXlsxFile(sheetData, {
     sheet: sheetName,

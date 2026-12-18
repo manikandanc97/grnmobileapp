@@ -1,19 +1,17 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   deleteSiteAccountEntry,
-  getSiteAccountLedger,
+  fetchAllSiteAccountLedgerForExport,
+  getSiteAccountLedgerPage,
+  type SiteAccountLedgerCursor,
   type SiteAccountSummary,
   type UnifiedLedgerItem,
 } from '@/services/siteAccounts';
 import { deleteSiteLabor, getSiteLaborByDate } from '@/services/siteLabor';
 import type { WeeklyLabourSettlementRow } from '@/types/database';
 import {
-  computeFilteredLedgerSummary,
   DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS,
-  filterAccountsLedgerEntries,
-  filterSiteAccountLedgerEntries,
   hasActiveSiteAccountFilters,
-  paginateLedgerEntries,
   type FilteredLedgerSummary,
   type LedgerDateRangeFilter,
   type LedgerTransactionTypeFilter,
@@ -27,19 +25,21 @@ export const ACCOUNTS_PAGE_SIZE = 25;
 
 export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAGE_SIZE) {
   const { userId } = useAuth();
-  const [allEntries, setAllEntries] = useState<UnifiedLedgerItem[]>([]);
+  const [entries, setEntries] = useState<UnifiedLedgerItem[]>([]);
+  const [nextCursor, setNextCursor] = useState<SiteAccountLedgerCursor | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [matchingCount, setMatchingCount] = useState(0);
+  const [allEntriesCount, setAllEntriesCount] = useState(0);
+  const [serverFilteredSummary, setServerFilteredSummary] = useState<FilteredLedgerSummary | null>(null);
   const [summary, setSummary] = useState<SiteAccountSummary | null>(null);
   const [settlements, setSettlements] = useState<WeeklyLabourSettlementRow[]>([]);
   const [allocatedAdvanceIdList, setAllocatedAdvanceIdList] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isCached, setIsCached] = useState(false);
   const [cachedAt, setCachedAt] = useState<string | null>(null);
-  const [limitState, setLimitState] = useState<{ scopeKey: string; limit: number }>({
-    scopeKey: siteId?.trim() ?? '',
-    limit: pageSize,
-  });
 
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -59,6 +59,7 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
 
   const mountedRef = useRef(true);
   const requestVersionRef = useRef(0);
+  const loadingMoreRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -79,16 +80,22 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
     [debouncedQuery, transactionType, dateRange, customStartDate, customEndDate],
   );
 
-  const scopeKey = `${normalizedSiteId}|${debouncedQuery}|${transactionType}|${dateRange}|${customStartDate ?? ''}|${customEndDate ?? ''}`;
-  const visibleLimit =
-    limitState.scopeKey === scopeKey ? limitState.limit : pageSize;
+  const filtersAreActive = useMemo(
+    () => hasActiveSiteAccountFilters(activeFilters),
+    [activeFilters],
+  );
 
   const runFetch = useCallback(
     async (options?: { forceRefresh?: boolean; isPullRefresh?: boolean }) => {
       if (!normalizedSiteId) {
         await Promise.resolve();
         if (mountedRef.current) {
-          setAllEntries([]);
+          setEntries([]);
+          setNextCursor(null);
+          setHasMore(false);
+          setMatchingCount(0);
+          setAllEntriesCount(0);
+          setServerFilteredSummary(null);
           setSummary(null);
           setSettlements([]);
           setAllocatedAdvanceIdList([]);
@@ -100,14 +107,24 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
       }
 
       const requestVersion = ++requestVersionRef.current;
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
       if (options?.isPullRefresh) {
         setRefreshing(true);
       }
 
       try {
-        const result = await getSiteAccountLedger({
+        const result = await getSiteAccountLedgerPage({
           siteId: normalizedSiteId,
           userId: userId ?? undefined,
+          searchQuery: debouncedQuery,
+          transactionType,
+          dateRange,
+          customStartDate,
+          customEndDate,
+          cursor: null,
+          limit: pageSize,
+          includeSummary: true,
           forceRefresh: options?.forceRefresh,
         });
 
@@ -115,8 +132,17 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
           return;
         }
 
-        setAllEntries(filterAccountsLedgerEntries(result.entries));
-        setSummary(result.summary);
+        setEntries(result.entries);
+        setNextCursor(result.nextCursor);
+        setHasMore(result.hasMore);
+        setMatchingCount(result.matchingCount);
+        if (!filtersAreActive) {
+          setAllEntriesCount(result.matchingCount);
+        }
+        setServerFilteredSummary(filtersAreActive ? result.filteredSummary : null);
+        if (result.summary) {
+          setSummary(result.summary);
+        }
         setSettlements(result.settlements);
         setAllocatedAdvanceIdList(result.allocatedAdvanceIds);
         setIsCached(result.isCached);
@@ -136,57 +162,26 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
         }
       }
     },
-    [normalizedSiteId, userId],
+    [
+      normalizedSiteId,
+      userId,
+      debouncedQuery,
+      transactionType,
+      dateRange,
+      customStartDate,
+      customEndDate,
+      pageSize,
+      filtersAreActive,
+    ],
   );
 
   useEffect(() => {
-    let active = true;
-    const requestVersion = ++requestVersionRef.current;
-
-    if (!normalizedSiteId) {
-      Promise.resolve().then(() => {
-        if (!active || !mountedRef.current) return;
-        setAllEntries([]);
-        setSummary(null);
-        setSettlements([]);
-        setAllocatedAdvanceIdList([]);
-        setLoading(false);
-        setError(null);
-      });
-      return () => {
-        active = false;
-      };
-    }
-
-    getSiteAccountLedger({
-      siteId: normalizedSiteId,
-      userId: userId ?? undefined,
-    })
-      .then((result) => {
-        if (!active || !mountedRef.current || requestVersion !== requestVersionRef.current) {
-          return;
-        }
-        setAllEntries(filterAccountsLedgerEntries(result.entries));
-        setSummary(result.summary);
-        setSettlements(result.settlements);
-        setAllocatedAdvanceIdList(result.allocatedAdvanceIds);
-        setIsCached(result.isCached);
-        setCachedAt(result.cachedAt);
-        setError(null);
-        setLoading(false);
-      })
-      .catch((err) => {
-        if (!active || !mountedRef.current || requestVersion !== requestVersionRef.current) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : 'Unable to load site accounts.');
-        setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [normalizedSiteId, userId]);
+    void Promise.resolve().then(() => {
+      if (mountedRef.current) {
+        void runFetch({ forceRefresh: false });
+      }
+    });
+  }, [runFetch]);
 
   useEffect(() => {
     if (!normalizedSiteId) return;
@@ -205,33 +200,109 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
   }, [normalizedSiteId, runFetch]);
 
   const hasActiveFilters = useMemo(
-    () =>
-      hasActiveSiteAccountFilters(activeFilters) || searchQuery.trim().length > 0,
-    [activeFilters, searchQuery],
+    () => filtersAreActive || searchQuery.trim().length > 0,
+    [filtersAreActive, searchQuery],
   );
 
-  const filteredEntries = useMemo(
-    () => filterSiteAccountLedgerEntries(allEntries, activeFilters),
-    [allEntries, activeFilters],
+  const filteredSummary: FilteredLedgerSummary | null = useMemo(
+    () => (filtersAreActive ? serverFilteredSummary : null),
+    [filtersAreActive, serverFilteredSummary],
   );
 
-  const filteredSummary: FilteredLedgerSummary | null = useMemo(() => {
-    if (!hasActiveSiteAccountFilters(activeFilters)) return null;
-    return computeFilteredLedgerSummary(filteredEntries);
-  }, [activeFilters, filteredEntries]);
+  const loadMore = useCallback(async () => {
+    if (!hasMore || !nextCursor || loadingMoreRef.current || !normalizedSiteId) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    const requestVersion = requestVersionRef.current;
 
-  const paginated = useMemo(
-    () => paginateLedgerEntries(filteredEntries, visibleLimit),
-    [filteredEntries, visibleLimit],
+    try {
+      const result = await getSiteAccountLedgerPage({
+        siteId: normalizedSiteId,
+        userId: userId ?? undefined,
+        searchQuery: debouncedQuery,
+        transactionType,
+        dateRange,
+        customStartDate,
+        customEndDate,
+        cursor: nextCursor,
+        limit: pageSize,
+        includeSummary: false,
+      });
+
+      if (!mountedRef.current || requestVersion !== requestVersionRef.current) {
+        return;
+      }
+
+      setEntries((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const appended = result.entries.filter((item) => !seen.has(item.id));
+        return [...prev, ...appended];
+      });
+      setNextCursor(result.nextCursor);
+      setHasMore(result.hasMore);
+      setMatchingCount(result.matchingCount);
+      if (filtersAreActive) {
+        setServerFilteredSummary(result.filteredSummary);
+      }
+    } catch (err) {
+      if (mountedRef.current && requestVersion === requestVersionRef.current) {
+        toast.error(
+          'Load More Failed',
+          err instanceof Error ? err.message : 'Unable to load more entries.',
+        );
+      }
+    } finally {
+      loadingMoreRef.current = false;
+      if (mountedRef.current) {
+        setLoadingMore(false);
+      }
+    }
+  }, [
+    hasMore,
+    nextCursor,
+    normalizedSiteId,
+    userId,
+    debouncedQuery,
+    transactionType,
+    dateRange,
+    customStartDate,
+    customEndDate,
+    pageSize,
+    filtersAreActive,
+  ]);
+
+  const fetchExportEntries = useCallback(
+    async (scope: 'all' | 'filtered') => {
+      if (!normalizedSiteId) {
+        return { entries: [] as UnifiedLedgerItem[], summary: summary ?? null, totalCount: 0 };
+      }
+      if (scope === 'filtered') {
+        return fetchAllSiteAccountLedgerForExport({
+          siteId: normalizedSiteId,
+          userId: userId ?? undefined,
+          searchQuery: debouncedQuery,
+          transactionType,
+          dateRange,
+          customStartDate,
+          customEndDate,
+        });
+      }
+      return fetchAllSiteAccountLedgerForExport({
+        siteId: normalizedSiteId,
+        userId: userId ?? undefined,
+      });
+    },
+    [
+      normalizedSiteId,
+      userId,
+      debouncedQuery,
+      transactionType,
+      dateRange,
+      customStartDate,
+      customEndDate,
+      summary,
+    ],
   );
-
-  const loadMore = useCallback(() => {
-    if (!paginated.hasMore) return;
-    setLimitState((prev) => {
-      const base = prev.scopeKey === scopeKey ? prev.limit : pageSize;
-      return { scopeKey, limit: base + pageSize };
-    });
-  }, [paginated.hasMore, scopeKey, pageSize]);
 
   const applyFacetFilters = useCallback(
     (next: Pick<SiteAccountLedgerFilters, 'transactionType' | 'dateRange' | 'customStartDate' | 'customEndDate'>) => {
@@ -300,12 +371,13 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
   );
 
   return {
-    entries: paginated.items,
-    allEntries,
-    filteredEntries,
-    totalEntriesCount: paginated.totalCount,
-    allEntriesCount: allEntries.length,
-    hasMore: paginated.hasMore,
+    entries,
+    allEntries: entries,
+    filteredEntries: entries,
+    totalEntriesCount: matchingCount,
+    allEntriesCount,
+    hasMore,
+    loadingMore,
     summary,
     settlements,
     allocatedAdvanceIds,
@@ -324,6 +396,7 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
     refetch,
     refresh,
     loadMore,
+    fetchExportEntries,
     deleteEntry,
   };
 }

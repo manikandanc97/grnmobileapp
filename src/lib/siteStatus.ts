@@ -21,10 +21,6 @@ export function normalizeSiteStatus(raw?: string | null): CanonicalSiteStatus {
   return 'In Progress';
 }
 
-export function isSiteInProgress(raw?: string | null): boolean {
-  return normalizeSiteStatus(raw) === 'In Progress';
-}
-
 export type SiteStatusBadgeTone = 'info' | 'accent' | 'neutral';
 
 export interface SiteStatusStyle {

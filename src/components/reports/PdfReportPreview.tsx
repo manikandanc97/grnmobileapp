@@ -26,13 +26,18 @@ const MIN_ZOOM = 1.0;
 const MAX_ZOOM = 3.0;
 const ZOOM_STEP = 0.25;
 
-let NativePdfComponent: React.ComponentType<Record<string, unknown>> | null = null;
-try {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const mod = require('react-native-pdf');
-  NativePdfComponent = mod?.default ?? mod;
-} catch {
-  NativePdfComponent = null;
+let cachedPdfComponent: React.ComponentType<Record<string, unknown>> | null | undefined;
+
+function getNativePdfComponent(): React.ComponentType<Record<string, unknown>> | null {
+  if (cachedPdfComponent !== undefined) return cachedPdfComponent;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('react-native-pdf');
+    cachedPdfComponent = mod?.default ?? mod ?? null;
+  } catch {
+    cachedPdfComponent = null;
+  }
+  return cachedPdfComponent ?? null;
 }
 
 export function PdfReportPreview({
@@ -137,6 +142,7 @@ function PdfReportPreviewInner({
     );
   }
 
+  const NativePdfComponent = getNativePdfComponent();
   if (!NativePdfComponent) {
     return (
       <View className="flex-1 justify-center px-screen-x bg-background">
@@ -153,38 +159,38 @@ function PdfReportPreviewInner({
     <View className="flex-1 bg-surface-muted">
       {/* Native PDF Renderer on neutral document-viewer background */}
       <View className="flex-1 px-xs pt-xs">
-        <NativePdfComponent
-          ref={pdfRef}
-          source={{ uri: pdfUri, cache: false }}
-          scale={scale}
-          minScale={MIN_ZOOM}
-          maxScale={MAX_ZOOM}
-          fitPolicy={0}
-          spacing={16}
-          enableDoubleTapZoom={true}
-          showsVerticalScrollIndicator={true}
-          enableAntialiasing={true}
-          onLoadComplete={(pages: number) => {
+        {React.createElement(NativePdfComponent, {
+          ref: pdfRef,
+          source: { uri: pdfUri, cache: false },
+          scale,
+          minScale: MIN_ZOOM,
+          maxScale: MAX_ZOOM,
+          fitPolicy: 0,
+          spacing: 16,
+          enableDoubleTapZoom: true,
+          showsVerticalScrollIndicator: true,
+          enableAntialiasing: true,
+          onLoadComplete: (pages: number) => {
             const safeTotal = Math.max(1, pages || 1);
             setTotalPages(safeTotal);
             setCurrentPage((prev) => Math.min(Math.max(1, prev), safeTotal));
-          }}
-          onPageChanged={(page: number, pages: number) => {
+          },
+          onPageChanged: (page: number, pages: number) => {
             const safeTotal = pages > 0 ? pages : totalPages;
             if (pages > 0) setTotalPages(pages);
             setCurrentPage(Math.min(safeTotal, Math.max(1, page || 1)));
-          }}
-          onScaleChanged={(nextScale: number) => {
+          },
+          onScaleChanged: (nextScale: number) => {
             if (Number.isFinite(nextScale)) {
               setScale(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(nextScale.toFixed(2)))));
             }
-          }}
-          onError={(err: unknown) => {
+          },
+          onError: (err: unknown) => {
             const msg = err instanceof Error ? err.message : String(err || 'Failed to load PDF.');
             setViewerError(msg);
-          }}
-          style={[styles.pdf, { backgroundColor: theme.surfaceMuted }]}
-        />
+          },
+          style: [styles.pdf, { backgroundColor: theme.surfaceMuted }],
+        })}
       </View>
 
       {/* Compact Bottom Viewer Toolbar (above Download Action Bar) */}

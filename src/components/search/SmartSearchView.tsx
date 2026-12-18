@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Pressable,
@@ -26,104 +26,16 @@ import { SkeletonBlock, SkeletonText } from '@/components/ui/LoadingSkeleton';
 import { SearchResultsSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
-import { useAuth } from '@/providers/AuthProvider';
-import { useSites } from '@/hooks/useSites';
-import { getExpensesWithCache, type ExpenseWithSite } from '@/services/expenses';
-import { getMaterialsWithCache } from '@/services/materials';
-import { fetchReportAllLaborRows, invalidateReportsCache } from '@/services/reports';
-import type { MaterialRow, SiteLaborDailyRow } from '@/types/database';
-import type { MaterialItem } from '@/types/dashboard';
 import { formatCurrency } from '@/lib/finance';
-import { formatDate, formatLocalDateStr, parseSafeDate } from '@/lib/dateUtils';
-import {
-  PeriodFilter,
-  computeReportDateRange,
-  validateReportDateRange,
-} from '@/lib/reportsCalculations';
-import {
-  buildSmartSearchResults,
-  groupReportEntriesByDate,
-  type ReportListItem,
-  type SmartSearchEntry,
-} from '@/lib/smartSearch';
-import { router } from 'expo-router';
-import { safePush } from '@/lib/navigationHistory';
-import { createSmartSearchReportSnapshot, type ReportFormat } from '@/lib/reportExport';
-import { registerReportSnapshot } from '@/lib/reportPreviewStore';
-import { dataSync } from '@/lib/dataSync';
-import { parseAppError } from '@/lib/errorHandler';
-import { toast } from '@/lib/toast';
+import { formatLocalDateStr } from '@/lib/dateUtils';
+import type { ReportListItem } from '@/lib/smartSearch';
 import { useTheme } from '@/hooks/use-theme';
 import { IconSizes, Radius } from '@/constants/theme';
 import { cn } from '@/lib/utils';
 import { HelpInfoButton } from '@/components/help/HelpInfoButton';
 import type { HelpCalculationData } from '@/types/help';
-
-const PAGE_SIZE = 20;
-
-const PERIOD_OPTIONS: { key: PeriodFilter; label: string }[] = [
-  { key: 'all', label: 'All Time' },
-  { key: 'daily', label: 'Today' },
-  { key: 'weekly', label: 'This Week' },
-  { key: 'monthly', label: 'This Month' },
-  { key: 'custom', label: 'Custom Date Range' },
-];
-
-function formatShortDate(dateStr: string): string {
-  const trimmed = (dateStr ?? '').trim();
-  if (!trimmed) return '—';
-  const parsed = parseSafeDate(trimmed);
-  return parsed ? formatDate(parsed, 'dd MMM yyyy') : trimmed;
-}
-
-function formatSectionDateLabel(dateStr: string, todayStr: string, yesterdayStr: string): string {
-  const trimmed = (dateStr ?? '').trim();
-  if (!trimmed) return 'Unknown Date';
-  const formatted = formatShortDate(trimmed);
-  if (trimmed === todayStr) return `Today · ${formatted}`;
-  if (trimmed === yesterdayStr) return `Yesterday · ${formatted}`;
-  return formatted;
-}
-
-function formatEntryQuantity(quantity: number | null, unit: string | null): string | null {
-  if (quantity === null || !Number.isFinite(quantity)) return null;
-  const trimmedUnit = unit?.trim();
-  return trimmedUnit ? `${quantity} ${trimmedUnit}` : String(quantity);
-}
-
-function toMaterialRow(item: MaterialItem, ownerId: string): MaterialRow {
-  return {
-    id: item.id,
-    owner_id: ownerId,
-    site_id: item.siteId,
-    name: item.name,
-    category: item.category,
-    quantity: item.quantity,
-    unit: item.unit,
-    status: item.status,
-    used: item.used,
-    received: item.received,
-    unit_price: item.unitPrice,
-    total_cost: item.totalCost,
-    supplier: item.supplier ?? null,
-    remarks: item.remarks ?? null,
-    purchase_date: item.purchaseDate ?? null,
-    last_updated: item.createdAt ?? '',
-    created_at: item.createdAt ?? '',
-    updated_at: item.createdAt ?? '',
-    deleted_at: null,
-  };
-}
-
-function EntryIcon({ entryKind }: { entryKind: SmartSearchEntry['entryKind'] }) {
-  if (entryKind === 'labour_wages') {
-    return <AppIcon name="tabLabour" size={IconSizes.sm} tone="brand" />;
-  }
-  if (entryKind === 'material_purchase' || entryKind === 'material_legacy') {
-    return <AppIcon name="materials" size={IconSizes.sm} tone="brand" />;
-  }
-  return <AppIcon name="receipt" size={IconSizes.sm} tone="brand" />;
-}
+import { PERIOD_OPTIONS, useSmartSearchData } from '@/hooks/useSmartSearchData';
+import { SmartSearchResultRow } from './SmartSearchResultRow';
 
 export interface SmartSearchViewProps {
   showBack?: boolean;
@@ -132,184 +44,38 @@ export interface SmartSearchViewProps {
 
 export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewProps) {
   const theme = useTheme();
-  const { userId } = useAuth();
-  const { sites } = useSites();
-
-  const [query, setQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [userSiteSelection, setUserSiteSelection] = useState<{ routeSiteId?: string; siteId: string } | null>(null);
-  const userSiteId =
-    userSiteSelection && userSiteSelection.routeSiteId === siteId ? userSiteSelection.siteId : '';
-  const setSelectedSiteId = useCallback(
-    (nextSiteId: string) => setUserSiteSelection({ routeSiteId: siteId, siteId: nextSiteId }),
-    [siteId],
-  );
-  const selectedSiteId = userSiteId || siteId || 'all';
-  const [period, setPeriod] = useState<PeriodFilter>('all');
   const [periodModalVisible, setPeriodModalVisible] = useState(false);
-
-  const [customStart, setCustomStart] = useState<string>(() => {
-    const d = new Date();
-    d.setDate(1);
-    return formatLocalDateStr(d);
-  });
-  const [customEnd, setCustomEnd] = useState<string>(() => formatLocalDateStr(new Date()));
   const [pickingDateFor, setPickingDateFor] = useState<'start' | 'end' | null>(null);
 
-  const [expenses, setExpenses] = useState<ExpenseWithSite[]>([]);
-  const [materials, setMaterials] = useState<MaterialRow[]>([]);
-  const [laborRows, setLaborRows] = useState<SiteLaborDailyRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-
-  const [selectedEntry, setSelectedEntry] = useState<SmartSearchEntry | null>(null);
-  const [exportModalVisible, setExportModalVisible] = useState(false);
-  const [exporting, setExporting] = useState(false);
-
-  const mountedRef = useRef(true);
-  const requestIdRef = useRef(0);
-  const hasLoadedRef = useRef(false);
-  const exportingRef = useRef(false);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  // 300ms debounce for search query
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setDebouncedQuery(query.trim());
-    }, 300);
-    return () => clearTimeout(t);
-  }, [query]);
-
-  const dateRangeValidation = useMemo(() => {
-    if (period !== 'custom') return { valid: true };
-    return validateReportDateRange(customStart, customEnd);
-  }, [period, customStart, customEnd]);
-
-  const dateRange = useMemo(
-    () => computeReportDateRange(period, customStart, customEnd),
-    [period, customStart, customEnd],
-  );
-
-  const sitesKey = useMemo(() => sites.map((s) => s.id).join(','), [sites]);
-  const activeSiteIds = useMemo(() => new Set(sitesKey ? sitesKey.split(',') : []), [sitesKey]);
-
-  const loadLedgerData = useCallback(
-    async (forceRefresh = false) => {
-      if (!userId) return;
-
-      const myReqId = ++requestIdRef.current;
-      if (!hasLoadedRef.current && !forceRefresh) {
-        setLoading(true);
-      }
-      setSearchError(null);
-
-      try {
-        const [expensesRes, materialsRes, laborRes] = await Promise.all([
-          getExpensesWithCache(undefined, userId, forceRefresh),
-          getMaterialsWithCache(undefined, userId, forceRefresh),
-          fetchReportAllLaborRows({ userId, activeSiteIds, forceRefresh }),
-        ]);
-
-        if (requestIdRef.current !== myReqId || !mountedRef.current) return;
-
-        const resolvedOwnerId = expensesRes.data[0]?.owner_id ?? userId;
-        setExpenses(
-          expensesRes.data.filter(
-            (e) => !e.deleted_at && (activeSiteIds.size === 0 || activeSiteIds.has(e.site_id)),
-          ),
-        );
-        setMaterials(
-          materialsRes.data
-            .filter((m) => activeSiteIds.size === 0 || activeSiteIds.has(m.siteId))
-            .map((m) => toMaterialRow(m, resolvedOwnerId)),
-        );
-        setLaborRows(
-          laborRes.data.filter((l) => activeSiteIds.size === 0 || activeSiteIds.has(l.site_id)),
-        );
-        hasLoadedRef.current = true;
-      } catch (err) {
-        if (requestIdRef.current === myReqId && mountedRef.current) {
-          setSearchError(
-            parseAppError(err, 'Unable to load report records. Please try again.').message,
-          );
-        }
-      } finally {
-        if (requestIdRef.current === myReqId && mountedRef.current) {
-          setLoading(false);
-        }
-      }
-    },
-    [userId, activeSiteIds],
-  );
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadLedgerData(false);
-  }, [loadLedgerData]);
-
-  useEffect(() => {
-    const handleSync = () => {
-      invalidateReportsCache(userId);
-      void loadLedgerData(true);
-    };
-    const unsubMat = dataSync.subscribe('materials', handleSync);
-    const unsubExp = dataSync.subscribe('expenses', handleSync);
-    const unsubLab = dataSync.subscribe('site_labor', handleSync);
-    const unsubSites = dataSync.subscribe('sites', handleSync);
-    return () => {
-      unsubMat();
-      unsubExp();
-      unsubLab();
-      unsubSites();
-    };
-  }, [loadLedgerData, userId]);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    invalidateReportsCache(userId);
-    await loadLedgerData(true);
-    if (mountedRef.current) {
-      setRefreshing(false);
-    }
-  };
-
-  // Compute full filtered results & summary before pagination
-  const searchResult = useMemo(
-    () =>
-      buildSmartSearchResults({
-        sites,
-        ownerId: userId,
-        selectedSiteId,
-        dateRange,
-        searchQuery: debouncedQuery,
-        expenses,
-        materials,
-        laborRows,
-      }),
-    [sites, userId, selectedSiteId, dateRange, debouncedQuery, expenses, materials, laborRows],
-  );
-
-  // Scoped pagination resets automatically when filters/query change
-  const filterKey = `${selectedSiteId}::${dateRange.isAllTime ? 'all' : `${dateRange.start}_${dateRange.end}`}::${debouncedQuery}`;
-  const [pageState, setPageState] = useState({ key: '', count: PAGE_SIZE });
-  const visibleCount = pageState.key === filterKey ? pageState.count : PAGE_SIZE;
-
-  const visibleEntries = useMemo(
-    () => searchResult.entries.slice(0, visibleCount),
-    [searchResult.entries, visibleCount],
-  );
-  const groupedListItems = useMemo(
-    () => groupReportEntriesByDate(visibleEntries),
-    [visibleEntries],
-  );
-  const hasMore = searchResult.entries.length > visibleCount;
+  const {
+    sites,
+    query,
+    setQuery,
+    debouncedQuery,
+    selectedSiteId,
+    setSelectedSiteId,
+    period,
+    setPeriod,
+    customStart,
+    setCustomStart,
+    customEnd,
+    setCustomEnd,
+    loading,
+    refreshing,
+    effectiveSearchError,
+    loadLedgerData,
+    onRefresh,
+    searchResult,
+    groupedListItems,
+    loadMoreResults,
+    currentPeriodLabel,
+    selectedEntry,
+    setSelectedEntry,
+    exportModalVisible,
+    setExportModalVisible,
+    exporting,
+    handleExport,
+  } = useSmartSearchData(siteId);
 
   const todayDateStr = formatLocalDateStr(new Date());
   const yesterdayDateStr = useMemo(() => {
@@ -318,132 +84,18 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
     return formatLocalDateStr(d);
   }, []);
 
-  const loadMoreResults = useCallback(() => {
-    if (!hasMore) return;
-    setPageState({ key: filterKey, count: visibleCount + PAGE_SIZE });
-  }, [hasMore, filterKey, visibleCount]);
-
-  const currentPeriodLabel = PERIOD_OPTIONS.find((p) => p.key === period)?.label || 'All Time';
-  const selectedSiteLabel =
-    selectedSiteId === 'all'
-      ? 'All Sites'
-      : sites.find((s) => s.id === selectedSiteId)?.name || 'Selected Site';
-
-  const handleExport = async (format: ReportFormat) => {
-    if (exportingRef.current || exporting || searchResult.matchingCount === 0) return;
-    exportingRef.current = true;
-    setExporting(true);
-    try {
-      const snapshot = createSmartSearchReportSnapshot({
-        format,
-        result: searchResult,
-        meta: {
-          searchQuery: debouncedQuery,
-          siteLabel: selectedSiteLabel,
-          dateRange,
-        },
-      });
-      const snapshotId = registerReportSnapshot(snapshot);
-      if (mountedRef.current) {
-        setExportModalVisible(false);
-      }
-      safePush(router, {
-        pathname: '/reports/preview',
-        params: { id: snapshotId },
-      });
-    } catch (err) {
-      if (mountedRef.current) {
-        toast.error(
-          'Preview Failed',
-          parseAppError(err, 'Could not prepare report preview.').message,
-          undefined,
-          `reports-export-err:${Date.now()}`,
-        );
-      }
-    } finally {
-      exportingRef.current = false;
-      if (mountedRef.current) {
-        setExporting(false);
-      }
-    }
-  };
-
-  const effectiveSearchError =
-    period === 'custom' && !dateRangeValidation.valid
-      ? dateRangeValidation.error || 'Start date cannot be after end date.'
-      : searchError;
-
   const searchKeyExtractor = useCallback((item: ReportListItem) => item.id, []);
 
   const renderSearchItem = useCallback(
-    ({ item }: { item: ReportListItem }) => {
-      if (item.type === 'header') {
-        return (
-          <View className="flex-row items-center justify-between pt-sm pb-xs px-xs">
-            <Text className="text-label text-foreground-secondary" numberOfLines={1}>
-              {formatSectionDateLabel(item.date, todayDateStr, yesterdayDateStr)}
-            </Text>
-            <Text className="text-caption text-muted tabular-nums">
-              {item.count} {item.count === 1 ? 'entry' : 'entries'}
-            </Text>
-          </View>
-        );
-      }
-
-      const entry = item.entry;
-      const quantityLabel = formatEntryQuantity(entry.quantity, entry.unit);
-      const hasMeta = Boolean(entry.sellerName || quantityLabel);
-
-      return (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`View details for ${entry.description}`}
-          onPress={() => setSelectedEntry(entry)}
-          className="flex-row items-center gap-smd bg-surface rounded-card p-smd border border-border active:opacity-pressed"
-        >
-          <View className="w-touch-compact h-touch-compact rounded-sm bg-brand-bg items-center justify-center shrink-0">
-            <EntryIcon entryKind={entry.entryKind} />
-          </View>
-
-          <View className="flex-1 gap-0.5 min-w-0">
-            <Text className="text-card-title text-foreground" numberOfLines={2}>
-              {entry.description}
-            </Text>
-
-            <View className="flex-row items-start gap-xs">
-              <AppIcon name="location" size={IconSizes.xs} tone="brand" />
-              <Text className="text-caption font-semibold text-brand flex-1">
-                {entry.siteName}
-              </Text>
-            </View>
-
-            {hasMeta ? (
-              <View className="flex-row flex-wrap items-center gap-x-sm gap-y-0.5">
-                {entry.sellerName ? (
-                  <View className="flex-row items-center gap-xs shrink min-w-0">
-                    <AppIcon name="supplier" size={IconSizes.xs} tone="secondary" />
-                    <Text className="text-caption text-foreground-secondary shrink" numberOfLines={1}>
-                      {entry.sellerName}
-                    </Text>
-                  </View>
-                ) : null}
-                {quantityLabel ? (
-                  <Text className="text-caption text-foreground-secondary shrink-0">
-                    {entry.sellerName ? `· ${quantityLabel}` : quantityLabel}
-                  </Text>
-                ) : null}
-              </View>
-            ) : null}
-          </View>
-
-          <View className="flex-row items-center gap-xs shrink-0">
-            <Money amount={entry.amount} className="text-card-title font-bold text-brand" />
-            <AppIcon name="next" size={IconSizes.sm} tone="muted" />
-          </View>
-        </Pressable>
-      );
-    },
-    [todayDateStr, yesterdayDateStr],
+    ({ item }: { item: ReportListItem }) => (
+      <SmartSearchResultRow
+        item={item}
+        todayDateStr={todayDateStr}
+        yesterdayDateStr={yesterdayDateStr}
+        onSelectEntry={setSelectedEntry}
+      />
+    ),
+    [todayDateStr, yesterdayDateStr, setSelectedEntry],
   );
 
   return (

@@ -18,7 +18,7 @@ import {
   Activity,
   Layers,
 } from 'lucide-react-native';
-import { formatDistanceToNow, isValid, parseISO } from 'date-fns';
+import { formatRelativeTime } from '@/lib/dateUtils';
 import { useRouter } from 'expo-router';
 import { safePush } from '@/lib/navigationHistory';
 
@@ -131,16 +131,6 @@ export default function NotificationsScreen() {
     }
   };
 
-  const formatRelativeTime = (isoString?: string) => {
-    if (!isoString) return 'Recent';
-    try {
-      const date = parseISO(isoString);
-      if (!isValid(date)) return 'Recent';
-      return formatDistanceToNow(date, { addSuffix: true });
-    } catch {
-      return 'Recent';
-    }
-  };
 
   const getIcon = (type: NotificationType) => {
     switch (type) {

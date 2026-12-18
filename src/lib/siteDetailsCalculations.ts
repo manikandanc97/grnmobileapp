@@ -57,13 +57,6 @@ export function computeSiteExpenseTotals(expenses: ExpenseWithSite[]) {
   };
 }
 
-export function getSelectedDateExpenses(
-  expenses: ExpenseWithSite[],
-  selectedDate: string
-): ExpenseWithSite[] {
-  return expenses.filter((e) => Boolean(e.expense_date && e.expense_date.startsWith(selectedDate)));
-}
-
 export function getSelectedDateMaterials(
   materials: MaterialItem[],
   selectedDate: string

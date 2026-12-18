@@ -7,11 +7,7 @@ import React, {
   useState,
 } from 'react';
 import {
-  Dimensions,
   Keyboard,
-  Platform,
-  Pressable,
-  ScrollView,
   TextInput,
   View,
 } from 'react-native';
@@ -19,6 +15,7 @@ import { AppIcon } from '@/components/ui/AppIcon';
 
 import { Text } from '@/components/primitives/text';
 import { IconSizes, Spacing } from '@/constants/theme';
+import { useBottomSheetKeyboardForm } from '@/hooks/useBottomSheetKeyboardForm';
 import { cn } from '@/lib/utils';
 import { appDialog } from '@/lib/appDialog';
 import { parseSafeDate } from '@/lib/dateUtils';
@@ -56,9 +53,10 @@ import {
 import { Button } from '@/components/ui/Button';
 import { DateField } from '@/components/ui/DateField';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { QuickExpenseQuantityRateFields } from './QuickExpenseQuantityRateFields';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { FormField } from '@/components/ui/FormField';
-import { FormContext, type FormContextValue } from '@/components/ui/KeyboardAwareForm';
+import { FormContext } from '@/components/ui/KeyboardAwareForm';
 import { OptionalDetails } from '@/components/ui/OptionalDetails';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SelectField, type SelectOption } from '@/components/ui/SelectField';
@@ -76,8 +74,6 @@ export interface SiteQuickExpenseModalProps {
   onClose: () => void;
   onSaved?: (item: UnifiedLedgerItem) => void | Promise<void>;
 }
-
-const UNIT_PRESETS = ['Sq Ft', 'Bags', 'Nos', 'Cft', 'Trips'] as const;
 
 export function SiteQuickExpenseModal(props: SiteQuickExpenseModalProps) {
   if (!props.visible) return null;
@@ -149,124 +145,12 @@ function SiteQuickExpenseModalContent({
   const submittedCreateRef = useRef(false);
   const loadedRawEntryKindRef = useRef<string | null>(null);
 
-  // Modal-scoped keyboard/scroll tracking so AutocompleteField keeps suggestions visible above keyboard
-  const scrollContainerRef = useRef<ComponentRef<typeof View>>(null);
-  const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const scrollYRef = useRef(0);
-  const fieldRefs = useRef<Map<string, React.RefObject<any>>>(new Map());
-  const activeFieldIdRef = useRef<string | null>(null);
-  const keyboardHeightRef = useRef(0);
-  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const scrollToField = useCallback((id: string) => {
-    if (!id) return;
-    if (scrollTimerRef.current) {
-      clearTimeout(scrollTimerRef.current);
-    }
-
-    scrollTimerRef.current = setTimeout(() => {
-      const fieldRef = fieldRefs.current.get(id);
-      const scrollNode = scrollViewRef.current;
-      const containerNode = scrollContainerRef.current;
-      if (!fieldRef?.current || !scrollNode || !containerNode) return;
-
-      if (
-        typeof containerNode.measureInWindow !== 'function' ||
-        typeof fieldRef.current.measureInWindow !== 'function'
-      ) {
-        return;
-      }
-
-      containerNode.measureInWindow((_svX, svY, _svW, svH) => {
-        fieldRef.current?.measureInWindow?.((_fX: number, fY: number, _fW: number, fH: number) => {
-          const windowHeight = Dimensions.get('window').height;
-          const kbTop =
-            keyboardHeightRef.current > 0
-              ? windowHeight - keyboardHeightRef.current
-              : windowHeight;
-          const effectiveVisibleBottom = Math.min(svY + svH, kbTop);
-          const margin = Spacing.md;
-
-          if (fY + fH > effectiveVisibleBottom - margin) {
-            const delta = fY + fH - (effectiveVisibleBottom - margin);
-            scrollNode.scrollTo({
-              y: Math.max(0, scrollYRef.current + delta),
-              animated: true,
-            });
-          } else if (fY < svY + margin) {
-            const delta = fY - (svY + margin);
-            scrollNode.scrollTo({
-              y: Math.max(0, scrollYRef.current + delta),
-              animated: true,
-            });
-          }
-        });
-      });
-    }, 80);
-  }, []);
-
-  useEffect(() => {
-    const showSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      (e) => {
-        keyboardHeightRef.current = e.endCoordinates?.height ?? 0;
-        setIsKeyboardVisible(true);
-        if (activeFieldIdRef.current) {
-          scrollToField(activeFieldIdRef.current);
-        }
-      },
-    );
-    const hideSub = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => {
-        keyboardHeightRef.current = 0;
-        setIsKeyboardVisible(false);
-      },
-    );
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-      if (scrollTimerRef.current) {
-        clearTimeout(scrollTimerRef.current);
-      }
-    };
-  }, [scrollToField]);
-
-  const registerField = useCallback((id: string, ref: React.RefObject<any>) => {
-    fieldRefs.current.set(id, ref);
-  }, []);
-
-  const unregisterField = useCallback((id: string) => {
-    fieldRefs.current.delete(id);
-  }, []);
-
-  const onFieldFocus = useCallback(
-    (id: string) => {
-      activeFieldIdRef.current = id;
-      if (keyboardHeightRef.current > 0) {
-        scrollToField(id);
-      }
-    },
-    [scrollToField],
-  );
-
-  const onFieldBlur = useCallback((id: string) => {
-    if (activeFieldIdRef.current === id) {
-      activeFieldIdRef.current = null;
-    }
-  }, []);
-
-  const formContextValue = useMemo<FormContextValue>(
-    () => ({
-      registerField,
-      unregisterField,
-      onFieldFocus,
-      onFieldBlur,
-      scrollToField,
-    }),
-    [registerField, unregisterField, onFieldFocus, onFieldBlur, scrollToField],
-  );
+  const {
+    scrollContainerRef,
+    scrollViewRef,
+    scrollYRef,
+    formContextValue,
+  } = useBottomSheetKeyboardForm(setIsKeyboardVisible);
 
   useEffect(() => {
     let cancelled = false;
@@ -914,117 +798,29 @@ function SiteQuickExpenseModalContent({
                   />
                 </FormField>
               ) : (
-                <View className="gap-sm">
-                  <View className="flex-row gap-sm">
-                    <FormField
-                      id="quantity"
-                      label="Quantity"
-                      required
-                      error={errors.quantity}
-                      className="flex-1 mb-0"
-                    >
-                      <TextField
-                        ref={quantityInputRef}
-                        id="quantity"
-                        placeholder="e.g. 80"
-                        keyboardType="decimal-pad"
-                        value={quantity}
-                        onChangeText={(v) => {
-                          setQuantity(v);
-                          if (errors.quantity) setErrors((prev) => ({ ...prev, quantity: '' }));
-                        }}
-                        leftIcon={<AppIcon name="quantity" size={IconSizes.sm} tone="muted" />}
-                        error={errors.quantity}
-                        editable={!saving}
-                        returnKeyType="next"
-                        nextFieldRef={unitInputRef}
-                      />
-                    </FormField>
-
-                    <FormField
-                      id="unit"
-                      label="Unit"
-                      error={errors.unit}
-                      className="flex-1 mb-0"
-                    >
-                      <TextField
-                        ref={unitInputRef}
-                        id="unit"
-                        placeholder="Sq Ft, Bags, Nos"
-                        maxLength={30}
-                        value={unit}
-                        onChangeText={(v) => {
-                          setUnit(v);
-                          if (errors.unit) setErrors((prev) => ({ ...prev, unit: '' }));
-                        }}
-                        leftIcon={<AppIcon name="unit" size={IconSizes.sm} tone="muted" />}
-                        error={errors.unit}
-                        editable={!saving}
-                        returnKeyType="next"
-                        nextFieldRef={rateInputRef}
-                      />
-                    </FormField>
-                  </View>
-
-                  <View className="flex-row flex-wrap gap-xs mt-xs">
-                    {UNIT_PRESETS.map((preset) => {
-                      const active = unit.trim().toLowerCase() === preset.toLowerCase();
-                      return (
-                        <Pressable
-                          key={preset}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Use unit ${preset}`}
-                          disabled={saving}
-                          onPress={() => {
-                            setUnit(preset);
-                            if (errors.unit) setErrors((prev) => ({ ...prev, unit: '' }));
-                          }}
-                          className={cn(
-                            'px-smd py-1 rounded-full border',
-                            active
-                              ? 'bg-brand-bg border-brand'
-                              : 'bg-surface-muted border-border'
-                          )}
-                        >
-                          <Text
-                            variant="muted"
-                            className={cn(
-                              'font-semibold',
-                              active ? 'text-brand' : 'text-foreground-secondary'
-                            )}
-                          >
-                            {preset}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-
-                  <FormField
-                    id="rate"
-                    label="Rate (₹)"
-                    required
-                    error={errors.rate}
-                    className="mb-0"
-                  >
-                    <TextField
-                      ref={rateInputRef}
-                      id="rate"
-                      placeholder="e.g. 320 or 10.70"
-                      keyboardType="decimal-pad"
-                      value={rate}
-                      onChangeText={(v) => {
-                        setRate(v);
-                        if (errors.rate) setErrors((prev) => ({ ...prev, rate: '' }));
-                      }}
-                      leftIcon={<AppIcon name="currency" size={IconSizes.sm} tone="muted" />}
-                      error={errors.rate}
-                      editable={!saving}
-                      returnKeyType="next"
-                      nextFieldRef={supplierInputRef}
-                    />
-                  </FormField>
-                </View>
+                <QuickExpenseQuantityRateFields
+                  quantity={quantity}
+                  unit={unit}
+                  rate={rate}
+                  errors={errors}
+                  saving={saving}
+                  quantityInputRef={quantityInputRef}
+                  unitInputRef={unitInputRef}
+                  rateInputRef={rateInputRef}
+                  supplierInputRef={supplierInputRef}
+                  onChangeQuantity={(v) => {
+                    setQuantity(v);
+                    if (errors.quantity) setErrors((prev) => ({ ...prev, quantity: '' }));
+                  }}
+                  onChangeUnit={(v) => {
+                    setUnit(v);
+                    if (errors.unit) setErrors((prev) => ({ ...prev, unit: '' }));
+                  }}
+                  onChangeRate={(v) => {
+                    setRate(v);
+                    if (errors.rate) setErrors((prev) => ({ ...prev, rate: '' }));
+                  }}
+                />
               )}
 
               {!isLabourAdvance && entryMode === 'quantity_rate' ? (

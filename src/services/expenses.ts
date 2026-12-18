@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { Database, SiteRow } from '@/types/database';
-import { formatDatabaseError } from './sites';
+import { formatDatabaseError } from '@/lib/errorHandler';
+import type { ExpenseWithSite } from '@/types/dashboard';
 import { dataSync } from '@/lib/dataSync';
 import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
 
@@ -17,13 +18,9 @@ function buildIlikeOr(columns: string[], rawQuery: string): string | null {
   return columns.map((col) => `${col}.ilike.%${safe}%`).join(',');
 }
 
-export type ExpenseRow = Database['public']['Tables']['expenses']['Row'];
+export type { ExpenseRow, ExpenseWithSite } from '@/types/dashboard';
 export type ExpenseInsert = Database['public']['Tables']['expenses']['Insert'];
 export type ExpenseUpdate = Database['public']['Tables']['expenses']['Update'];
-
-export type ExpenseWithSite = ExpenseRow & {
-  sites: { name: string } | null;
-};
 
 /**
  * Returns the site name from a joined expense row, handling PostgREST array/object quirks.
@@ -334,6 +331,82 @@ export async function getExpensesWithCache(
 export async function getExpenses(siteId?: string, userId?: string): Promise<ExpenseWithSite[]> {
   const res = await getExpensesWithCache(siteId, userId);
   return res.data;
+}
+
+/**
+ * Fetch only `labour_advance` expenses for a specific site (used by Weekly Salary).
+ * Avoids loading unrelated expenses, material purchases, and payments.
+ */
+export async function getSiteLabourAdvanceExpenses(
+  siteId: string,
+  userId?: string,
+  forceRefresh = false,
+): Promise<ExpenseWithSite[]> {
+  const normalizedSiteId = (siteId || '').trim();
+  if (!normalizedSiteId) return [];
+
+  const currentUserId = await resolveUserId(userId);
+  const cacheKey = `expenses_labour_advances_${normalizedSiteId}`;
+  const fullSiteCacheKey = `expenses_${normalizedSiteId}`;
+  const isConnected = networkStatus.getNetworkState().isConnected;
+
+  const readOfflineAdvances = async (): Promise<ExpenseWithSite[] | null> => {
+    if (!currentUserId) return null;
+    const scopedCached = await offlineStorage.get<ExpenseWithSite[]>(currentUserId, cacheKey);
+    if (scopedCached?.data) {
+      return scopedCached.data.filter((e) => !e.deleted_at && e.entry_kind === 'labour_advance');
+    }
+    const siteCached = await offlineStorage.get<ExpenseWithSite[]>(currentUserId, fullSiteCacheKey);
+    if (siteCached?.data) {
+      return siteCached.data.filter((e) => !e.deleted_at && e.entry_kind === 'labour_advance');
+    }
+    return null;
+  };
+
+  if (!isConnected) {
+    return (await readOfflineAdvances()) ?? [];
+  }
+
+  return getWithShortTtl(
+    currentUserId,
+    cacheKey,
+    10_000,
+    async () => {
+      try {
+        let items = await fetchAllSupabasePages<ExpenseWithSite>(() => {
+          let query = supabase
+            .from('expenses')
+            .select(`${EXPENSE_COLUMNS}, sites!inner(name, deleted_at)`)
+            .eq('site_id', normalizedSiteId)
+            .eq('entry_kind', 'labour_advance')
+            .is('deleted_at', null)
+            .is('sites.deleted_at', null)
+            .order('expense_date', { ascending: false })
+            .order('id', { ascending: false });
+          if (currentUserId) {
+            query = query.eq('owner_id', currentUserId);
+          }
+          return query;
+        });
+
+        if (currentUserId) {
+          const pendingDeletes = offlineQueue.getPendingDeleteIds
+            ? await offlineQueue.getPendingDeleteIds(currentUserId, 'expenses')
+            : new Set<string>();
+          if (pendingDeletes.size > 0) {
+            items = items.filter((e) => !pendingDeletes.has(e.id));
+          }
+          await offlineStorage.set(currentUserId, cacheKey, items);
+        }
+        return items;
+      } catch (err) {
+        const fallback = await readOfflineAdvances();
+        if (fallback) return fallback;
+        throw new Error(formatDatabaseError(err, 'Failed to fetch labour advance expenses.'));
+      }
+    },
+    forceRefresh || dataSync.isStale('expenses'),
+  );
 }
 
 /**

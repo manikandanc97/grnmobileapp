@@ -148,6 +148,7 @@ class OfflineQueueService {
   }
   private corruptionInfo: Map<string, CorruptedQueueRecord> = new Map();
   private userLocks: Map<string, Promise<void>> = new Map();
+  private decryptedQueueCache: Map<string, { raw: string; ops: QueuedOperation[] }> = new Map();
 
   private withUserLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
     const key = userId || 'anonymous';
@@ -249,7 +250,15 @@ class OfflineQueueService {
     let raw: string | null = null;
     try {
       raw = await AsyncStorage.getItem(queueKey);
-      if (!raw) return [];
+      if (!raw) {
+        this.decryptedQueueCache.delete(userId);
+        return [];
+      }
+
+      const cached = this.decryptedQueueCache.get(userId);
+      if (cached && cached.raw === raw) {
+        return cached.ops.map((op) => ({ ...op }));
+      }
 
       const { plaintext, wasLegacy } = await decryptLocalPayload(raw, userId);
       const parsed: unknown = JSON.parse(plaintext);
@@ -289,8 +298,16 @@ class OfflineQueueService {
         }
       }
 
+      if (invalidOps.length === 0 && !wasLegacy) {
+        this.decryptedQueueCache.set(userId, {
+          raw,
+          ops: validOps.map((op) => ({ ...op })),
+        });
+      }
+
       return validOps;
     } catch (err: any) {
+      this.decryptedQueueCache.delete(userId);
       const reason = err?.message || 'Corrupted queue payload';
       if (__DEV__) {
         console.warn(`[offlineQueue] Corrupted queue detected for ${userId}:`, reason);
@@ -310,9 +327,14 @@ class OfflineQueueService {
     try {
       const encrypted = await encryptLocalPayload(JSON.stringify(queue), userId);
       await AsyncStorage.setItem(getQueueKey(userId), encrypted);
+      this.decryptedQueueCache.set(userId, {
+        raw: encrypted,
+        ops: queue.map((op) => ({ ...op })),
+      });
       const pendingCount = queue.filter((q) => q.status !== 'failed').length;
       this.notify(userId, pendingCount);
     } catch (err) {
+      this.decryptedQueueCache.delete(userId);
       if (__DEV__) {
         console.warn(`[offlineQueue] Failed to save queue for ${userId}:`, err);
       }
@@ -426,6 +448,47 @@ class OfflineQueueService {
   }
 
   /**
+   * Apply a batch of removals and status updates in a single serialization/encryption cycle.
+   */
+  public async applyBatchMutations(
+    userId: string,
+    removeIds: ReadonlySet<string>,
+    updatesById: ReadonlyMap<
+      string,
+      Partial<Pick<QueuedOperation, 'status' | 'retry_count' | 'last_error' | 'last_attempt_at' | 'error_category'>>
+    >,
+  ): Promise<void> {
+    if (!userId || (removeIds.size === 0 && updatesById.size === 0)) return;
+    return this.withUserLock(userId, async () => {
+      const queue = await this.getQueue(userId);
+      const next: QueuedOperation[] = [];
+      let changed = false;
+
+      for (const op of queue) {
+        if (removeIds.has(op.operation_id)) {
+          changed = true;
+          continue;
+        }
+        const patch = updatesById.get(op.operation_id);
+        if (patch) {
+          changed = true;
+          next.push({
+            ...op,
+            ...patch,
+            idempotency_key: op.idempotency_key,
+          });
+        } else {
+          next.push(op);
+        }
+      }
+
+      if (changed) {
+        await this.saveQueue(userId, next);
+      }
+    });
+  }
+
+  /**
    * Retry a failed operation by resetting its status to 'pending' (preserving idempotency_key).
    */
   public async retryFailedOperation(userId: string, operationId: string): Promise<void> {
@@ -519,6 +582,7 @@ class OfflineQueueService {
   public async clearQueue(userId: string): Promise<void> {
     if (!userId) return;
     try {
+      this.decryptedQueueCache.delete(userId);
       await AsyncStorage.removeItem(getQueueKey(userId));
       this.notify(userId, 0);
     } catch {}

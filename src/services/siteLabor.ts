@@ -13,7 +13,7 @@ import {
   mergeCustomWorkPresets,
 } from '@/lib/laborShifts';
 import { dataSync } from '@/lib/dataSync';
-import { dedupeInFlight, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
+import { dedupeInFlight, fetchAllSupabasePages, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
 import { isDateLockedBySettlement } from '@/lib/weeklySalaryCalculations';
 import type { WeeklyLabourSettlementRow } from '@/types/database';
 
@@ -132,45 +132,111 @@ export async function getSiteLaborByDate(
   return (localData as SiteLaborDailyRow) || null;
 }
 
+export interface SiteLaborHistoryOptions {
+  limit?: number;
+  pageSize?: number;
+}
+
+function dedupeLaborRowsById(rows: SiteLaborDailyRow[]): SiteLaborDailyRow[] {
+  if (rows.length <= 1) return rows;
+  const seen = new Set<string>();
+  const out: SiteLaborDailyRow[] = [];
+  for (const row of rows) {
+    if (row.id && seen.has(row.id)) continue;
+    if (row.id) seen.add(row.id);
+    out.push(row);
+  }
+  return out;
+}
+
+function filterLaborHistoryRows(
+  rows: SiteLaborDailyRow[],
+  fromDate?: string,
+  toDate?: string,
+  limit?: number
+): SiteLaborDailyRow[] {
+  let filtered = rows;
+  if (fromDate || toDate) {
+    filtered = rows.filter((row) => {
+      if (fromDate && row.work_date < fromDate) return false;
+      if (toDate && row.work_date > toDate) return false;
+      return true;
+    });
+  }
+  if (typeof limit === 'number' && Number.isFinite(limit) && limit > 0) {
+    return filtered.slice(0, Math.floor(limit));
+  }
+  return filtered;
+}
+
 /**
- * Fetch historical labor summaries for a specific site with offline fallback
+ * Fetch historical labor summaries for a specific site with deterministic pagination and offline fallback
  */
 export async function getSiteLaborHistory(
   siteId: string,
   fromDate?: string,
   toDate?: string,
-  userId?: string
+  userId?: string,
+  options?: SiteLaborHistoryOptions
 ): Promise<SiteLaborDailyRow[]> {
+  if (!siteId) return [];
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `labor_history_${siteId}`;
   const isConnected = networkStatus.getNetworkState().isConnected;
+  const resolvedLimit =
+    typeof options?.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0
+      ? Math.floor(options.limit)
+      : undefined;
 
   if (isConnected) {
-    const ttlKey = `site_labor_history_${siteId}_${fromDate || 'all'}_${toDate || 'all'}`;
+    const ttlKey = `site_labor_history_${siteId}_${fromDate || 'all'}_${toDate || 'all'}_${resolvedLimit ?? 'full'}`;
     return getWithShortTtl(
       currentUserId,
       ttlKey,
       10_000,
       async () => {
         try {
-          let query = supabase
-            .from('site_labor_daily')
-            .select(SITE_LABOR_COLUMNS)
-            .eq('site_id', siteId)
-            .order('work_date', { ascending: false });
+          const buildQuery = () => {
+            let query = supabase
+              .from('site_labor_daily')
+              .select(SITE_LABOR_COLUMNS)
+              .eq('site_id', siteId);
 
-          if (fromDate) {
-            query = query.gte('work_date', fromDate);
+            if (currentUserId) {
+              query = query.eq('owner_id', currentUserId);
+            }
+            if (fromDate) {
+              query = query.gte('work_date', fromDate);
+            }
+            if (toDate) {
+              query = query.lte('work_date', toDate);
+            }
+            return query
+              .order('work_date', { ascending: false })
+              .order('id', { ascending: false });
+          };
+
+          let historyData: SiteLaborDailyRow[];
+          if (resolvedLimit !== undefined) {
+            const firstQuery = buildQuery();
+            if (resolvedLimit <= 1000 && typeof (firstQuery as any)?.range === 'function') {
+              const { data, error } = await (firstQuery as any).range(0, resolvedLimit - 1);
+              if (error) throw error;
+              historyData = dedupeLaborRowsById((data || []) as SiteLaborDailyRow[]);
+            } else if (typeof (firstQuery as any)?.limit === 'function') {
+              const { data, error } = await (firstQuery as any).limit(resolvedLimit);
+              if (error) throw error;
+              historyData = dedupeLaborRowsById((data || []) as SiteLaborDailyRow[]).slice(0, resolvedLimit);
+            } else {
+              const allRows = await fetchAllSupabasePages<SiteLaborDailyRow>(buildQuery, options?.pageSize);
+              historyData = dedupeLaborRowsById(allRows).slice(0, resolvedLimit);
+            }
+          } else {
+            const allRows = await fetchAllSupabasePages<SiteLaborDailyRow>(buildQuery, options?.pageSize);
+            historyData = dedupeLaborRowsById(allRows);
           }
-          if (toDate) {
-            query = query.lte('work_date', toDate);
-          }
 
-          const { data, error } = await query;
-          if (error) throw error;
-
-          const historyData = data || [];
-          if (currentUserId && !fromDate && !toDate) {
+          if (currentUserId && !fromDate && !toDate && resolvedLimit === undefined) {
             await offlineStorage.set(currentUserId, cacheKey, historyData);
           }
           return historyData;
@@ -180,7 +246,9 @@ export async function getSiteLaborHistory(
           }
           if (currentUserId) {
             const cached = await offlineStorage.get<SiteLaborDailyRow[]>(currentUserId, cacheKey);
-            if (cached && cached.data) return cached.data;
+            if (cached && cached.data) {
+              return filterLaborHistoryRows(cached.data, fromDate, toDate, resolvedLimit);
+            }
           }
           throw err;
         }
@@ -192,7 +260,9 @@ export async function getSiteLaborHistory(
   // Offline
   if (currentUserId) {
     const cached = await offlineStorage.get<SiteLaborDailyRow[]>(currentUserId, cacheKey);
-    if (cached && cached.data) return cached.data;
+    if (cached && cached.data) {
+      return filterLaborHistoryRows(cached.data, fromDate, toDate, resolvedLimit);
+    }
   }
   return [];
 }

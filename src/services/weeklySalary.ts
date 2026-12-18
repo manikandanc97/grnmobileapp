@@ -20,6 +20,7 @@ import { dataSync } from '@/lib/dataSync';
 import {
   bumpMutationEpoch,
   dedupeInFlight,
+  fetchAllSupabasePages,
   getWithShortTtl,
   invalidateRequestCache,
 } from '@/lib/requestCache';
@@ -241,14 +242,57 @@ export async function saveSiteSalarySetting(
   }
 }
 
+export interface WeeklySettlementQueryOptions {
+  fromDate?: string;
+  toDate?: string;
+  limit?: number;
+  pageSize?: number;
+}
+
+function dedupeSettlementsById(rows: WeeklyLabourSettlementRow[]): WeeklyLabourSettlementRow[] {
+  if (rows.length <= 1) return rows;
+  const seen = new Set<string>();
+  const out: WeeklyLabourSettlementRow[] = [];
+  for (const row of rows) {
+    if (row.id && seen.has(row.id)) continue;
+    if (row.id) seen.add(row.id);
+    out.push(row);
+  }
+  return out;
+}
+
+function filterCachedSettlements(
+  rows: WeeklyLabourSettlementRow[],
+  options?: WeeklySettlementQueryOptions
+): WeeklyLabourSettlementRow[] {
+  let filtered = rows.filter((s) => !s.deleted_at);
+  if (options?.fromDate) {
+    const fromDate = options.fromDate;
+    filtered = filtered.filter((s) => s.week_end >= fromDate);
+  }
+  if (options?.toDate) {
+    const toDate = options.toDate;
+    filtered = filtered.filter((s) => s.week_start <= toDate);
+  }
+  if (typeof options?.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0) {
+    return filtered.slice(0, Math.floor(options.limit));
+  }
+  return filtered;
+}
+
 export async function getWeeklyLabourSettlements(
   siteId: string,
-  userId?: string
+  userId?: string,
+  options?: WeeklySettlementQueryOptions
 ): Promise<WeeklyLabourSettlementRow[]> {
   if (!siteId) return [];
   const currentUserId = await resolveUserId(userId);
   const cacheKey = `weekly_settlements_${siteId}`;
   let cachedList: WeeklyLabourSettlementRow[] = [];
+  const resolvedLimit =
+    typeof options?.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0
+      ? Math.floor(options.limit)
+      : undefined;
 
   if (currentUserId) {
     const cached = await offlineStorage.get<WeeklyLabourSettlementRow[]>(currentUserId, cacheKey);
@@ -259,45 +303,91 @@ export async function getWeeklyLabourSettlements(
 
   const isConnected = networkStatus.getNetworkState().isConnected;
   if (!isConnected) {
-    return cachedList.filter((s) => !s.deleted_at);
+    return filterCachedSettlements(cachedList, options);
   }
 
+  const ttlKey = `weekly_settlements_ttl_${siteId}_${options?.fromDate || 'all'}_${options?.toDate || 'all'}_${resolvedLimit ?? 'full'}`;
   return getWithShortTtl(
     currentUserId,
-    `weekly_settlements_ttl_${siteId}`,
+    ttlKey,
     10_000,
     async () => {
       try {
-        const { data, error } = await supabase
-          .from('weekly_labour_settlements')
-          .select(SETTLEMENT_COLUMNS)
-          .eq('site_id', siteId)
-          .is('deleted_at', null)
-          .order('week_start', { ascending: false })
-          .order('created_at', { ascending: false });
+        const buildQuery = () => {
+          let query = supabase
+            .from('weekly_labour_settlements')
+            .select(SETTLEMENT_COLUMNS)
+            .eq('site_id', siteId)
+            .is('deleted_at', null);
 
-        if (error) {
-          if (isMissingRelationError(error)) {
-            return cachedList.filter((s) => !s.deleted_at);
+          if (currentUserId) {
+            query = query.eq('owner_id', currentUserId);
           }
-          throw error;
+          if (options?.fromDate) {
+            query = query.gte('week_end', options.fromDate);
+          }
+          if (options?.toDate) {
+            query = query.lte('week_start', options.toDate);
+          }
+
+          return query
+            .order('week_start', { ascending: false })
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false });
+        };
+
+        let rows: WeeklyLabourSettlementRow[];
+        if (resolvedLimit !== undefined) {
+          const firstQuery = buildQuery();
+          if (resolvedLimit <= 1000 && typeof (firstQuery as any)?.range === 'function') {
+            const { data, error } = await (firstQuery as any).range(0, resolvedLimit - 1);
+            if (error) {
+              if (isMissingRelationError(error)) {
+                return filterCachedSettlements(cachedList, options);
+              }
+              throw error;
+            }
+            rows = dedupeSettlementsById((data as WeeklyLabourSettlementRow[]) || []);
+          } else if (typeof (firstQuery as any)?.limit === 'function') {
+            const { data, error } = await (firstQuery as any).limit(resolvedLimit);
+            if (error) {
+              if (isMissingRelationError(error)) {
+                return filterCachedSettlements(cachedList, options);
+              }
+              throw error;
+            }
+            rows = dedupeSettlementsById((data as WeeklyLabourSettlementRow[]) || []).slice(0, resolvedLimit);
+          } else {
+            const allRows = await fetchAllSupabasePages<WeeklyLabourSettlementRow>(buildQuery, options?.pageSize);
+            rows = dedupeSettlementsById(allRows).slice(0, resolvedLimit);
+          }
+        } else {
+          const allRows = await fetchAllSupabasePages<WeeklyLabourSettlementRow>(buildQuery, options?.pageSize);
+          rows = dedupeSettlementsById(allRows);
         }
 
-        const rows = (data as WeeklyLabourSettlementRow[]) || [];
         if (currentUserId) {
           // Merge any locally pending offline settlements not yet on server
           const serverIds = new Set(rows.map((r) => r.id));
-          const localOnly = cachedList.filter((r) => !r.deleted_at && !serverIds.has(r.id));
+          const localOnly = filterCachedSettlements(cachedList, {
+            fromDate: options?.fromDate,
+            toDate: options?.toDate,
+          }).filter((r) => !serverIds.has(r.id));
           const merged = [...localOnly, ...rows];
-          await offlineStorage.set(currentUserId, cacheKey, merged);
-          return merged;
+          if (!options?.fromDate && !options?.toDate && resolvedLimit === undefined) {
+            await offlineStorage.set(currentUserId, cacheKey, merged);
+          }
+          return resolvedLimit !== undefined ? merged.slice(0, resolvedLimit) : merged;
         }
         return rows;
       } catch (err) {
-        if (isNetworkError(err) || isMissingRelationError(err)) {
-          return cachedList.filter((s) => !s.deleted_at);
+        if (isMissingRelationError(err)) {
+          return filterCachedSettlements(cachedList, options);
         }
-        if (cachedList.length > 0) return cachedList.filter((s) => !s.deleted_at);
+        if (isNetworkError(err)) {
+          return filterCachedSettlements(cachedList, options);
+        }
+        if (cachedList.length > 0) return filterCachedSettlements(cachedList, options);
         throw err;
       }
     },

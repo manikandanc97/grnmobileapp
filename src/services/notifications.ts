@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { Database, NotificationRow } from '@/types/database';
-import { formatDatabaseError } from './sites';
+import { formatDatabaseError } from '@/lib/errorHandler';
 import { dataSync } from '@/lib/dataSync';
 import { offlineQueue, generateUUID } from './offlineQueue';
 import { networkStatus } from './networkStatus';
@@ -113,34 +113,6 @@ export async function getNotificationsPage(params?: {
     hasMore,
     nextCursor: hasMore && last ? { createdAt: last.created_at, id: last.id } : null,
   };
-}
-
-/**
- * Fetch notifications from Supabase, newest first.
- */
-export async function getNotifications(limit: number = 50): Promise<NotificationItem[]> {
-  const { data, error } = await supabase
-    .from('notifications')
-    .select(NOTIFICATION_COLUMNS)
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false })
-    .limit(limit);
-
-  if (error) {
-    throw new Error(formatDatabaseError(error, 'Failed to fetch notifications.'));
-  }
-
-  return (data || []).map((row: any) => ({
-    id: row.id,
-    user_id: row.user_id,
-    site_id: row.site_id,
-    title: row.title,
-    message: row.message,
-    type: row.type as NotificationType,
-    read: row.read,
-    created_at: row.created_at,
-    site_name: Array.isArray(row.sites) ? row.sites[0]?.name : row.sites?.name,
-  }));
 }
 
 /**

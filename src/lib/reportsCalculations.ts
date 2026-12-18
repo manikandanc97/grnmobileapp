@@ -2,10 +2,6 @@ import { GRN_LOGO_BASE64 } from '@/constants/logoDataUri';
 import { SiteItem, MaterialItem } from '@/types/dashboard';
 import { SiteLaborDailyRow } from '@/types/database';
 import { ExpenseWithSite } from '@/services/expenses';
-import {
-  ALL_LABOR_TRADES,
-  calculateTradeCost,
-} from '@/lib/laborShifts';
 import { formatCurrency, fromPaise, toPaise } from '@/lib/finance';
 import { mapExpenseToLedgerItem } from '@/lib/siteAccounts';
 import { formatLocalDateStr, normalizeExpenseDateStr } from '@/lib/dateUtils';
@@ -139,19 +135,6 @@ export function aggregateSiteCostSummary(params: {
   });
 
   return Array.from(map.values()).sort((a, b) => b.total - a.total);
-}
-
-export function aggregateLabourByTrade(laborRows: SiteLaborDailyRow[]) {
-  return ALL_LABOR_TRADES.map((t, idx) => {
-    const cost = laborRows.reduce((sum, r) => sum + calculateTradeCost(r, t.key), 0);
-    return {
-      key: t.key,
-      label: t.label,
-      value: Math.round((cost + Number.EPSILON) * 100) / 100,
-      color: REPORT_CHART_COLORS[idx % REPORT_CHART_COLORS.length],
-      formattedValue: formatCurrency(cost),
-    };
-  }).filter((x) => x.value > 0);
 }
 
 export function aggregateExpensesByCategory(expenses: ExpenseWithSite[]) {

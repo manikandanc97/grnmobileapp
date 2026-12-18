@@ -31,6 +31,16 @@ import {
   type WorkGroupDeductionSummary,
 } from '@/lib/weeklySalaryCalculations';
 
+export const MAX_PDF_EXPORT_ROWS = 5_000;
+
+export function assertExportRowLimit(format: ReportFormat, recordCount: number): void {
+  if (format === 'pdf' && recordCount > MAX_PDF_EXPORT_ROWS) {
+    throw new Error(
+      `PDF export supports up to ${MAX_PDF_EXPORT_ROWS.toLocaleString()} records (${recordCount.toLocaleString()} matched). Please narrow your date range or filters, or export as Excel (.xlsx).`,
+    );
+  }
+}
+
 export type ReportFormat = 'pdf' | 'xlsx';
 export type ReportSourceType =
   | 'site_accounts'
@@ -139,6 +149,7 @@ function currencyCell(
 export function createSiteAccountsReportSnapshot(
   options: SiteAccountsReportOptions & { format: ReportFormat },
 ): CanonicalReportSnapshot {
+  assertExportRowLimit(options.format, options.entries.length);
   const reportData = prepareSiteAccountsReportData(options);
   const scope = reportData.scopeLabel === 'Filtered Results' ? 'filtered' : 'full';
   const filenameBase = buildSiteAccountsExportFilename(
@@ -146,7 +157,8 @@ export function createSiteAccountsReportSnapshot(
     scope,
     reportData.dateRangeLabel,
   );
-  const pdfHtml = buildSiteAccountsReportPdfHtml(reportData);
+  let cachedPdfHtml: string | null =
+    options.format === 'pdf' ? buildSiteAccountsReportPdfHtml(reportData) : null;
 
   const columns: SpreadsheetColumn[] = [
     { key: 'date', label: 'Date', width: 14, align: 'left', kind: 'date' },
@@ -244,7 +256,7 @@ export function createSiteAccountsReportSnapshot(
     appliedFilters.push(reportData.activeFilterSummary);
   }
 
-  return {
+  const snapshot: CanonicalReportSnapshot = {
     id: nextSnapshotId('site_accounts'),
     sourceType: 'site_accounts',
     format: options.format,
@@ -255,7 +267,7 @@ export function createSiteAccountsReportSnapshot(
     recordCount: reportData.entries.length,
     filenameBase,
     generatedAtLabel: reportData.generatedAtLabel,
-    pdfHtml,
+    pdfHtml: cachedPdfHtml ?? '',
     spreadsheet: {
       sheetName: 'Site Accounts',
       columns,
@@ -289,6 +301,19 @@ export function createSiteAccountsReportSnapshot(
       ],
     },
   };
+  if (options.format !== 'pdf') {
+    Object.defineProperty(snapshot, 'pdfHtml', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        if (cachedPdfHtml === null) {
+          cachedPdfHtml = buildSiteAccountsReportPdfHtml(reportData);
+        }
+        return cachedPdfHtml;
+      },
+    });
+  }
+  return snapshot;
 }
 
 export interface WeeklySalaryReportSnapshotParams {
@@ -485,6 +510,7 @@ export function createSmartSearchReportSnapshot(params: {
   meta: SmartSearchExportMeta;
 }): CanonicalReportSnapshot {
   const { format, result, meta } = params;
+  assertExportRowLimit(format, result.entries.length);
   const generatedAtLabel =
     meta.generatedAtLabel ?? formatDate(new Date(), 'dd MMM yyyy, hh:mm a');
   const pdfHtml = buildSmartSearchPdfHtml(result, {

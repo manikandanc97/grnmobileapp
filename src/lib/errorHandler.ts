@@ -184,3 +184,10 @@ export function parseAppError(error: unknown, fallbackMessage?: string): UserFri
     technicalDetails: rawMsg,
   });
 }
+
+/**
+ * Convert raw database errors into user-friendly message strings.
+ */
+export function formatDatabaseError(error: unknown, fallback: string): string {
+  return parseAppError(error, fallback).message;
+}

@@ -45,18 +45,6 @@ export function parsePositiveDecimal(raw: string): number | null {
 }
 
 /**
- * Parses a non-negative finite decimal number from a string input.
- */
-export function parseNonNegativeDecimal(raw: string): number | null {
-  const trimmed = (raw ?? '').trim();
-  if (!trimmed) return null;
-  if (!/^\d+(\.\d+)?$/.test(trimmed)) return null;
-  const num = Number(trimmed);
-  if (!Number.isFinite(num) || num < 0) return null;
-  return num;
-}
-
-/**
  * Resolves the effective amount for the current entry mode.
  * Returns null when required numeric inputs are missing or invalid.
  */

@@ -1,7 +1,47 @@
-import { parseISO, startOfWeek, endOfWeek, addMonths, subMonths, subDays } from 'date-fns';
-import { toZonedTime, formatInTimeZone } from 'date-fns-tz';
+import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
+import timezone from 'dayjs/plugin/timezone';
+import isoWeek from 'dayjs/plugin/isoWeek';
+import relativeTime from 'dayjs/plugin/relativeTime';
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
+dayjs.extend(isoWeek);
+dayjs.extend(relativeTime);
 
 const TIMEZONE = 'Asia/Kolkata';
+
+/**
+ * Converts a dayjs instance in Asia/Kolkata into a local wall-clock Date object
+ * whose local getters (.getFullYear(), .getMonth(), .getDate(), etc.) match IST.
+ */
+function toLocalZonedDate(d: dayjs.Dayjs): Date {
+  const z = d.tz(TIMEZONE);
+  return new Date(z.year(), z.month(), z.date(), z.hour(), z.minute(), z.second(), z.millisecond());
+}
+
+/**
+ * Parses an ISO string with strict calendar-date prefix validation so invalid dates
+ * like 2026-02-29 or 2026-02-31 are rejected instead of rolling over.
+ */
+function parseIsoCalendarSafe(trimmed: string): dayjs.Dayjs | null {
+  const prefixMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T|\s)/);
+  if (prefixMatch) {
+    const year = parseInt(prefixMatch[1], 10);
+    const month = parseInt(prefixMatch[2], 10);
+    const day = parseInt(prefixMatch[3], 10);
+    if (!isValidCalendarDate(year, month, day)) return null;
+  }
+  const parsed = dayjs(trimmed);
+  return parsed.isValid() ? parsed : null;
+}
+
+/**
+ * Translates common date-fns format tokens (dd, yyyy, a) to Day.js tokens (DD, YYYY, A).
+ */
+function toDayjsFormat(formatStr: string): string {
+  return formatStr.replace(/yyyy/g, 'YYYY').replace(/dd/g, 'DD').replace(/\ba\b/g, 'A');
+}
 
 /**
  * Strictly validates a calendar date (year, month 1-12, day 1-31) including leap years.
@@ -20,26 +60,33 @@ export function isValidCalendarDate(year: number, month: number, day: number): b
 
 /**
  * Returns the current date in the target timezone as a local Date object 
- * that can be used with other date-fns functions.
+ * that can be used with other date utilities.
  */
 export const getToday = (): Date => {
-  return toZonedTime(new Date(), TIMEZONE);
+  return toLocalZonedDate(dayjs());
 };
 
 export const getStartOfWeek = (date: Date = getToday()): Date => {
-  return startOfWeek(date, { weekStartsOn: 1 }); // Monday
+  return dayjs(date).startOf('isoWeek').toDate(); // Monday
 };
 
 export const getEndOfWeek = (date: Date = getToday()): Date => {
-  return endOfWeek(date, { weekStartsOn: 1 });
+  return dayjs(date).endOf('isoWeek').toDate(); // Sunday
 };
 
 /**
  * Formats a Date object or ISO string to a specific string format in the target timezone.
  */
 export const formatDate = (date: Date | string, formatStr: string = 'dd MMM yyyy'): string => {
-  const d = typeof date === 'string' ? parseISO(date) : date;
-  return formatInTimeZone(d, TIMEZONE, formatStr);
+  const dayjsFmt = toDayjsFormat(formatStr);
+  if (typeof date === 'string') {
+    const trimmed = date.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return dayjs.tz(trimmed, TIMEZONE).format(dayjsFmt);
+    }
+    return dayjs(trimmed).tz(TIMEZONE).format(dayjsFmt);
+  }
+  return dayjs(date).tz(TIMEZONE).format(dayjsFmt);
 };
 
 /**
@@ -61,9 +108,9 @@ export const parseSafeDate = (dateStr?: string | null): Date | null => {
       if (!isValidCalendarDate(year, month, day)) return null;
       return new Date(year, month - 1, day, 0, 0, 0, 0);
     }
-    const parsed = parseISO(trimmed);
-    if (!isNaN(parsed.getTime())) {
-      return toZonedTime(parsed, TIMEZONE);
+    const parsed = parseIsoCalendarSafe(trimmed);
+    if (parsed) {
+      return toLocalZonedDate(parsed);
     }
     const d = new Date(trimmed);
     return isNaN(d.getTime()) ? null : d;
@@ -89,13 +136,16 @@ export const normalizeExpenseDateStr = (dateStr?: string | null): string | null 
     if (!isValidCalendarDate(year, month, day)) return null;
     return `${exactMatch[1]}-${exactMatch[2]}-${exactMatch[3]}`;
   }
-  const parsed = parseISO(trimmed);
-  if (!isNaN(parsed.getTime())) {
-    return formatInTimeZone(parsed, TIMEZONE, 'yyyy-MM-dd');
+  const parsed = parseIsoCalendarSafe(trimmed);
+  if (parsed) {
+    return parsed.tz(TIMEZONE).format('YYYY-MM-DD');
+  }
+  if (/^\d{4}-\d{2}-\d{2}(?:$|T|\s)/.test(trimmed)) {
+    return null;
   }
   const fallback = new Date(trimmed);
   if (!isNaN(fallback.getTime())) {
-    return formatInTimeZone(fallback, TIMEZONE, 'yyyy-MM-dd');
+    return dayjs(fallback).tz(TIMEZONE).format('YYYY-MM-DD');
   }
   return null;
 };
@@ -130,9 +180,9 @@ export const parseStrictDateInput = (value?: string | null): string | null => {
   }
 
   // Full ISO timestamp -> convert to Asia/Kolkata calendar date
-  const parsed = parseISO(trimmed);
-  if (!isNaN(parsed.getTime())) {
-    return formatInTimeZone(parsed, TIMEZONE, 'yyyy-MM-dd');
+  const parsed = parseIsoCalendarSafe(trimmed);
+  if (parsed) {
+    return parsed.tz(TIMEZONE).format('YYYY-MM-DD');
   }
 
   return null;
@@ -149,9 +199,9 @@ export const isDateInCurrentMonth = (dateStr?: string | null): boolean => {
   const year = today.getFullYear();
   const month = String(today.getMonth() + 1).padStart(2, '0');
   const currentMonthStart = `${year}-${month}-01`;
-  const nextMonthDate = addMonths(today, 1);
-  const nextMonthYear = nextMonthDate.getFullYear();
-  const nextMonth = String(nextMonthDate.getMonth() + 1).padStart(2, '0');
+  const nextMonthDate = dayjs(today).add(1, 'month');
+  const nextMonthYear = nextMonthDate.year();
+  const nextMonth = String(nextMonthDate.month() + 1).padStart(2, '0');
   const nextMonthStart = `${nextMonthYear}-${nextMonth}-01`;
   return norm >= currentMonthStart && norm < nextMonthStart;
 };
@@ -164,9 +214,9 @@ export const isDateInPreviousMonth = (dateStr?: string | null): boolean => {
   const norm = normalizeExpenseDateStr(dateStr);
   if (!norm) return false;
   const today = getToday();
-  const prevMonthDate = subMonths(today, 1);
-  const prevMonthYear = prevMonthDate.getFullYear();
-  const prevMonth = String(prevMonthDate.getMonth() + 1).padStart(2, '0');
+  const prevMonthDate = dayjs(today).subtract(1, 'month');
+  const prevMonthYear = prevMonthDate.year();
+  const prevMonth = String(prevMonthDate.month() + 1).padStart(2, '0');
   const prevMonthStart = `${prevMonthYear}-${prevMonth}-01`;
   const year = today.getFullYear();
   const month = String(today.getMonth() + 1).padStart(2, '0');
@@ -198,9 +248,9 @@ export const isDateInCurrentWeek = (dateStr?: string | null): boolean => {
   const today = getToday();
   const startWeek = getStartOfWeek(today);
   const endWeek = getEndOfWeek(today);
-  const startStr = formatInTimeZone(startWeek, TIMEZONE, 'yyyy-MM-dd');
+  const startStr = formatLocalDateStr(startWeek);
   const nextDay = new Date(endWeek.getFullYear(), endWeek.getMonth(), endWeek.getDate() + 1);
-  const exclusiveEndStr = formatInTimeZone(nextDay, TIMEZONE, 'yyyy-MM-dd');
+  const exclusiveEndStr = formatLocalDateStr(nextDay);
   return norm >= startStr && norm < exclusiveEndStr;
 };
 
@@ -236,13 +286,27 @@ export const formatLocalDateStr = (d: Date): string => {
 /**
  * Returns today's business date as YYYY-MM-DD in Asia/Kolkata timezone.
  */
-export const getTodayLocalDateStr = (): string => formatInTimeZone(new Date(), TIMEZONE, 'yyyy-MM-dd');
+export const getTodayLocalDateStr = (): string => dayjs().tz(TIMEZONE).format('YYYY-MM-DD');
 
 /**
  * Returns yesterday's business date as YYYY-MM-DD in Asia/Kolkata timezone.
  */
 export const getYesterdayLocalDateStr = (): string =>
-  formatInTimeZone(subDays(new Date(), 1), TIMEZONE, 'yyyy-MM-dd');
+  dayjs().tz(TIMEZONE).subtract(1, 'day').format('YYYY-MM-DD');
+
+/**
+ * Formats an ISO timestamp as a human-readable relative time string (e.g. "2 hours ago").
+ */
+export const formatRelativeTime = (isoString?: string | null): string => {
+  if (!isoString) return 'Recent';
+  try {
+    const parsed = dayjs(isoString);
+    if (!parsed.isValid()) return 'Recent';
+    return parsed.fromNow();
+  } catch {
+    return 'Recent';
+  }
+};
 
 /**
  * Formats a YYYY-MM-DD string as human-readable e.g. "03 Dec 2026".

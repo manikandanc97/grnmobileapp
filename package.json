@@ -3,7 +3,6 @@
   "main": "expo-router/entry",
   "version": "1.0.0",
   "dependencies": {
-    "@config-plugins/react-native-blob-util": "^14.0.2",
     "@config-plugins/react-native-pdf": "^14.0.2",
     "@noble/ciphers": "^2.4.0",
     "@noble/hashes": "^2.4.0",
@@ -15,8 +14,6 @@
     "@supabase/supabase-js": "^2.117.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "date-fns": "^4.4.0",
-    "date-fns-tz": "^3.2.0",
     "dayjs": "^1.11.23",
     "expo": "^58.1.4",
     "expo-build-properties": "~58.0.12",

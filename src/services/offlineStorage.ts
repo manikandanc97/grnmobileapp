@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { decryptLocalPayload, encryptLocalPayload } from '@/lib/localCipher';
 
+export type CacheCoverage = 'full' | 'partial_page';
+
 export interface CachedRecord<T> {
   data: T;
   cachedAt: string; // ISO string
@@ -8,6 +10,7 @@ export interface CachedRecord<T> {
   expiresAt?: string; // Optional ISO expiry
   isTruncated?: boolean;
   totalCount?: number;
+  coverage?: CacheCoverage;
 }
 
 const CACHE_KEY_PREFIX = '@grn_cache_';
@@ -80,10 +83,19 @@ export const offlineStorage = {
    * Save data into encrypted durable local storage partitioned by user ID.
    * Deduplicates identical writes and bounds oversized list payloads.
    */
-  async set<T>(userId: string, key: string, data: T, ttlMs?: number): Promise<void> {
+  async set<T>(
+    userId: string,
+    key: string,
+    data: T,
+    ttlMs?: number,
+    options?: { coverage?: CacheCoverage; totalCount?: number },
+  ): Promise<void> {
     if (!userId) return;
     try {
       const { bounded: boundedData, isTruncated, totalCount } = boundCachePayload(data);
+      const resolvedTotalCount = options?.totalCount ?? totalCount;
+      const resolvedCoverage: CacheCoverage =
+        options?.coverage ?? (isTruncated ? 'partial_page' : 'full');
       const serializedData = JSON.stringify(boundedData);
       const dataFp = fingerprintJson(serializedData);
       const storageKey = buildKey(userId, key);
@@ -93,22 +105,26 @@ export const offlineStorage = {
         data: boundedData,
         cachedAt: new Date(now).toISOString(),
         ownerId: userId,
-        ...(isTruncated ? { isTruncated: true, totalCount } : {}),
+        coverage: resolvedCoverage,
+        ...(isTruncated ? { isTruncated: true } : {}),
+        ...(resolvedTotalCount !== undefined ? { totalCount: resolvedTotalCount } : {}),
         ...(ttlMs && ttlMs > 0 ? { expiresAt: new Date(now + ttlMs).toISOString() } : {}),
       };
 
       touchMemoryEntry(storageKey, record);
 
       // Skip redundant encryption + AsyncStorage write if payload is identical and not setting a new TTL
-      if (!ttlMs && lastWrittenFingerprint.get(storageKey) === dataFp) {
+      if (!ttlMs && !options?.coverage && lastWrittenFingerprint.get(storageKey) === dataFp) {
         return;
       }
 
       const encryptedPayloadJson =
         serializedData !== undefined
-          ? `{"data":${serializedData},"cachedAt":${JSON.stringify(record.cachedAt)},"ownerId":${JSON.stringify(userId)}${
-              isTruncated ? `,"isTruncated":true,"totalCount":${totalCount}` : ''
-            }${record.expiresAt ? `,"expiresAt":${JSON.stringify(record.expiresAt)}` : ''}}`
+          ? `{"data":${serializedData},"cachedAt":${JSON.stringify(record.cachedAt)},"ownerId":${JSON.stringify(userId)},"coverage":${JSON.stringify(resolvedCoverage)}${
+              isTruncated ? `,"isTruncated":true` : ''
+            }${resolvedTotalCount !== undefined ? `,"totalCount":${resolvedTotalCount}` : ''}${
+              record.expiresAt ? `,"expiresAt":${JSON.stringify(record.expiresAt)}` : ''
+            }}`
           : JSON.stringify(record);
 
       const encrypted = await encryptLocalPayload(encryptedPayloadJson, userId);
@@ -138,13 +154,25 @@ export const offlineStorage = {
       const userCacheKeys = allKeys.filter((k) => k.startsWith(userPrefix));
       if (userCacheKeys.length <= MAX_PERSISTED_CACHE_KEYS_PER_USER) return 0;
 
-      // Protect core list keys from eviction
-      const protectedSuffixes = ['sites_list', 'materials_all', 'expenses_all'];
-      const evictable = userCacheKeys.filter(
-        (k) => !protectedSuffixes.some((s) => k === `${userPrefix}${s}`),
-      );
+      // Protect core list keys and offline financial settlement/salary keys from eviction
+      const protectedExactSuffixes = ['sites_list', 'materials_all', 'expenses_all'];
+      const protectedPrefixes = ['weekly_settlements_', 'site_salary_'];
+      const isProtected = (k: string) =>
+        protectedExactSuffixes.some((s) => k === `${userPrefix}${s}`) ||
+        protectedPrefixes.some((p) => k.startsWith(`${userPrefix}${p}`));
+
+      const now = Date.now();
+      const expiredKeys: string[] = [];
+      for (const [k, record] of memoryCache.entries()) {
+        if (k.startsWith(userPrefix) && !isProtected(k) && record.expiresAt && now > Date.parse(record.expiresAt)) {
+          expiredKeys.push(k);
+        }
+      }
+
+      const evictable = userCacheKeys.filter((k) => !isProtected(k) && !expiredKeys.includes(k));
       const excess = userCacheKeys.length - MAX_PERSISTED_CACHE_KEYS_PER_USER;
-      const toRemove = evictable.slice(0, Math.max(0, excess));
+      const neededAfterExpired = Math.max(0, excess - expiredKeys.length);
+      const toRemove = [...expiredKeys, ...evictable.slice(0, neededAfterExpired)];
       if (toRemove.length === 0) return 0;
 
       for (const k of toRemove) {

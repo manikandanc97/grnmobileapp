@@ -87,7 +87,7 @@ export function useSiteLabor(
     }
     setHistoryLoading(true);
     try {
-      const rows = await getSiteLaborHistory(siteId, undefined, undefined, userId);
+      const rows = await getSiteLaborHistory(siteId, undefined, undefined, userId, { limit: 60 });
       setHistory(rows);
     } catch {
       // Keep existing history on transient error

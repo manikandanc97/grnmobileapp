@@ -1,5 +1,6 @@
 import { ExpenseCategory, PaymentStatus } from '@/lib/constants/expenses';
 
+import type { Database } from './database';
 import type { CanonicalSiteStatus } from '@/lib/siteStatus';
 
 export type SiteType = 'Residential' | 'Commercial' | 'Renovation';
@@ -72,6 +73,11 @@ export type ExpenseItem = {
   paymentStatus: PaymentStatus;
   reference?: string;
   notes?: string;
+};
+
+export type ExpenseRow = Database['public']['Tables']['expenses']['Row'];
+export type ExpenseWithSite = ExpenseRow & {
+  sites: { name: string } | null;
 };
 
 

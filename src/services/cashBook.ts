@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { Database } from '@/types/database';
-import { formatDatabaseError } from './sites';
+import { formatDatabaseError } from '@/lib/errorHandler';
 import { dataSync } from '@/lib/dataSync';
 import { bumpMutationEpoch, fetchAllSupabasePages, getMutationEpoch, getWithShortTtl, invalidateRequestCache } from '@/lib/requestCache';
 
@@ -54,58 +54,12 @@ export interface CashBookSummary {
   cashOnHand: number;
 }
 
-export interface CashBookPeriodSummary extends CashBookSummary {
-  openingBalance: number;
-  closingBalance: number;
-  periodInward: number;
-  periodOutward: number;
-}
-
 export interface CashTransactionsFetchResult {
   data: CashTransactionRow[];
   isCached: boolean;
   cachedAt: string | null;
   isPartialCache?: boolean;
   totalCount?: number;
-}
-
-export interface CashBookSummaryFetchResult {
-  data: CashBookSummary;
-  isCached: boolean;
-  cachedAt: string | null;
-}
-
-/**
- * Returns today's date as a YYYY-MM-DD string in Asia/Kolkata timezone.
- * Never uses toISOString() to avoid UTC offset shifting business dates.
- */
-export function getTodayLocalDate(): string {
-  const now = new Date();
-  // Use Intl for IST-safe local date parts
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
-  // en-CA format is already YYYY-MM-DD
-  return parts;
-}
-
-/**
- * Formats a YYYY-MM-DD date string into a human-readable display string.
- * e.g. "2026-10-06" → "06 Oct 2026"
- */
-export function formatDisplayDate(dateStr: string): string {
-  if (!dateStr) return '';
-  // Parse as local date (treat as IST, avoid UTC midnight shift)
-  const [year, month, day] = dateStr.split('-').map(Number);
-  const d = new Date(year, month - 1, day);
-  return d.toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
 }
 
 export function computeCashBookSummaryFromRows(
@@ -306,62 +260,6 @@ export async function getCashTransactionsWithCache(
 }
 
 /**
- * Compute Cash Book summary with offline cache fallback
- */
-export async function getCashBookSummaryWithCache(
-  siteId: string,
-  userId?: string,
-  forceRefresh = false,
-): Promise<CashBookSummaryFetchResult> {
-  const currentUserId = await resolveUserId(userId);
-  const cacheKey = `cash_summary_${siteId}`;
-  const isConnected = networkStatus.getNetworkState().isConnected;
-
-  if (isConnected) {
-    return getWithShortTtl(
-      currentUserId,
-      cacheKey,
-      10_000,
-      async () => {
-        try {
-          const summary = await getCashBookSummary(siteId);
-          if (currentUserId) {
-            await offlineStorage.set(currentUserId, cacheKey, summary);
-          }
-          return { data: summary, isCached: false, cachedAt: null };
-        } catch (err) {
-          if (__DEV__) {
-            console.warn('[cashBook] Remote summary failed, trying cache:', err);
-          }
-          if (currentUserId) {
-            const cached = await offlineStorage.get<CashBookSummary>(currentUserId, cacheKey);
-            if (cached && cached.data) {
-              return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
-            }
-          }
-          throw new Error(formatDatabaseError(err, 'Failed to compute cash book summary.'));
-        }
-      },
-      forceRefresh || dataSync.isStale('site_cash'),
-    );
-  }
-
-  // Offline
-  if (currentUserId) {
-    const cached = await offlineStorage.get<CashBookSummary>(currentUserId, cacheKey);
-    if (cached && cached.data) {
-      return { data: cached.data, isCached: true, cachedAt: cached.cachedAt };
-    }
-  }
-
-  return {
-    data: { totalInward: 0, totalOutward: 0, cashOnHand: 0 },
-    isCached: true,
-    cachedAt: null,
-  };
-}
-
-/**
  * Fetch all non-deleted cash transactions for a site, ordered by date descending.
  * Optionally filtered by date range.
  */
@@ -512,23 +410,6 @@ export async function getCashTransactions(
 }
 
 /**
- * Fetch a single cash transaction by ID.
- */
-export async function getCashTransactionById(id: string): Promise<CashTransactionRow | null> {
-  const { data, error } = await supabase
-    .from('site_cash_transactions')
-    .select(CASH_TX_COLUMNS)
-    .eq('id', id)
-    .maybeSingle();
-
-  if (error) {
-    throw new Error(formatDatabaseError(error, 'Failed to fetch cash transaction.'));
-  }
-
-  return data;
-}
-
-/**
  * Compute Cash Book summary (totalInward, totalOutward, cashOnHand)
  * from all transactions for a site. RLS ensures account isolation.
  */
@@ -558,87 +439,14 @@ export async function getCashBookSummary(siteId: string): Promise<CashBookSummar
       supabase
         .from('site_cash_transactions')
         .select('transaction_type, amount')
-        .eq('site_id', siteId),
+        .eq('site_id', siteId)
+        .order('id', { ascending: true }),
     );
   } catch (error) {
     throw new Error(formatDatabaseError(error, 'Failed to compute cash book summary.'));
   }
 
   return computeCashBookSummaryFromRows(rows);
-}
-
-/**
- * Compute cash balance as of (before) a specific date.
- * Used for opening balance calculations.
- * Returns total inward minus total outward for transactions BEFORE the given date.
- */
-async function getBalanceBeforeDate(siteId: string, date: string): Promise<number> {
-  let rows: Pick<CashTransactionRow, 'transaction_type' | 'amount'>[];
-  try {
-    rows = await fetchAllSupabasePages<Pick<CashTransactionRow, 'transaction_type' | 'amount'>>(() =>
-      supabase
-        .from('site_cash_transactions')
-        .select('transaction_type, amount')
-        .eq('site_id', siteId)
-        .lt('transaction_date', date),
-    );
-  } catch (error) {
-    throw new Error(formatDatabaseError(error, 'Failed to compute opening balance.'));
-  }
-  let inwardPaise = 0;
-  let outwardPaise = 0;
-  for (const r of rows) {
-    if (r.transaction_type === 'INWARD') inwardPaise += toPaise(r.amount);
-    else if (r.transaction_type === 'OUTWARD') outwardPaise += toPaise(r.amount);
-  }
-
-  return fromPaise(inwardPaise - outwardPaise);
-}
-
-/**
- * Compute cash book period summary for a date range.
- * Includes opening balance (before fromDate), period movement, and closing balance.
- */
-export async function getCashBookPeriodSummary(
-  siteId: string,
-  fromDate: string,
-  toDate: string,
-): Promise<CashBookPeriodSummary> {
-  const [openingBalance, periodData] = await Promise.all([
-    getBalanceBeforeDate(siteId, fromDate),
-    supabase
-      .from('site_cash_transactions')
-      .select('transaction_type, amount')
-      .eq('site_id', siteId)
-      .gte('transaction_date', fromDate)
-      .lte('transaction_date', toDate),
-  ]);
-
-  if (periodData.error) {
-    throw new Error(formatDatabaseError(periodData.error, 'Failed to compute period summary.'));
-  }
-
-  const rows = periodData.data ?? [];
-  let periodInwardPaise = 0;
-  let periodOutwardPaise = 0;
-  for (const r of rows) {
-    if (r.transaction_type === 'INWARD') periodInwardPaise += toPaise(r.amount);
-    else if (r.transaction_type === 'OUTWARD') periodOutwardPaise += toPaise(r.amount);
-  }
-
-  const periodInward = fromPaise(periodInwardPaise);
-  const periodOutward = fromPaise(periodOutwardPaise);
-  const closingBalance = fromPaise(toPaise(openingBalance) + periodInwardPaise - periodOutwardPaise);
-
-  return {
-    openingBalance,
-    totalInward: periodInward,
-    totalOutward: periodOutward,
-    cashOnHand: closingBalance,
-    periodInward,
-    periodOutward,
-    closingBalance,
-  };
 }
 
 /**

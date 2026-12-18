@@ -729,6 +729,50 @@ export function matchesLedgerExpenseType(
 
 export const matchesLedgerTransactionType = matchesLedgerExpenseType;
 
+export function resolveLedgerDateRangeBounds(
+  dateRange: LedgerDateRangeFilter,
+  customStartDate: string | null,
+  customEndDate: string | null,
+  referenceDate: Date = new Date(),
+): { startDate: string | null; endDate: string | null } {
+  if (dateRange === 'all') {
+    return { startDate: null, endDate: null };
+  }
+  const y = referenceDate.getFullYear();
+  const m = String(referenceDate.getMonth() + 1).padStart(2, '0');
+  const d = String(referenceDate.getDate()).padStart(2, '0');
+  const todayStr = `${y}-${m}-${d}`;
+
+  if (dateRange === 'today') {
+    return { startDate: todayStr, endDate: todayStr };
+  }
+  if (dateRange === 'this_week') {
+    const start = getStartOfWeek(referenceDate);
+    const end = getEndOfWeek(referenceDate);
+    const startStr = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+    const endStr = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+    return { startDate: startStr, endDate: endStr };
+  }
+  if (dateRange === 'this_month') {
+    const lastDay = new Date(y, referenceDate.getMonth() + 1, 0).getDate();
+    return {
+      startDate: `${y}-${m}-01`,
+      endDate: `${y}-${m}-${String(lastDay).padStart(2, '0')}`,
+    };
+  }
+  if (dateRange === 'custom') {
+    const startNorm = normalizeExpenseDateStr(customStartDate);
+    const endNorm = normalizeExpenseDateStr(customEndDate);
+    if (startNorm && endNorm) {
+      return startNorm <= endNorm
+        ? { startDate: startNorm, endDate: endNorm }
+        : { startDate: endNorm, endDate: startNorm };
+    }
+    return { startDate: startNorm ?? null, endDate: endNorm ?? null };
+  }
+  return { startDate: null, endDate: null };
+}
+
 export function matchesLedgerDateFilter(
   itemDate: string,
   dateRange: LedgerDateRangeFilter,

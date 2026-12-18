@@ -1,14 +1,6 @@
-import React, { ComponentRef, useState, useMemo, useCallback, useRef, useEffect } from 'react';
-import {
-  View,
-  ScrollView,
-  useWindowDimensions,
-  LayoutChangeEvent,
-} from 'react-native';
-import Animated, {
-  useAnimatedScrollHandler,
-  useSharedValue,
-} from 'react-native-reanimated';
+import React, { useState, useMemo, useCallback } from 'react';
+import { View, ScrollView } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, router, usePathname, useNavigation } from 'expo-router';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { IconSizes, TabTokens } from '@/constants/theme';
@@ -18,38 +10,26 @@ import { useSiteLabor } from '@/hooks/useSiteLabor';
 import { useSiteAccounts } from '@/hooks/useSiteAccounts';
 import { useSiteLabourState } from '@/hooks/useSiteLabourState';
 import { useSiteActions } from '@/hooks/useSiteActions';
+import { useSiteDetailsPager, type SiteTab } from '@/hooks/useSiteDetailsPager';
+import { useSiteAccountEntryActions } from '@/hooks/useSiteAccountEntryActions';
 
 import { parseBudgetInput } from '@/services/sites';
-import { reverseWeeklyLabourSettlement } from '@/services/weeklySalary';
-import { calculateBudgetSummary, formatCurrency } from '@/lib/finance';
+import { calculateBudgetSummary } from '@/lib/finance';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
-import type { WeeklyLabourSettlementRow } from '@/types/database';
 import { navigateBack, safePush, type StackNavigationLike } from '@/lib/navigationHistory';
 import { parseAppError } from '@/lib/errorHandler';
 import { stepSiteDate, computeDailySpendMetrics } from '@/lib/siteDetailsCalculations';
-import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
-import { getLedgerEntryCapabilities } from '@/lib/siteAccountsLedger';
-import { isSitePaymentEntryKind } from '@/lib/sitePaymentForm';
-import { formatCompactWeekRangeLabel } from '@/lib/weeklySalaryCalculations';
-import { toast } from '@/lib/toast';
 
-import { SiteRatesModal } from '@/components/sites/details/SiteRatesModal';
-import { SiteLabourModal } from '@/components/sites/details/SiteLabourModal';
-import { SiteQuickExpenseModal } from '@/components/sites/details/SiteQuickExpenseModal';
-import { SiteReceiptModal } from '@/components/sites/details/SiteReceiptModal';
-import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { SiteOverviewTab } from '@/components/sites/details/SiteOverviewTab';
 import { SiteLabourTab } from '@/components/sites/details/SiteLabourTab';
 import { SiteAccountsTab, type AccountsSubTab } from '@/components/sites/details/SiteAccountsTab';
-import { SiteDetailsDialogs } from '@/components/sites/details/SiteDetailsDialogs';
+import { SiteDetailsModalsSection } from '@/components/sites/details/SiteDetailsModalsSection';
 
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { EntityActionMenu } from '@/components/actions/EntityActionMenu';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
-import {
-  SiteDetailsSkeleton,
-} from '@/components/skeletons/DetailAndFormSkeletons';
+import { SiteDetailsSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { AppTabs } from '@/components/ui/AppTabs';
@@ -58,7 +38,7 @@ import { Button } from '@/components/ui/Button';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { useTheme } from '@/hooks/use-theme';
 
-type SiteTab = 'overview' | 'accounts' | 'labor';
+const SITE_TAB_KEYS: readonly SiteTab[] = ['overview', 'accounts', 'labor'];
 
 const SITE_TABS = [
   {
@@ -88,7 +68,6 @@ export default function SiteDetailsScreen() {
   const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   const pathname = usePathname();
   const navigation = useNavigation();
-  const { width: windowWidth } = useWindowDimensions();
   const theme = useTheme();
 
   const [activeTab, setActiveTab] = useState<SiteTab>('overview');
@@ -96,34 +75,25 @@ export default function SiteDetailsScreen() {
   const [weeklyExportSheetVisible, setWeeklyExportSheetVisible] = useState(false);
   const [canExportWeekly, setCanExportWeekly] = useState(false);
   const [hasVisitedLaborTab, setHasVisitedLaborTab] = useState(false);
-  const prevSiteIdRef = useRef<string | undefined>(id);
-  const [pagerWidth, setPagerWidth] = useState<number>(windowWidth);
-  const pagerRef = useRef<ComponentRef<typeof Animated.ScrollView> | null>(null);
-  const hasInitializedPagerRef = useRef(false);
-  const pagerWidthShared = useSharedValue(windowWidth);
-  const scrollProgress = useSharedValue(0);
   const [showDatePickerModal, setShowDatePickerModal] = useState(false);
-  const [expenseModalState, setExpenseModalState] = useState<{
-    visible: boolean;
-    mode: 'create' | 'edit';
-    entryId?: string;
-  }>({ visible: false, mode: 'create' });
-  const [receiptModalState, setReceiptModalState] = useState<{
-    visible: boolean;
-    mode: 'create' | 'edit';
-    entryId?: string;
-  }>({ visible: false, mode: 'create' });
-  const [accountEntryToDelete, setAccountEntryToDelete] = useState<UnifiedLedgerItem | null>(null);
-  const [isDeletingAccountEntry, setIsDeletingAccountEntry] = useState(false);
-  const [settlementToReverse, setSettlementToReverse] = useState<WeeklyLabourSettlementRow | null>(null);
-  const [isReversingSettlement, setIsReversingSettlement] = useState(false);
-  const pendingLabourEditRef = useRef<{ date: string; workKey?: string } | null>(null);
 
   const { site, loading, error, isOffline, lastUpdated, refetch: refetchSite } = useSiteDetails(id);
   const siteAccounts = useSiteAccounts(id);
   const {
-    labor, history: laborHistory, historyLoading: laborHistoryLoading, loading: laborLoading, refetch: refetchLabor, addLabor, editLabor, deleteLabor, getRecentRates, selectedDate, setSelectedDate,
-  } = useSiteLabor(id, undefined, { enabled: hasVisitedLaborTab || activeTab === 'labor' || activeTab === 'accounts' });
+    labor,
+    history: laborHistory,
+    historyLoading: laborHistoryLoading,
+    loading: laborLoading,
+    refetch: refetchLabor,
+    addLabor,
+    editLabor,
+    deleteLabor,
+    getRecentRates,
+    selectedDate,
+    setSelectedDate,
+  } = useSiteLabor(id, undefined, {
+    enabled: hasVisitedLaborTab || activeTab === 'labor' || activeTab === 'accounts',
+  });
 
   const budgetSummary = useMemo(() => {
     if (!site || !siteAccounts.summary) return null;
@@ -160,11 +130,54 @@ export default function SiteDetailsScreen() {
     navigation: navigation as unknown as StackNavigationLike,
   });
 
+  const accountEntryActions = useSiteAccountEntryActions({
+    site,
+    settlements: siteAccounts.settlements,
+    allocatedAdvanceIds: siteAccounts.allocatedAdvanceIds,
+    selectedDate,
+    setSelectedDate,
+    labor,
+    laborLoading,
+    setIsEditingAttendance: labourState.setIsEditingAttendance,
+    onOpenLabourModal: labourState.handleOpenLabourModal,
+  });
+
+  const handleVisitLaborTab = useCallback(() => setHasVisitedLaborTab(true), []);
+  const handleResetOnSiteChange = useCallback(() => {
+    setAccountsSubTab('all');
+    setWeeklyExportSheetVisible(false);
+    setHasVisitedLaborTab(false);
+  }, []);
+
+  const {
+    pagerWidth,
+    pagerRef,
+    scrollProgress,
+    scrollHandler,
+    handleSelectTab,
+    handlePagerLayout,
+    syncTabFromOffset,
+  } = useSiteDetailsPager({
+    siteId: id,
+    tabKeys: SITE_TAB_KEYS,
+    activeTab,
+    setActiveTab,
+    onVisitLaborTab: handleVisitLaborTab,
+    onResetOnSiteChange: handleResetOnSiteChange,
+  });
+
   const dailyMetrics = useMemo(
-    () => computeDailySpendMetrics({
-      labor, selectedDateMaterials: [], selectedDateExpenses: [],
-      editingMaterialId: null, matQuantity: '', matUnitPrice: '', editingExpenseId: null, expAmount: '',
-    }),
+    () =>
+      computeDailySpendMetrics({
+        labor,
+        selectedDateMaterials: [],
+        selectedDateExpenses: [],
+        editingMaterialId: null,
+        matQuantity: '',
+        matUnitPrice: '',
+        editingExpenseId: null,
+        expAmount: '',
+      }),
     [labor],
   );
 
@@ -175,98 +188,6 @@ export default function SiteDetailsScreen() {
       labourState.setIsEditingAttendance(false);
     }
   };
-
-  useEffect(() => {
-    const pending = pendingLabourEditRef.current;
-    if (!pending) return;
-    if (selectedDate !== pending.date || laborLoading) return;
-    if (labor && labor.work_date !== pending.date) return;
-    pendingLabourEditRef.current = null;
-    labourState.handleOpenLabourModal(pending.workKey);
-  }, [selectedDate, laborLoading, labor, labourState]);
-
-  const scrollHandler = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      if (pagerWidthShared.value > 0) {
-        scrollProgress.value = event.contentOffset.x / pagerWidthShared.value;
-      }
-    },
-  });
-
-  const handleSelectTab = useCallback(
-    (tab: SiteTab) => {
-      const nextIndex = SITE_TABS.findIndex((item) => item.key === tab);
-      if (nextIndex < 0) return;
-      if (tab === 'labor') {
-        setHasVisitedLaborTab(true);
-      }
-      setActiveTab(tab);
-      if (pagerWidth > 0 && pagerRef.current) {
-        pagerRef.current.scrollTo({ x: nextIndex * pagerWidth, animated: true });
-      } else {
-        // eslint-disable-next-line react-hooks/immutability
-        scrollProgress.value = nextIndex;
-      }
-    },
-    [pagerWidth, scrollProgress],
-  );
-
-  const handlePagerLayout = useCallback(
-    (e: LayoutChangeEvent) => {
-      const nextWidth = e.nativeEvent.layout.width;
-      if (nextWidth <= 0) return;
-
-      const activeIndex = Math.max(
-        0,
-        SITE_TABS.findIndex((item) => item.key === activeTab),
-      );
-
-      if (!hasInitializedPagerRef.current || Math.abs(nextWidth - pagerWidth) > 0.5) {
-        hasInitializedPagerRef.current = true;
-        setPagerWidth(nextWidth);
-        // eslint-disable-next-line react-hooks/immutability
-        pagerWidthShared.value = nextWidth;
-        // eslint-disable-next-line react-hooks/immutability
-        scrollProgress.value = activeIndex;
-        requestAnimationFrame(() => {
-          pagerRef.current?.scrollTo({
-            x: activeIndex * nextWidth,
-            animated: false,
-          });
-        });
-      }
-    },
-    [activeTab, pagerWidth, pagerWidthShared, scrollProgress],
-  );
-
-  const syncTabFromOffset = useCallback(
-    (offsetX: number) => {
-      if (pagerWidth <= 0) return;
-      const rawIndex = Math.round(offsetX / pagerWidth);
-      const clampedIndex = Math.max(0, Math.min(SITE_TABS.length - 1, rawIndex));
-      const nextTab = SITE_TABS[clampedIndex]?.key;
-      if (nextTab) {
-        if (nextTab === 'labor') {
-          setHasVisitedLaborTab(true);
-        }
-        setActiveTab((prev) => (prev === nextTab ? prev : nextTab));
-      }
-    },
-    [pagerWidth],
-  );
-
-  useEffect(() => {
-    if (prevSiteIdRef.current !== id) {
-      prevSiteIdRef.current = id;
-      setActiveTab('overview');
-      setAccountsSubTab('all');
-      setWeeklyExportSheetVisible(false);
-      setHasVisitedLaborTab(false);
-      // eslint-disable-next-line react-hooks/immutability
-      scrollProgress.value = 0;
-      pagerRef.current?.scrollTo({ x: 0, animated: false });
-    }
-  }, [id, scrollProgress]);
 
   const handleBack = useCallback(() => {
     navigateBack(
@@ -454,7 +375,9 @@ export default function SiteDetailsScreen() {
               allEntries={siteAccounts.allEntries}
               filteredEntries={siteAccounts.filteredEntries}
               totalEntriesCount={siteAccounts.totalEntriesCount}
+              allEntriesCount={siteAccounts.allEntriesCount}
               hasMore={siteAccounts.hasMore}
+              onFetchExportEntries={siteAccounts.fetchExportEntries}
               loading={siteAccounts.loading}
               refreshing={siteAccounts.refreshing}
               error={siteAccounts.error}
@@ -467,89 +390,11 @@ export default function SiteDetailsScreen() {
               onLoadMore={siteAccounts.loadMore}
               onRetry={() => void siteAccounts.refetch()}
               onAddExpense={() =>
-                setExpenseModalState({ visible: true, mode: 'create' })
+                accountEntryActions.setExpenseModalState({ visible: true, mode: 'create' })
               }
-              onEditEntry={(entry) => {
-                const capabilities = getLedgerEntryCapabilities(entry, {
-                  isSiteReadOnly: site.status === 'Completed',
-                  settlements: siteAccounts.settlements,
-                  allocatedAdvanceIds: siteAccounts.allocatedAdvanceIds,
-                });
-                if (!capabilities.canEdit) {
-                  toast.info(
-                    'Read-Only Entry',
-                    capabilities.readOnlyReason ?? 'This entry cannot be edited.',
-                  );
-                  return;
-                }
-                if (entry.source === 'site_labor_daily') {
-                  const targetDate = entry.date || selectedDate;
-                  labourState.setIsEditingAttendance(false);
-                  if (
-                    targetDate === selectedDate &&
-                    !laborLoading &&
-                    (!labor || labor.work_date === targetDate)
-                  ) {
-                    labourState.handleOpenLabourModal(entry.labourMeta?.workKey);
-                  } else {
-                    pendingLabourEditRef.current = {
-                      date: targetDate,
-                      workKey: entry.labourMeta?.workKey,
-                    };
-                    setSelectedDate(targetDate);
-                  }
-                  return;
-                }
-                if (entry.entryKind === 'labour_advance') {
-                  setExpenseModalState({
-                    visible: true,
-                    mode: 'edit',
-                    entryId: entry.sourceId,
-                  });
-                  return;
-                }
-                if (entry.entryKind === 'payment_in') {
-                  setReceiptModalState({
-                    visible: true,
-                    mode: 'edit',
-                    entryId: entry.sourceId,
-                  });
-                  return;
-                }
-                if (isSitePaymentEntryKind(entry.entryKind)) {
-                  safePush(router, {
-                    pathname: '/(app)/sites/site-payment',
-                    params: {
-                      id: entry.sourceId,
-                      siteId: site.id,
-                      siteName: site.name,
-                      kind: entry.entryKind,
-                    },
-                  });
-                  return;
-                }
-                setExpenseModalState({
-                  visible: true,
-                  mode: 'edit',
-                  entryId: entry.sourceId,
-                });
-              }}
-              onRequestDeleteEntry={(entry) => {
-                const capabilities = getLedgerEntryCapabilities(entry, {
-                  isSiteReadOnly: site.status === 'Completed',
-                  settlements: siteAccounts.settlements,
-                  allocatedAdvanceIds: siteAccounts.allocatedAdvanceIds,
-                });
-                if (!capabilities.canDelete) {
-                  toast.info(
-                    'Read-Only Entry',
-                    capabilities.readOnlyReason ?? 'This entry cannot be deleted.',
-                  );
-                  return;
-                }
-                setAccountEntryToDelete(entry);
-              }}
-              onReverseSettlement={setSettlementToReverse}
+              onEditEntry={accountEntryActions.handleEditEntry}
+              onRequestDeleteEntry={accountEntryActions.handleRequestDeleteEntry}
+              onReverseSettlement={accountEntryActions.setSettlementToReverse}
             />
             {accountsSubTab === 'all' && site.status !== 'Completed' && (
               <BottomActionBar>
@@ -557,7 +402,7 @@ export default function SiteDetailsScreen() {
                   title="Receive Money"
                   variant="outline"
                   onPress={() =>
-                    setReceiptModalState({ visible: true, mode: 'create' })
+                    accountEntryActions.setReceiptModalState({ visible: true, mode: 'create' })
                   }
                   icon={<AppIcon name="cashIn" size={IconSizes.sm} tone="success" />}
                   className="flex-1 bg-success-bg border-success"
@@ -567,7 +412,7 @@ export default function SiteDetailsScreen() {
                   title="Add Expense"
                   variant="destructive"
                   onPress={() =>
-                    setExpenseModalState({ visible: true, mode: 'create' })
+                    accountEntryActions.setExpenseModalState({ visible: true, mode: 'create' })
                   }
                   icon={<AppIcon name="cashOut" size={IconSizes.sm} tone="onPrimary" />}
                   className="flex-1"
@@ -629,189 +474,40 @@ export default function SiteDetailsScreen() {
         </Animated.ScrollView>
       </View>
 
-      <SiteRatesModal
-        visible={labourState.showRatesModal}
-        siteName={site.name}
-        workerRates={labourState.workerRates}
-        isSaving={labourState.isSavingRates}
-        isSaveDisabled={!labourState.hasRatesChanges || !labourState.isRatesValid}
-        onChangeRate={(roleKey, val) =>
-          labourState.setWorkerRates((prev) => ({ ...prev, [roleKey]: val }))
-        }
-        onClose={labourState.handleCloseRatesModal}
-        onSave={labourState.handleSaveRates}
-      />
-
-      <SiteLabourModal
-        visible={labourState.showLabourModal}
-        selectedDate={selectedDate}
-        siteName={site.name}
-        modalTrade={labourState.modalTrade}
-        modalShift={labourState.modalShift}
-        workerCounts={labourState.workerCounts}
-        workerShiftCounts={labourState.workerShiftCounts}
-        workerRates={labourState.workerRates}
-        customWorkPresets={labourState.customWorkPresets}
-        customWorkCounts={labourState.customWorkCounts}
-        customWorkShiftCounts={labourState.customWorkShiftCounts}
-        customWorkRates={labourState.customWorkRates}
-        rateEditorRoleKey={labourState.rateEditorRoleKey}
-        modalTotalWorkers={labourState.modalTotalWorkers}
-        modalTotalWages={labourState.modalTotalWages}
-        isSaving={labourState.isSavingAttendance}
-        isSaveDisabled={!labourState.hasLabourChanges}
-        onSelectTrade={labourState.setModalTrade}
-        onSelectShift={labourState.setModalShift}
-        onChangeWorkerCount={labourState.handleChangeWorkerCount}
-        onToggleRateEditor={labourState.setRateEditorRoleKey}
-        onChangeWorkerRate={labourState.handleChangeAnyWorkerRate}
-        onAddCustomWork={labourState.handleAddCustomWork}
-        onClose={labourState.handleCloseLabourModal}
-        onSave={labourState.handleSaveAttendance}
-      />
-
-      <SiteQuickExpenseModal
-        visible={expenseModalState.visible}
-        mode={expenseModalState.mode}
-        siteId={site.id}
-        siteName={site.name}
-        entryId={expenseModalState.entryId}
-        onClose={() =>
-          setExpenseModalState((prev) => ({ ...prev, visible: false, entryId: undefined }))
-        }
-        onSaved={async () => {
-          await refetchBudget();
-        }}
-      />
-
-      <SiteReceiptModal
-        visible={receiptModalState.visible}
-        mode={receiptModalState.mode}
-        siteId={site.id}
-        siteName={site.name}
-        entryId={receiptModalState.entryId}
-        onClose={() =>
-          setReceiptModalState((prev) => ({ ...prev, visible: false, entryId: undefined }))
-        }
-        onSaved={async () => {
-          await refetchBudget();
-        }}
-      />
-
-      <ConfirmDeleteDialog
-        visible={Boolean(settlementToReverse)}
-        title="Delete Weekly Salary Entry?"
-        message={
-          settlementToReverse
-            ? `Delete the ${formatCurrency(settlementToReverse.net_paid)} weekly salary entry (${formatCompactWeekRangeLabel(settlementToReverse.week_start, settlementToReverse.week_end)})? This only removes the recorded payment in the app, not an actual bank or cash transfer. Linked advance allocations and remaining salary will be restored so you can record the payment again.`
-            : ''
-        }
-        confirmText="Delete Entry"
-        loading={isReversingSettlement}
-        onConfirm={async () => {
-          if (!settlementToReverse || isReversingSettlement) return;
-          setIsReversingSettlement(true);
-          try {
-            await reverseWeeklyLabourSettlement({
-              settlement: settlementToReverse,
-              reason: 'Admin deleted weekly salary entry',
-            });
-            setSettlementToReverse(null);
-            toast.success(
-              'Weekly Salary Deleted',
-              'Recorded payment removed and remaining salary restored.',
-            );
-            await Promise.all([refetchBudget(), refetchLabor()]);
-          } catch (err) {
-            toast.error(
-              'Delete Failed',
-              parseAppError(err, 'Could not delete weekly salary entry.').message,
-            );
-          } finally {
-            setIsReversingSettlement(false);
-          }
-        }}
-        onCancel={() => {
-          if (!isReversingSettlement) setSettlementToReverse(null);
-        }}
-      />
-
-      <SiteDetailsDialogs
+      <SiteDetailsModalsSection
         site={site}
         selectedDate={selectedDate}
         onSelectDate={(d) => {
           setSelectedDate(d);
           labourState.setIsEditingAttendance(false);
         }}
-        materialToDelete={null}
-        isDeletingMaterial={false}
-        onConfirmDeleteMaterial={() => {}}
-        onCancelDeleteMaterial={() => {}}
-        expenseToDelete={null}
-        isDeletingExpense={false}
-        onConfirmDeleteExpense={() => {}}
-        onCancelDeleteExpense={() => {}}
-        accountEntryToDelete={accountEntryToDelete}
-        isDeletingAccountEntry={isDeletingAccountEntry}
-        onConfirmDeleteAccountEntry={async () => {
-          if (!accountEntryToDelete || isDeletingAccountEntry) return;
-          const target = accountEntryToDelete;
-          setIsDeletingAccountEntry(true);
-          try {
-            await siteAccounts.deleteEntry(target);
-            setAccountEntryToDelete(null);
-            await refetchBudget();
-            if (target.source === 'site_labor_daily') {
-              await refetchLabor();
-            }
-          } catch (err) {
-            toast.error(
-              'Delete Failed',
-              parseAppError(err, 'Could not delete entry.').message,
-            );
-          } finally {
-            setIsDeletingAccountEntry(false);
-          }
-        }}
-        onCancelDeleteAccountEntry={() => {
-          if (!isDeletingAccountEntry) setAccountEntryToDelete(null);
-        }}
-        roleToDelete={labourState.roleToDelete}
-        isDeletingRole={labourState.isDeletingRole}
-        onConfirmDeleteRole={labourState.handleConfirmDeleteRole}
-        onCancelDeleteRole={() => labourState.setRoleToDelete(null)}
-        laborToDelete={labourState.laborToDelete}
-        isDeletingLabor={labourState.isDeletingLabor}
-        onConfirmDeleteLabor={labourState.handleConfirmDeleteLabor}
-        onCancelDeleteLabor={() => labourState.setLaborToDelete(null)}
-        showConfirmDelete={siteActions.showConfirmDelete}
-        isDeletingSite={siteActions.isDeleting}
-        onConfirmDeleteSite={siteActions.handleDeleteConfirm}
-        onCancelDeleteSite={() => siteActions.setShowConfirmDelete(false)}
-        showDeleteSuccess={siteActions.showDeleteSuccess}
-        deletedSiteName={siteActions.deletedSiteName}
-        onCloseDeleteSuccess={siteActions.handleDeleteSuccessClose}
-        attendanceError={labourState.attendanceError}
-        onCloseAttendanceError={() => labourState.setAttendanceError(null)}
-        deleteError={siteActions.deleteError}
-        onCloseDeleteError={() => siteActions.setDeleteError(null)}
-        showCompleteConfirm={siteActions.showCompleteConfirm}
-        isUpdatingStatus={siteActions.isUpdatingStatus}
-        onCloseCompleteConfirm={() => siteActions.setShowCompleteConfirm(false)}
-        onConfirmCompleteSite={() => siteActions.handleToggleSiteStatus('Completed')}
         showDatePickerModal={showDatePickerModal}
         onCloseDatePicker={() => setShowDatePickerModal(false)}
-        photoSheetVisible={siteActions.photoSheetVisible}
-        onClosePhotoSheet={() => siteActions.setPhotoSheetVisible(false)}
-        onTakePhoto={() => siteActions.handleUploadPhoto('camera')}
-        onChooseGallery={() => siteActions.handleUploadPhoto('gallery')}
-        onRemovePhoto={siteActions.handleRemovePhoto}
-        showRemovePhotoConfirm={siteActions.showRemovePhotoConfirm}
-        isRemovingPhoto={siteActions.uploadingCover}
-        onConfirmRemovePhoto={siteActions.handleConfirmRemovePhoto}
-        onCancelRemovePhoto={() => siteActions.setShowRemovePhotoConfirm(false)}
-        photoPreviewVisible={siteActions.photoPreviewVisible}
-        onClosePhotoPreview={() => siteActions.setPhotoPreviewVisible(false)}
+        labourState={labourState}
+        siteActions={siteActions}
+        expenseModalState={accountEntryActions.expenseModalState}
+        onCloseExpenseModal={() =>
+          accountEntryActions.setExpenseModalState((prev) => ({
+            ...prev,
+            visible: false,
+            entryId: undefined,
+          }))
+        }
+        receiptModalState={accountEntryActions.receiptModalState}
+        onCloseReceiptModal={() =>
+          accountEntryActions.setReceiptModalState((prev) => ({
+            ...prev,
+            visible: false,
+            entryId: undefined,
+          }))
+        }
+        accountEntryToDelete={accountEntryActions.accountEntryToDelete}
+        onClearAccountEntryToDelete={() => accountEntryActions.setAccountEntryToDelete(null)}
+        onDeleteAccountEntry={siteAccounts.deleteEntry}
+        settlementToReverse={accountEntryActions.settlementToReverse}
+        onClearSettlementToReverse={() => accountEntryActions.setSettlementToReverse(null)}
+        refetchBudget={refetchBudget}
+        refetchLabor={refetchLabor}
       />
     </ScreenWrapper>
   );

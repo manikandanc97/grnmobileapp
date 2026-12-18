@@ -1,4 +1,4 @@
-import { parseAppError } from '@/lib/errorHandler';
+import { formatDatabaseError } from '@/lib/errorHandler';
 import { formatCurrency } from '@/lib/finance';
 import { supabase } from '@/lib/supabase';
 import { Database, SiteRow } from '@/types/database';
@@ -89,12 +89,7 @@ export function transformSiteRow(row: SiteRow): SiteItem {
   };
 }
 
-/**
- * Convert raw database errors into user-friendly message strings
- */
-export function formatDatabaseError(error: unknown, fallback: string): string {
-  return parseAppError(error, fallback).message;
-}
+export { formatDatabaseError };
 
 async function resolveCurrentUserId(fallbackUserId?: string): Promise<string> {
   try {
@@ -271,14 +266,6 @@ export async function getSitesWithCache(userId?: string, forceRefresh = false): 
   }
 
   throw new Error('Unable to connect. No cached sites available offline.');
-}
-
-/**
- * Fetch all active sites (backwards-compatible array return)
- */
-export async function getSites(userId?: string): Promise<SiteRow[]> {
-  const res = await getSitesWithCache(userId);
-  return res.data;
 }
 
 /**

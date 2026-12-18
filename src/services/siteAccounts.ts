@@ -25,7 +25,19 @@ import { getMaterialsWithCache } from './materials';
 import { getSiteLaborHistory } from './siteLabor';
 import { getCashTransactionsWithCache } from './cashBook';
 import { getWeeklyLabourSettlements } from './weeklySalary';
-import { generateUUID } from './offlineQueue';
+import { supabase } from '@/lib/supabase';
+import { networkStatus } from './networkStatus';
+import { generateUUID, offlineQueue } from './offlineQueue';
+import { offlineStorage } from './offlineStorage';
+import {
+  computeFilteredLedgerSummary,
+  filterAccountsLedgerEntries,
+  filterSiteAccountLedgerEntries,
+  resolveLedgerDateRangeBounds,
+  type FilteredLedgerSummary,
+  type LedgerDateRangeFilter,
+  type LedgerTransactionTypeFilter,
+} from '@/lib/siteAccountsLedger';
 
 const LEGACY_READ_ONLY_PREFIXES = [
   'materials:',
@@ -47,13 +59,6 @@ export interface SiteAccountLedgerResult {
   summary: SiteAccountSummary;
   settlements: WeeklyLabourSettlementRow[];
   allocatedAdvanceIds: string[];
-  isCached: boolean;
-  cachedAt: string | null;
-}
-
-export interface SiteAccountSummaryResult {
-  siteId: string;
-  summary: SiteAccountSummary;
   isCached: boolean;
   cachedAt: string | null;
 }
@@ -145,10 +150,114 @@ async function validateExplicitLinks(params: {
     return;
   }
 
+  const isCostEntry = entryKind === 'expense' || entryKind === 'material_purchase';
+  const isConnected = networkStatus.getNetworkState().isConnected;
+
+  if (isConnected && typeof supabase?.from === 'function') {
+    if (linkedCashTransactionId) {
+      const [{ data: cashRow, error: cashErr }, { data: dupCashRows, error: dupCashErr }] =
+        await Promise.all([
+          supabase
+            .from('site_cash_transactions')
+            .select('id, site_id')
+            .eq('id', linkedCashTransactionId)
+            .maybeSingle(),
+          supabase
+            .from('expenses')
+            .select('id')
+            .eq('linked_cash_transaction_id', linkedCashTransactionId)
+            .neq('id', entryId)
+            .is('deleted_at', null)
+            .limit(1),
+        ]);
+
+      if (!cashErr && cashRow && cashRow.site_id !== siteId) {
+        throw new Error('Linked cash transaction must belong to the same site.');
+      }
+      if (!dupCashErr && Array.isArray(dupCashRows) && dupCashRows.length > 0) {
+        throw new Error('This cash transaction is already linked to another active account entry.');
+      }
+    }
+
+    if (linkedMaterialId) {
+      const [{ data: matRow, error: matErr }, dupMatRes] = await Promise.all([
+        supabase
+          .from('materials')
+          .select('id, site_id')
+          .eq('id', linkedMaterialId)
+          .is('deleted_at', null)
+          .maybeSingle(),
+        isCostEntry
+          ? supabase
+              .from('expenses')
+              .select('id')
+              .eq('linked_material_id', linkedMaterialId)
+              .in('entry_kind', ['expense', 'material_purchase'])
+              .neq('id', entryId)
+              .is('deleted_at', null)
+              .limit(1)
+          : Promise.resolve({ data: [] as { id: string }[], error: null }),
+      ]);
+
+      if (!matErr && matRow && matRow.site_id !== siteId) {
+        throw new Error('Linked material must belong to the same site.');
+      }
+      if (!dupMatRes.error && Array.isArray(dupMatRes.data) && dupMatRes.data.length > 0) {
+        throw new Error('This material is already linked to another active cost entry.');
+      }
+    }
+
+    if (linkedExpenseId) {
+      const [{ data: expRow, error: expErr }, dupExpRes] = await Promise.all([
+        supabase
+          .from('expenses')
+          .select('id, site_id, linked_expense_id')
+          .eq('id', linkedExpenseId)
+          .is('deleted_at', null)
+          .maybeSingle(),
+        isCostEntry
+          ? supabase
+              .from('expenses')
+              .select('id')
+              .eq('linked_expense_id', linkedExpenseId)
+              .in('entry_kind', ['expense', 'material_purchase'])
+              .neq('id', entryId)
+              .is('deleted_at', null)
+              .limit(1)
+          : Promise.resolve({ data: [] as { id: string }[], error: null }),
+      ]);
+
+      if (!expErr && expRow) {
+        if (expRow.site_id !== siteId) {
+          throw new Error('Linked expense must belong to the same site.');
+        }
+        let cursor: string | null | undefined = expRow.linked_expense_id;
+        let hops = 0;
+        while (cursor && hops < 50) {
+          if (cursor === entryId) {
+            throw new Error('Circular expense links are not allowed.');
+          }
+          const nextRes: { data: { linked_expense_id: string | null } | null } = await supabase
+            .from('expenses')
+            .select('linked_expense_id')
+            .eq('id', cursor)
+            .is('deleted_at', null)
+            .maybeSingle();
+          cursor = nextRes.data?.linked_expense_id;
+          hops += 1;
+        }
+      }
+      if (!dupExpRes.error && Array.isArray(dupExpRes.data) && dupExpRes.data.length > 0) {
+        throw new Error('This expense is already linked to another active cost entry.');
+      }
+    }
+    return;
+  }
+
   const [existingExpensesRes, materialsRes, cashRes] = await Promise.all([
-    getExpensesWithCache(undefined, userId).catch(() => ({ data: [] as ExpenseWithSite[] })),
+    getExpensesWithCache(siteId, userId).catch(() => ({ data: [] as ExpenseWithSite[] })),
     linkedMaterialId
-      ? getMaterialsWithCache(undefined, userId).catch(() => ({ data: [] as any[] }))
+      ? getMaterialsWithCache(siteId, userId).catch(() => ({ data: [] as any[] }))
       : Promise.resolve({ data: [] as any[] }),
     linkedCashTransactionId
       ? getCashTransactionsWithCache(siteId, undefined, userId).catch(() => ({ data: [] as any[] }))
@@ -172,8 +281,6 @@ async function validateExplicitLinks(params: {
       throw new Error('This cash transaction is already linked to another active account entry.');
     }
   }
-
-  const isCostEntry = entryKind === 'expense' || entryKind === 'material_purchase';
 
   if (linkedMaterialId) {
     const matMatch = materialsRes.data.find((m) => m.id === linkedMaterialId);
@@ -429,18 +536,6 @@ export async function getSiteAccountEntries(
   return result.data;
 }
 
-/**
- * Fetches a single `expenses`-backed Site Account entry as a UnifiedLedgerItem.
- */
-export async function getSiteAccountEntryById(
-  target: string | Pick<UnifiedLedgerItem, 'source' | 'sourceId'>,
-  userId?: string,
-): Promise<UnifiedLedgerItem | null> {
-  const id = assertEditableSiteAccountTarget(target);
-  const row = await getExpenseById(id, userId);
-  return row ? mapExpenseToLedgerItem(row) : null;
-}
-
 function toMaterialRow(item: MaterialItem, ownerId: string): MaterialRow {
   return {
     id: item.id,
@@ -542,21 +637,362 @@ export async function getSiteAccountLedger(params: {
   };
 }
 
+export interface SiteAccountLedgerCursor {
+  date: string;
+  sourcePriority: number;
+  sourceId: string;
+}
+
+export interface SiteAccountLedgerPageResult {
+  siteId: string;
+  entries: UnifiedLedgerItem[];
+  nextCursor: SiteAccountLedgerCursor | null;
+  hasMore: boolean;
+  matchingCount: number;
+  filteredSummary: FilteredLedgerSummary;
+  summary: SiteAccountSummary | null;
+  settlements: WeeklyLabourSettlementRow[];
+  allocatedAdvanceIds: string[];
+  isCached: boolean;
+  isPartialCache: boolean;
+  cachedAt: string | null;
+  usedServerPagination: boolean;
+}
+
+const SOURCE_PRIORITY_BY_SOURCE: Record<UnifiedLedgerSource, number> = {
+  expenses: 1,
+  site_cash_transactions: 2,
+  materials: 3,
+  site_labor_daily: 4,
+};
+
+export function buildLedgerCursorFromItem(
+  item: UnifiedLedgerItem & { sourcePriority?: number },
+): SiteAccountLedgerCursor {
+  return {
+    date: item.date,
+    sourcePriority:
+      typeof item.sourcePriority === 'number'
+        ? item.sourcePriority
+        : SOURCE_PRIORITY_BY_SOURCE[item.source] ?? 1,
+    sourceId: item.sourceId,
+  };
+}
+
+async function hasPendingLocalMutationsForSite(userId: string | undefined, siteId: string): Promise<boolean> {
+  if (!userId) return false;
+  try {
+    const queue = await offlineQueue.getQueue(userId);
+    return queue.some(
+      (op) =>
+        (op.status === 'pending' || op.status === 'syncing') &&
+        (op.entity_type === 'expenses' ||
+          op.entity_type === 'materials' ||
+          op.entity_type === 'site_cash' ||
+          op.entity_type === 'site_labor') &&
+        (op.payload?.site_id === siteId || op.parent_id === siteId),
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Fetches only the computed financial summary for a site.
+ * Cursor-paginated, server-filtered Site Account ledger retrieval.
+ * Falls back to full-cache `getSiteAccountLedger` when offline, when pending local
+ * mutations exist for the site, or when the server RPCs are unavailable.
  */
-export async function getSiteAccountSummary(params: {
+export async function getSiteAccountLedgerPage(params: {
   siteId: string;
   userId?: string;
+  searchQuery?: string;
+  transactionType?: LedgerTransactionTypeFilter;
+  dateRange?: LedgerDateRangeFilter;
+  customStartDate?: string | null;
+  customEndDate?: string | null;
+  cursor?: SiteAccountLedgerCursor | null;
+  limit?: number;
+  includeSummary?: boolean;
   forceRefresh?: boolean;
-}): Promise<SiteAccountSummaryResult> {
-  const ledger = await getSiteAccountLedger(params);
-  return {
-    siteId: ledger.siteId,
-    summary: ledger.summary,
-    isCached: ledger.isCached,
-    cachedAt: ledger.cachedAt,
-  };
+}): Promise<SiteAccountLedgerPageResult> {
+  const siteId = (params.siteId ?? '').trim();
+  if (!siteId) {
+    throw new Error('siteId is required to fetch site account ledger.');
+  }
+
+  const limit = Number.isFinite(params.limit) && (params.limit ?? 0) > 0 ? Math.min(100, Math.floor(params.limit!)) : 25;
+  const searchQuery = params.searchQuery?.trim() ?? '';
+  const transactionType: LedgerTransactionTypeFilter = params.transactionType ?? 'all';
+  const dateRange: LedgerDateRangeFilter = params.dateRange ?? 'all';
+  const customStartDate = params.customStartDate ?? null;
+  const customEndDate = params.customEndDate ?? null;
+  const includeSummary = params.includeSummary ?? !params.cursor;
+  const isConnected = networkStatus.getNetworkState().isConnected;
+  const rpcFn = (supabase as unknown as {
+    rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  }).rpc;
+
+  const hasPendingLocal = await hasPendingLocalMutationsForSite(params.userId, siteId);
+
+  if (isConnected && typeof rpcFn === 'function' && !hasPendingLocal) {
+    try {
+      const { startDate, endDate } = resolveLedgerDateRangeBounds(
+        dateRange,
+        customStartDate,
+        customEndDate,
+      );
+
+      const pagePromise = rpcFn.call(supabase, 'get_site_account_ledger_page', {
+        p_site_id: siteId,
+        p_search_query: searchQuery || null,
+        p_transaction_type: transactionType,
+        p_start_date: startDate,
+        p_end_date: endDate,
+        p_cursor_date: params.cursor?.date ?? null,
+        p_cursor_priority: params.cursor?.sourcePriority ?? null,
+        p_cursor_source_id: params.cursor?.sourceId ?? null,
+        p_limit: limit,
+      });
+
+      const summaryPromise = includeSummary
+        ? rpcFn.call(supabase, 'get_site_account_summary', { p_site_id: siteId })
+        : Promise.resolve({ data: null, error: null });
+
+      const settlementsPromise = includeSummary
+        ? getWeeklyLabourSettlements(siteId, params.userId).catch(
+            () => [] as WeeklyLabourSettlementRow[],
+          )
+        : Promise.resolve([] as WeeklyLabourSettlementRow[]);
+
+      const [pageRes, summaryRes, settlements] = await Promise.all([
+        pagePromise,
+        summaryPromise,
+        settlementsPromise,
+      ]);
+
+      if (!pageRes.error && pageRes.data && typeof pageRes.data === 'object') {
+        const payload = pageRes.data as {
+          entries?: UnifiedLedgerItem[];
+          hasMore?: boolean;
+          matchingCount?: number;
+          filteredSummary?: FilteredLedgerSummary;
+        };
+        const entries = Array.isArray(payload.entries) ? payload.entries : [];
+        const hasMore = Boolean(payload.hasMore);
+        const matchingCount = Number(payload.matchingCount ?? entries.length);
+        const filteredSummary: FilteredLedgerSummary = payload.filteredSummary ?? {
+          matchingCount,
+          paymentIn: 0,
+          paymentOut: 0,
+          balance: 0,
+          expensesTotal: 0,
+          quantityTotalsByUnit: [],
+        };
+
+        let summary: SiteAccountSummary | null = null;
+        if (includeSummary) {
+          if (!summaryRes.error && summaryRes.data && typeof summaryRes.data === 'object') {
+            summary = summaryRes.data as SiteAccountSummary;
+          } else {
+            throw summaryRes.error || new Error('get_site_account_summary unavailable');
+          }
+        }
+
+        const deductedAdvanceMap = getSettledAdvanceDeductionsMap(settlements, siteId);
+        const allocatedAdvanceIds: string[] = [];
+        for (const [expenseId, deductedPaise] of deductedAdvanceMap.entries()) {
+          if (deductedPaise > 0) allocatedAdvanceIds.push(expenseId);
+        }
+
+        const lastItem = entries[entries.length - 1];
+        const nextCursor = hasMore && lastItem ? buildLedgerCursorFromItem(lastItem) : null;
+
+        // Cache page-1 unfiltered snapshot explicitly as partial_page (never overwrites full cache)
+        if (
+          params.userId &&
+          !params.cursor &&
+          !searchQuery &&
+          transactionType === 'all' &&
+          dateRange === 'all'
+        ) {
+          await offlineStorage.set(
+            params.userId,
+            `accounts_ledger_page1_${siteId}`,
+            { entries, filteredSummary, matchingCount, hasMore },
+            undefined,
+            { coverage: hasMore ? 'partial_page' : 'full', totalCount: matchingCount },
+          );
+          if (summary) {
+            await offlineStorage.set(params.userId, `accounts_summary_${siteId}`, summary);
+          }
+        }
+
+        return {
+          siteId,
+          entries,
+          nextCursor,
+          hasMore,
+          matchingCount,
+          filteredSummary,
+          summary,
+          settlements,
+          allocatedAdvanceIds,
+          isCached: false,
+          isPartialCache: false,
+          cachedAt: null,
+          usedServerPagination: true,
+        };
+      }
+    } catch {
+      // Fall back to full-ledger client path for older DBs or transient RPC failures
+    }
+  }
+
+  // Fallback path (offline, pending local mutations, or older DB without 028 RPCs)
+  try {
+    const full = await getSiteAccountLedger({
+      siteId,
+      userId: params.userId,
+      forceRefresh: params.forceRefresh,
+    });
+    const accountEntries = filterAccountsLedgerEntries(full.entries);
+    const filtered = filterSiteAccountLedgerEntries(accountEntries, {
+      query: searchQuery,
+      transactionType,
+      dateRange,
+      customStartDate,
+      customEndDate,
+    });
+    const filteredSummary = computeFilteredLedgerSummary(filtered);
+
+    let startIndex = 0;
+    if (params.cursor) {
+      const idx = filtered.findIndex(
+        (item) =>
+          item.date === params.cursor!.date &&
+          (SOURCE_PRIORITY_BY_SOURCE[item.source] ?? 1) === params.cursor!.sourcePriority &&
+          item.sourceId === params.cursor!.sourceId,
+      );
+      startIndex = idx >= 0 ? idx + 1 : 0;
+    }
+
+    const pageEntries = filtered.slice(startIndex, startIndex + limit);
+    const hasMore = startIndex + limit < filtered.length;
+    const lastItem = pageEntries[pageEntries.length - 1];
+
+    return {
+      siteId,
+      entries: pageEntries,
+      nextCursor: hasMore && lastItem ? buildLedgerCursorFromItem(lastItem) : null,
+      hasMore,
+      matchingCount: filtered.length,
+      filteredSummary,
+      summary: includeSummary ? full.summary : null,
+      settlements: full.settlements,
+      allocatedAdvanceIds: full.allocatedAdvanceIds,
+      isCached: full.isCached,
+      isPartialCache: false,
+      cachedAt: full.cachedAt,
+      usedServerPagination: false,
+    };
+  } catch (err) {
+    // Last-resort offline partial-page fallback (explicitly marked partial_page)
+    if (params.userId && !params.cursor) {
+      const [pageCache, summaryCache] = await Promise.all([
+        offlineStorage.get<{
+          entries: UnifiedLedgerItem[];
+          filteredSummary: FilteredLedgerSummary;
+          matchingCount: number;
+          hasMore: boolean;
+        }>(params.userId, `accounts_ledger_page1_${siteId}`),
+        offlineStorage.get<SiteAccountSummary>(params.userId, `accounts_summary_${siteId}`),
+      ]);
+      if (pageCache?.data) {
+        const filtered = filterSiteAccountLedgerEntries(pageCache.data.entries, {
+          query: searchQuery,
+          transactionType,
+          dateRange,
+          customStartDate,
+          customEndDate,
+        });
+        const filteredSummary = computeFilteredLedgerSummary(filtered);
+        return {
+          siteId,
+          entries: filtered,
+          nextCursor: null,
+          hasMore: false,
+          matchingCount: filtered.length,
+          filteredSummary,
+          summary: summaryCache?.data ?? null,
+          settlements: [],
+          allocatedAdvanceIds: [],
+          isCached: true,
+          isPartialCache: pageCache.coverage === 'partial_page' || Boolean(pageCache.data.hasMore),
+          cachedAt: pageCache.cachedAt,
+          usedServerPagination: false,
+        };
+      }
+    }
+    throw err;
+  }
+}
+
+/**
+ * Fetches the complete matching Site Account ledger for export independently of screen pagination.
+ */
+export async function fetchAllSiteAccountLedgerForExport(params: {
+  siteId: string;
+  userId?: string;
+  searchQuery?: string;
+  transactionType?: LedgerTransactionTypeFilter;
+  dateRange?: LedgerDateRangeFilter;
+  customStartDate?: string | null;
+  customEndDate?: string | null;
+  maxRows?: number;
+}): Promise<{ entries: UnifiedLedgerItem[]; summary: SiteAccountSummary; totalCount: number }> {
+  const pageSize = 100;
+  const maxRows = params.maxRows ?? 50_000;
+  const collected: UnifiedLedgerItem[] = [];
+  let cursor: SiteAccountLedgerCursor | null = null;
+  let summary: SiteAccountSummary | null = null;
+  let totalCount = 0;
+
+  while (true) {
+    const page = await getSiteAccountLedgerPage({
+      siteId: params.siteId,
+      userId: params.userId,
+      searchQuery: params.searchQuery,
+      transactionType: params.transactionType,
+      dateRange: params.dateRange,
+      customStartDate: params.customStartDate,
+      customEndDate: params.customEndDate,
+      cursor,
+      limit: pageSize,
+      includeSummary: summary === null,
+    });
+    if (summary === null && page.summary) {
+      summary = page.summary;
+    }
+    totalCount = page.matchingCount;
+    collected.push(...page.entries);
+
+    if (collected.length >= maxRows && page.hasMore) {
+      throw new Error(
+        `Export exceeds the maximum supported limit of ${maxRows.toLocaleString()} records (${totalCount.toLocaleString()} matched). Please narrow your date range or filters and try again.`,
+      );
+    }
+    if (!page.hasMore || !page.nextCursor) {
+      break;
+    }
+    cursor = page.nextCursor;
+  }
+
+  if (!summary) {
+    const full = await getSiteAccountLedger({ siteId: params.siteId, userId: params.userId });
+    summary = full.summary;
+  }
+
+  return { entries: collected, summary, totalCount };
 }
 
 export type { UnifiedLedgerSource, UnifiedLedgerItem, SiteAccountSummary };
