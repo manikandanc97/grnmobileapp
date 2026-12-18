@@ -64,6 +64,8 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SelectField, type SelectOption } from '@/components/ui/SelectField';
 import { TextField } from '@/components/ui/TextField';
 import { ExpenseFormSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
+import { HelpInfoButton } from '@/components/help/HelpInfoButton';
+import type { HelpCalculationData } from '@/types/help';
 
 export interface SiteQuickExpenseModalProps {
   visible: boolean;
@@ -691,7 +693,41 @@ function SiteQuickExpenseModalContent({
                 paddingBottom: isKeyboardVisible ? Spacing.xl : Spacing.sm,
               }}
             >
-              <FormField label="Entry Type" className="mb-0">
+              <View className="gap-xs">
+                <View className="flex-row items-center justify-between">
+                  <Text variant="default" className="text-form-label text-heading">
+                    Entry Type
+                  </Text>
+                  <HelpInfoButton
+                    helpId="expense.add_entry"
+                    calculation={
+                      !isLabourAdvance && entryMode === 'quantity_rate'
+                        ? ({
+                            heading: 'Automatic Amount Calculation',
+                            formula: 'Calculated Total = Quantity × Rate',
+                            rows: [
+                              {
+                                label: 'Quantity',
+                                value: `${quantity.trim() || '0'}${unit.trim() ? ` ${unit.trim()}` : ''}`,
+                              },
+                              {
+                                label: 'Rate',
+                                value: formatCurrency(parseFloat(rate) || 0),
+                                operator: '×',
+                              },
+                              {
+                                label: 'Calculated Total',
+                                value: formatCurrency(computedAmount ?? 0),
+                                operator: '=',
+                                isResult: true,
+                              },
+                            ],
+                          } satisfies HelpCalculationData)
+                        : null
+                    }
+                    accessibilityLabel="Help for Expense Entry Type and Modes"
+                  />
+                </View>
                 <SegmentedControl<QuickExpenseEntryKind>
                   variant="subtle"
                   disabled={saving}
@@ -737,7 +773,7 @@ function SiteQuickExpenseModalContent({
                     },
                   ]}
                 />
-              </FormField>
+              </View>
 
               {isLabourAdvance ? (
                 <FormField

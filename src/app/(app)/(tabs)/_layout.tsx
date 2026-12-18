@@ -1,7 +1,14 @@
 import { Radius, IconSizes, IconStrokeWidths, Spacing } from '@/constants/theme';
-import React, { useMemo } from 'react';
+import { MotionDurations, MotionScales, MotionEasings } from '@/constants/motion';
+import React, { useEffect, useMemo } from 'react';
 import { Tabs } from 'expo-router';
 import { View, Text, StyleSheet, Platform } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import type { LucideIcon } from 'lucide-react-native';
 import { AppIcons } from '@/constants/icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,32 +25,78 @@ import {
 } from '@/lib/navigationHistory';
 import { resetExitAttempt } from '@/lib/doubleBackExit';
 
+function TabIconPill({
+  focused,
+  isAvatar = false,
+  children,
+}: {
+  focused: boolean;
+  isAvatar?: boolean;
+  children: React.ReactNode;
+}) {
+  const theme = useTheme();
+  const reducedMotion = useReducedMotion();
+  const progress = useSharedValue(focused ? 1 : 0);
+
+  useEffect(() => {
+    const duration = reducedMotion ? MotionDurations.reducedMotion : MotionDurations.tabIndicator;
+    progress.value = withTiming(focused ? 1 : 0, {
+      duration,
+      easing: MotionEasings.standard,
+    });
+  }, [focused, reducedMotion, progress]);
+
+  const pillAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [
+      {
+        scaleX: MotionScales.tabPillInactive + (1 - MotionScales.tabPillInactive) * progress.value,
+      },
+    ],
+  }));
+
+  return (
+    <View style={[styles.iconPill, isAvatar && styles.avatarIconPill]}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          styles.iconPillBackdrop,
+          { backgroundColor: theme.selectedBg },
+          pillAnimatedStyle,
+        ]}
+      />
+      {children}
+    </View>
+  );
+}
+
 function TabIcon({ focused, IconComponent }: { focused: boolean; IconComponent: LucideIcon }) {
   const theme = useTheme();
   return (
-    <View style={[styles.iconPill, focused && { backgroundColor: theme.selectedBg }]}>
+    <TabIconPill focused={focused}>
       <IconComponent
         size={IconSizes.lg}
         color={focused ? theme.brand : theme.textSecondary}
         strokeWidth={IconStrokeWidths.regular}
       />
-    </View>
+    </TabIconPill>
   );
 }
 
-function ProfileTabIcon({ focused }: { focused: boolean }) {
+function ProfileTabIcon({
+  focused,
+  avatarUrl,
+  initials,
+}: {
+  focused: boolean;
+  avatarUrl: string | null;
+  initials: string;
+}) {
   const theme = useTheme();
-  const { session } = useAuth();
-  const { initials, avatarUrl } = getUserDisplayProfile(session?.user);
 
   return (
-    <View
-      style={[
-        styles.iconPill,
-        styles.avatarIconPill,
-        focused && { backgroundColor: theme.selectedBg },
-      ]}
-    >
+    <TabIconPill focused={focused} isAvatar>
       <UserAvatar
         avatarUrl={avatarUrl}
         initials={initials}
@@ -51,12 +104,17 @@ function ProfileTabIcon({ focused }: { focused: boolean }) {
         borderColor={focused ? theme.primary : theme.borderStrong}
         initialsColor={focused ? theme.primary : theme.brand}
       />
-    </View>
+    </TabIconPill>
   );
 }
 
 export default function TabsLayout() {
   const theme = useTheme();
+  const { session } = useAuth();
+  const { initials, avatarUrl } = useMemo(
+    () => getUserDisplayProfile(session?.user),
+    [session?.user],
+  );
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, Platform.OS === 'ios' ? 16 : 8);
 
@@ -145,7 +203,9 @@ export default function TabsLayout() {
         })}
         options={{
           title: 'Profile',
-          tabBarIcon: ({ focused }) => <ProfileTabIcon focused={focused} />,
+          tabBarIcon: ({ focused }) => (
+            <ProfileTabIcon focused={focused} avatarUrl={avatarUrl} initials={initials} />
+          ),
         }}
       />
     </Tabs>
@@ -160,6 +220,10 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: Radius.full,
     backgroundColor: 'transparent',
+    overflow: 'hidden',
+  },
+  iconPillBackdrop: {
+    borderRadius: Radius.full,
   },
   avatarIconPill: {
     paddingVertical: 2,

@@ -371,4 +371,27 @@ export const AuthTokens = {
   subtitleMaxWidth: 300,
 } as const;
 
+export const TooltipTokens = {
+  headerBg: '#347C87',
+  headerText: '#FFFFFF',
+  headerCloseBg: 'rgba(255, 255, 255, 0.18)',
+  headerDivider: '#2C6A74',
+  bodyBg: '#E3F0EF',
+  bodyText: '#2A555C',
+  calcBg: '#FFFFFF',
+  calcHeading: BrandColors.primary,
+  calcLabel: '#365C63',
+  calcValue: BrandColors.text,
+  calcResult: BrandColors.primary,
+  calcDivider: '#D4E4E2',
+  actionBg: '#347C87',
+  actionText: '#FFFFFF',
+  borderColor: '#9AC0C5',
+  shadowColor: '#0B3A42',
+  shadowOffset: { width: 0, height: 8 },
+  shadowOpacity: 0.22,
+  shadowRadius: 18,
+  elevation: 10,
+} as const;
+
 export const MaxContentWidth = 800;

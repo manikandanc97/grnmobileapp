@@ -5,7 +5,6 @@ import {
   FlatList,
   RefreshControl,
   Platform,
-  ActivityIndicator,
   Text,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -29,7 +28,7 @@ import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { SearchBar } from '@/components/ui/SearchBar';
-import { ExpensesListSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
+import { ExpenseCardSkeleton, ExpensesListSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
@@ -432,8 +431,8 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
             onEndReachedThreshold={0.4}
             ListFooterComponent={
               loadingMore ? (
-                <View style={{ paddingVertical: Spacing.md, alignItems: 'center' }}>
-                  <ActivityIndicator size="small" color={Colors.light.primary} />
+                <View style={{ paddingVertical: Spacing.sm, gap: Spacing.sm }}>
+                  <ExpenseCardSkeleton />
                 </View>
               ) : loadMoreError ? (
                 <View style={{ paddingVertical: Spacing.md, alignItems: 'center', gap: Spacing.sm }}>

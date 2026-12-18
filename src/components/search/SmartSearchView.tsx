@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/Button';
 import { BottomActionBar } from '@/components/ui/BottomActionBar';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Money } from '@/components/ui/Money';
+import { SkeletonBlock, SkeletonText } from '@/components/ui/LoadingSkeleton';
 import { SearchResultsSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -53,8 +54,10 @@ import { dataSync } from '@/lib/dataSync';
 import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
 import { useTheme } from '@/hooks/use-theme';
-import { IconSizes } from '@/constants/theme';
+import { IconSizes, Radius } from '@/constants/theme';
 import { cn } from '@/lib/utils';
+import { HelpInfoButton } from '@/components/help/HelpInfoButton';
+import type { HelpCalculationData } from '@/types/help';
 
 const PAGE_SIZE = 20;
 
@@ -551,14 +554,59 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
 
         <BottomActionBar aboveTabBar className="items-center justify-between">
           <View className="flex-1 min-w-0">
-            <Money
-              amount={searchResult.totalAmount}
-              className="text-financial-large font-bold text-brand"
-            />
-            <Text className="text-caption text-foreground-secondary" numberOfLines={1}>
-              Total · {searchResult.matchingCount}{' '}
-              {searchResult.matchingCount === 1 ? 'entry' : 'entries'}
-            </Text>
+            {loading && !refreshing ? (
+              <View className="gap-1.5">
+                <SkeletonBlock width={120} height={24} borderRadius={Radius.xs} />
+                <SkeletonText width={96} height={12} />
+              </View>
+            ) : (
+              <>
+                <Money
+                  amount={searchResult.totalAmount}
+                  className="text-financial-large font-bold text-brand"
+                />
+                <View className="flex-row items-center gap-xs">
+                  <Text className="text-caption text-foreground-secondary shrink" numberOfLines={1}>
+                    Total · {searchResult.matchingCount}{' '}
+                    {searchResult.matchingCount === 1 ? 'entry' : 'entries'}
+                  </Text>
+                  <HelpInfoButton
+                    helpId="reports.filters_and_export"
+                    calculation={
+                      {
+                        heading: 'Filtered Report Scope',
+                        formula: 'Filtered Total = Sum of matching entries',
+                        rows: [
+                          {
+                            label: 'Site Scope',
+                            value:
+                              selectedSiteId === 'all'
+                                ? 'All Sites'
+                                : sites.find((s) => s.id === selectedSiteId)?.name ?? 'Selected Site',
+                          },
+                          {
+                            label: 'Period',
+                            value:
+                              PERIOD_OPTIONS.find((p) => p.key === period)?.label ?? 'All Time',
+                          },
+                          {
+                            label: 'Matching Records',
+                            value: String(searchResult.matchingCount),
+                          },
+                          {
+                            label: 'Filtered Total',
+                            value: formatCurrency(searchResult.totalAmount),
+                            operator: '=',
+                            isResult: true,
+                          },
+                        ],
+                      } satisfies HelpCalculationData
+                    }
+                    accessibilityLabel="Help for Reports totals and export scope"
+                  />
+                </View>
+              </>
+            )}
           </View>
           <Button
             title="Export"
@@ -628,6 +676,9 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
             {searchResult.matchingCount}{' '}
             {searchResult.matchingCount === 1 ? 'entry' : 'entries'} • Total:{' '}
             {formatCurrency(searchResult.totalAmount)}
+          </Text>
+          <Text variant="muted" className="text-center text-foreground-secondary -mt-xs">
+            Includes only records matching your active search and filters.
           </Text>
           <View className="flex-row gap-sm">
             <Button

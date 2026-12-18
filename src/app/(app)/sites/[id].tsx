@@ -309,7 +309,7 @@ export default function SiteDetailsScreen() {
   if (loading && !site) {
     return (
       <ScreenWrapper>
-        <ScreenHeader title="Site Details" subtitle="Loading project..." showBack onBack={handleBack} />
+        <ScreenHeader title="Site Details" showBack onBack={handleBack} />
         {renderTabBar()}
         <ScrollView showsVerticalScrollIndicator={false} contentContainerClassName="px-screen-x pt-md pb-xl">
           <SiteDetailsSkeleton activeTab={activeTab} />
@@ -551,84 +551,83 @@ export default function SiteDetailsScreen() {
               }}
               onReverseSettlement={setSettlementToReverse}
             />
+            {accountsSubTab === 'all' && site.status !== 'Completed' && (
+              <BottomActionBar>
+                <Button
+                  title="Receive Money"
+                  variant="outline"
+                  onPress={() =>
+                    setReceiptModalState({ visible: true, mode: 'create' })
+                  }
+                  icon={<AppIcon name="cashIn" size={IconSizes.sm} tone="success" />}
+                  className="flex-1 bg-success-bg border-success"
+                  textClassName="text-success"
+                />
+                <Button
+                  title="Add Expense"
+                  variant="destructive"
+                  onPress={() =>
+                    setExpenseModalState({ visible: true, mode: 'create' })
+                  }
+                  icon={<AppIcon name="cashOut" size={IconSizes.sm} tone="onPrimary" />}
+                  className="flex-1"
+                />
+              </BottomActionBar>
+            )}
+            {accountsSubTab === 'weekly' && (
+              <BottomActionBar>
+                <Button
+                  title="Export Weekly Report"
+                  disabled={!canExportWeekly}
+                  onPress={() => setWeeklyExportSheetVisible(true)}
+                  icon={<AppIcon name="exportPdf" size={IconSizes.sm} tone="onPrimary" />}
+                  className="flex-1"
+                />
+              </BottomActionBar>
+            )}
           </View>
 
-          <ScrollView
-            style={{ width: pagerWidth }}
-            showsVerticalScrollIndicator={false}
-            contentContainerClassName="px-screen-x pt-md pb-xl"
-            nestedScrollEnabled
-            keyboardShouldPersistTaps="handled"
-          >
-            <SiteLabourTab
-              selectedDate={selectedDate}
-              labor={labor}
-              laborLoading={laborLoading}
-              history={laborHistory}
-              historyLoading={laborHistoryLoading}
-              isSiteReadOnly={site.status === 'Completed'}
-              cachedRecentRates={labourState.cachedRecentRates}
-              todayWorkersCount={dailyMetrics.todayWorkersCount}
-              todayLaborCost={dailyMetrics.todayLaborCost}
-              onChangeDate={changeDate}
-              onSelectDate={(d) => {
-                setSelectedDate(d);
-                labourState.setIsEditingAttendance(false);
-              }}
-              onOpenDatePicker={() => setShowDatePickerModal(true)}
-              onOpenAddModal={() => labourState.handleOpenLabourModal()}
-              onRequestDeleteLabor={labourState.setLaborToDelete}
-            />
-          </ScrollView>
+          <View className="flex-1" style={{ width: pagerWidth }}>
+            <ScrollView
+              className="flex-1"
+              showsVerticalScrollIndicator={false}
+              contentContainerClassName="px-screen-x pt-md pb-xl"
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+            >
+              <SiteLabourTab
+                selectedDate={selectedDate}
+                labor={labor}
+                laborLoading={laborLoading}
+                history={laborHistory}
+                historyLoading={laborHistoryLoading}
+                isSiteReadOnly={site.status === 'Completed'}
+                cachedRecentRates={labourState.cachedRecentRates}
+                todayWorkersCount={dailyMetrics.todayWorkersCount}
+                todayLaborCost={dailyMetrics.todayLaborCost}
+                onChangeDate={changeDate}
+                onSelectDate={(d) => {
+                  setSelectedDate(d);
+                  labourState.setIsEditingAttendance(false);
+                }}
+                onOpenDatePicker={() => setShowDatePickerModal(true)}
+                onOpenAddModal={() => labourState.handleOpenLabourModal()}
+                onRequestDeleteLabor={labourState.setLaborToDelete}
+              />
+            </ScrollView>
+            {site.status !== 'Completed' && (
+              <BottomActionBar>
+                <Button
+                  title="Add Attendance"
+                  onPress={() => labourState.handleOpenLabourModal()}
+                  icon={<AppIcon name="add" size={IconSizes.sm} tone="onPrimary" />}
+                  className="flex-1"
+                />
+              </BottomActionBar>
+            )}
+          </View>
         </Animated.ScrollView>
       </View>
-
-      {activeTab === 'labor' && site.status !== 'Completed' && (
-        <BottomActionBar>
-          <Button
-            title="Add Attendance"
-            onPress={() => labourState.handleOpenLabourModal()}
-            icon={<AppIcon name="add" size={IconSizes.sm} tone="onPrimary" />}
-            className="flex-1"
-          />
-        </BottomActionBar>
-      )}
-
-      {activeTab === 'accounts' && accountsSubTab === 'all' && site.status !== 'Completed' && (
-        <BottomActionBar>
-          <Button
-            title="Receive Money"
-            variant="outline"
-            onPress={() =>
-              setReceiptModalState({ visible: true, mode: 'create' })
-            }
-            icon={<AppIcon name="cashIn" size={IconSizes.sm} tone="success" />}
-            className="flex-1 bg-success-bg border-success"
-            textClassName="text-success"
-          />
-          <Button
-            title="Add Expense"
-            variant="destructive"
-            onPress={() =>
-              setExpenseModalState({ visible: true, mode: 'create' })
-            }
-            icon={<AppIcon name="cashOut" size={IconSizes.sm} tone="onPrimary" />}
-            className="flex-1"
-          />
-        </BottomActionBar>
-      )}
-
-      {activeTab === 'accounts' && accountsSubTab === 'weekly' && (
-        <BottomActionBar>
-          <Button
-            title="Export Weekly Report"
-            disabled={!canExportWeekly}
-            onPress={() => setWeeklyExportSheetVisible(true)}
-            icon={<AppIcon name="exportPdf" size={IconSizes.sm} tone="onPrimary" />}
-            className="flex-1"
-          />
-        </BottomActionBar>
-      )}
 
       <SiteRatesModal
         visible={labourState.showRatesModal}

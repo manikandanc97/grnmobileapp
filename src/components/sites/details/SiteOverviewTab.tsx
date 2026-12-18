@@ -3,9 +3,11 @@ import { View, Pressable } from 'react-native';
 import { router } from 'expo-router';
 import { safePush } from '@/lib/navigationHistory';
 import { AppIcon } from '@/components/ui/AppIcon';
-import { ButtonTokens, IconSizes } from '@/constants/theme';
+import { ButtonTokens, IconSizes, Radius } from '@/constants/theme';
 import { SiteItem } from '@/types/dashboard';
-import { BudgetSummary, getFinancialToneClass } from '@/lib/finance';
+import { BudgetSummary, formatCurrency, getFinancialToneClass } from '@/lib/finance';
+import { HelpInfoButton } from '@/components/help/HelpInfoButton';
+import type { HelpCalculationData } from '@/types/help';
 import { SiteCoverPhoto } from '@/components/sites/SiteCoverPhoto';
 import { SiteSpendingChart } from '@/components/sites/SiteSpendingChart';
 import { Card } from '@/components/primitives/card';
@@ -13,6 +15,7 @@ import { Text } from '@/components/primitives/text';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Money } from '@/components/ui/Money';
+import { SkeletonBlock } from '@/components/ui/LoadingSkeleton';
 import { SiteSpendingChartSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
@@ -128,7 +131,49 @@ export function SiteOverviewTab({
 
       {(budgetSummary || budgetLoading) && (
         <View className="mb-sm">
-          <SectionHeader title="Project Budget" className="mb-sm" />
+          <SectionHeader
+            title="Project Budget"
+            className="mb-sm"
+            rightElement={
+              <HelpInfoButton
+                helpId="site.overview_budget"
+                calculation={
+                  budgetSummary
+                    ? ({
+                        heading: 'Site Budget & Cost Breakdown',
+                        formula: 'Remaining = Total Budget − Total Spent',
+                        rows: [
+                          { label: 'Total Budget', value: formatCurrency(budgetSummary.totalBudget) },
+                          {
+                            label: 'Materials',
+                            value: formatCurrency(budgetSummary.materialCost),
+                            operator: '−',
+                          },
+                          {
+                            label: 'Labour',
+                            value: formatCurrency(budgetSummary.laborCost),
+                            operator: '−',
+                          },
+                          {
+                            label: 'Expenses',
+                            value: formatCurrency(budgetSummary.expenseCost),
+                            operator: '−',
+                          },
+                          {
+                            label: 'Remaining',
+                            value: formatCurrency(budgetSummary.remainingBudget),
+                            operator: '=',
+                            isResult: true,
+                          },
+                        ],
+                        note: `${budgetSummary.usagePercent.toFixed(1)}% used • Status: ${budgetSummary.status}`,
+                      } satisfies HelpCalculationData)
+                    : null
+                }
+                accessibilityLabel="Help for Project Budget"
+              />
+            }
+          />
           <Card className="p-smd gap-0">
             <View className="flex-row justify-between mb-sm">
               <View className="flex-1">
@@ -148,7 +193,9 @@ export function SiteOverviewTab({
                 <Text className="text-caption font-semibold text-foreground-secondary mb-xs">
                   Remaining
                 </Text>
-                {budgetLoading || !budgetSummary ? (
+                {budgetLoading ? (
+                  <SkeletonBlock width={112} height={22} borderRadius={Radius.xs} />
+                ) : !budgetSummary ? (
                   <Text className="text-section-title font-bold text-success">—</Text>
                 ) : (
                   <Money

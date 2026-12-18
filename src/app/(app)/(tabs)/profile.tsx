@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import Constants from 'expo-constants';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { safePush } from '@/lib/navigationHistory';
+import { HelpInfoButton } from '@/components/help/HelpInfoButton';
+import type { HelpCalculationData } from '@/types/help';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
@@ -31,6 +34,7 @@ import { ButtonTokens, IconSizes, Typography } from '@/constants/theme';
 type ProfileView = 'menu' | 'edit' | 'sync' | 'about';
 
 export default function ProfileScreen() {
+  const router = useRouter();
   const theme = useTheme();
   const { session, signOut } = useAuth();
   const { isOffline } = useNetworkStatus();
@@ -336,6 +340,13 @@ export default function ProfileScreen() {
             {/* Application Section */}
             <SettingsGroup title="Application">
               <SettingsRow
+                icon={<AppIcon name="guide" size={IconSizes.sm} tone="brand" />}
+                iconBgColor={theme.brandBg}
+                title="App Guide"
+                subtitle="Help, formulas & workflows"
+                onPress={() => safePush(router, '/(app)/more/app-guide')}
+              />
+              <SettingsRow
                 icon={<AppIcon name="sync" size={IconSizes.sm} tone="brand" />}
                 iconBgColor={theme.brandBg}
                 title="Data Synchronization"
@@ -441,15 +452,43 @@ export default function ProfileScreen() {
                   <AppIcon name="success" size={IconSizes.md} tone="success" />
                 )}
                 <View className="flex-1 min-w-0">
-                  <Text variant="large" className="text-heading">
-                    {isOffline
-                      ? 'Device is Offline'
-                      : failedCount > 0
-                        ? `${failedCount} change${failedCount === 1 ? '' : 's'} failed to sync`
-                        : pendingCount > 0
-                          ? `${pendingCount} pending change${pendingCount === 1 ? '' : 's'}`
-                          : 'All Data Synchronized'}
-                  </Text>
+                  <View className="flex-row items-center justify-between gap-xs">
+                    <Text variant="large" className="text-heading flex-1 min-w-0">
+                      {isOffline
+                        ? 'Device is Offline'
+                        : failedCount > 0
+                          ? `${failedCount} change${failedCount === 1 ? '' : 's'} failed to sync`
+                          : pendingCount > 0
+                            ? `${pendingCount} pending change${pendingCount === 1 ? '' : 's'}`
+                            : 'All Data Synchronized'}
+                    </Text>
+                    <HelpInfoButton
+                      helpId="sync.offline_and_queue"
+                      calculation={
+                        {
+                          heading: 'Sync Queue Status',
+                          formula: 'Total Queued = Pending + Failed',
+                          rows: [
+                            { label: 'Network', value: isOffline ? 'Offline' : 'Online' },
+                            { label: 'Pending Changes', value: String(pendingCount) },
+                            { label: 'Failed Changes', value: String(failedCount) },
+                            {
+                              label: 'Sync State',
+                              value:
+                                failedCount > 0
+                                  ? 'Needs Retry'
+                                  : pendingCount > 0
+                                    ? 'Pending Sync'
+                                    : 'All Synced',
+                              operator: '=',
+                              isResult: true,
+                            },
+                          ],
+                        } satisfies HelpCalculationData
+                      }
+                      accessibilityLabel="Help for Data Synchronization"
+                    />
+                  </View>
                   <Text variant="muted" className="text-foreground-secondary mt-0.5">
                     {isOffline
                       ? 'Changes are queued locally and will sync when online.'

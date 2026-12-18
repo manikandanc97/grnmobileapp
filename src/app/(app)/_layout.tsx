@@ -10,12 +10,24 @@ export const unstable_settings = {
   anchor: '(tabs)',
 };
 
+function RouteVisitTracker({ active }: { active: boolean }) {
+  const pathname = usePathname();
+  const searchParams = useGlobalSearchParams();
+
+  useEffect(() => {
+    resetExitAttempt({ dismissToast: true });
+    if (active && pathname) {
+      recordRouteVisit(pathname, searchParams as Record<string, unknown>);
+    }
+  }, [active, pathname, searchParams]);
+
+  return null;
+}
+
 export default function AppLayout() {
   const theme = useTheme();
   const { session, loading } = useAuth();
   const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useGlobalSearchParams();
   const currentUserId = session?.user?.id ?? null;
   const prevUserIdRef = useRef<string | null>(currentUserId);
 
@@ -32,23 +44,18 @@ export default function AppLayout() {
     }
   }, [session, currentUserId, loading, router]);
 
-  useEffect(() => {
-    resetExitAttempt({ dismissToast: true });
-    if (session && pathname) {
-      recordRouteVisit(pathname, searchParams as Record<string, unknown>);
-    }
-  }, [session, pathname, searchParams]);
-
   if (loading || !session) return <StartupScreen />;
 
   return (
-    <Stack
-      key={session.user.id}
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: theme.background },
-      }}
-    >
+    <>
+      <RouteVisitTracker active={Boolean(session)} />
+      <Stack
+        key={session.user.id}
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: theme.background },
+        }}
+      >
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
 
       <Stack.Screen name="sites/[id]" options={{ presentation: 'card' }} />
@@ -61,6 +68,8 @@ export default function AppLayout() {
       <Stack.Screen name="reports/preview" options={{ presentation: 'card' }} />
 
       <Stack.Screen name="more/notifications" options={{ presentation: 'card', gestureEnabled: false }} />
-    </Stack>
+      <Stack.Screen name="more/app-guide" options={{ presentation: 'card' }} />
+      </Stack>
+    </>
   );
 }

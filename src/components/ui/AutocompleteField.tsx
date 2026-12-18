@@ -1,9 +1,12 @@
 import React, { ComponentRef, forwardRef, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, TextInput, View } from 'react-native';
+import { Pressable, TextInput, View } from 'react-native';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { Text } from '@/components/primitives/text';
 import { useFormContext } from '@/components/ui/KeyboardAwareForm';
+import { SkeletonBlock, SkeletonText } from '@/components/ui/LoadingSkeleton';
 import { TextField, type TextFieldProps } from '@/components/ui/TextField';
-import { useTheme } from '@/hooks/use-theme';
+import { MotionDurations } from '@/constants/motion';
+import { Radius } from '@/constants/theme';
 import type { RankedSuggestion } from '@/lib/expenseSuggestions';
 import { useModalFocusScopeActive } from '@/lib/inputFocusManager';
 import { cn } from '@/lib/utils';
@@ -36,7 +39,7 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
     },
     ref,
   ) {
-    const theme = useTheme();
+    const reducedMotion = useReducedMotion();
     const [isOpen, setIsOpen] = useState(false);
     const [isFocused, setIsFocused] = useState(false);
     const isFocusedRef = useRef(false);
@@ -136,7 +139,12 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
         />
 
         {showSuggestions ? (
-          <View
+          <Animated.View
+            entering={
+              reducedMotion
+                ? undefined
+                : FadeIn.duration(MotionDurations.contentFade)
+            }
             className="mt-xs max-h-55 bg-surface border border-border-strong rounded-md overflow-hidden shadow-md"
             accessibilityRole="list"
           >
@@ -193,17 +201,23 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
                 </Pressable>
               );
             })}
-          </View>
+          </Animated.View>
         ) : null}
 
         {showLoading ? (
           <View className="mt-xs bg-surface border border-border-strong rounded-md overflow-hidden shadow-md">
-            <View className="flex-row items-center gap-sm px-md py-smd">
-              <ActivityIndicator size="small" color={theme.brand} />
-              <Text variant="muted" className="flex-1 text-muted">
-                Loading suggestions...
-              </Text>
-            </View>
+            {[0, 1].map((idx) => (
+              <View
+                key={idx}
+                className={cn(
+                  'flex-row items-center justify-between gap-sm px-md py-smd',
+                  idx === 0 && 'border-b border-border-subtle',
+                )}
+              >
+                <SkeletonText width="58%" height={14} />
+                <SkeletonBlock width={64} height={20} borderRadius={Radius.full} tone="muted" />
+              </View>
+            ))}
           </View>
         ) : null}
 

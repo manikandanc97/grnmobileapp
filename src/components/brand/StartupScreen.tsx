@@ -1,20 +1,25 @@
 import React from 'react';
-import { View, Text, ActivityIndicator, StyleSheet, Image } from 'react-native';
-import { Colors, Shadows, Spacing } from '@/constants/theme';
+import { View, StyleSheet, Image } from 'react-native';
+import { SkeletonBlock } from '@/components/ui/LoadingSkeleton';
+import { Colors, Radius, Shadows, Spacing } from '@/constants/theme';
 import { GRN_LOGO_BASE64 } from '@/constants/logoDataUri';
 
 export function StartupScreen() {
   return (
-    <View style={styles.screen}>
+    <View
+      style={styles.screen}
+      accessibilityRole="progressbar"
+      accessibilityLabel="Restoring session"
+    >
       <Image
         source={{ uri: GRN_LOGO_BASE64 }}
         style={styles.logo}
         resizeMode="cover"
         accessibilityLabel="GRN Constructions"
       />
-      <View style={styles.loading}>
-        <ActivityIndicator size="small" color={Colors.light.brand} />
-        <Text style={styles.text}>Getting ready…</Text>
+      <View style={styles.skeletonBar}>
+        <SkeletonBlock width={140} height={8} borderRadius={Radius.full} tone="strong" />
+        <SkeletonBlock width={96} height={8} borderRadius={Radius.full} />
       </View>
     </View>
   );
@@ -35,16 +40,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...Shadows.md,
   },
-  loading: {
-    flexDirection: 'row',
+  skeletonBar: {
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     marginTop: 36,
-  },
-  text: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: Colors.light.textSecondary,
-    letterSpacing: 0.2,
   },
 });

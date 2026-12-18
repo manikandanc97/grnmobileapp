@@ -194,7 +194,9 @@ export function SiteDetailsDialogs({
             accountEntryToDelete
               ? accountEntryToDelete.source === 'site_labor_daily'
                 ? `Are you sure you want to delete the entire day's labour attendance for ${formatDateDisplay(accountEntryToDelete.date)} (${formatCurrency(accountEntryToDelete.amount)})? This will permanently remove all worker counts and wages recorded for this date.`
-                : `Are you sure you want to delete "${accountEntryToDelete.description}" (${formatCurrency(accountEntryToDelete.amount)})?`
+                : accountEntryToDelete.entryKind === 'labour_settlement'
+                  ? `Delete "${accountEntryToDelete.description}" (${formatCurrency(accountEntryToDelete.amount)})?\n\nThis removes only the app payment record—restoring the unpaid Weekly Salary obligation and recalculating Total Expense and Balance Amount. It does not reverse any real-world cash or bank transfer.`
+                  : `Are you sure you want to delete "${accountEntryToDelete.description}" (${formatCurrency(accountEntryToDelete.amount)})?`
               : ''
           }
           confirmText={

@@ -102,6 +102,7 @@ export default function VerifyOtpScreen() {
 
               <PrimaryButton
                 title="Verify & Continue"
+                loadingText="Verifying..."
                 onPress={handleVerify}
                 loading={loading}
                 disabled={otp.length < 6}

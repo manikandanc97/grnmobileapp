@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
+import { AttendanceBreakdownSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { IconSizes } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { formatDateDisplay, formatDateHuman } from '@/lib/dateUtils';
 import { formatCurrency } from '@/lib/finance';
 import {
@@ -156,7 +156,6 @@ export function SiteAccountEntryDetailsSheet({
   onDelete,
   onReverseSettlement,
 }: SiteAccountEntryDetailsSheetProps) {
-  const theme = useTheme();
   const [loadedExpense, setLoadedExpense] = useState<{
     itemId: string;
     data: ExpenseWithSite | null;
@@ -470,9 +469,7 @@ export function SiteAccountEntryDetailsSheet({
             </View>
 
             {laborLoading ? (
-              <View className="py-md items-center justify-center">
-                <ActivityIndicator size="small" color={theme.brand} />
-              </View>
+              <AttendanceBreakdownSkeleton rows={3} />
             ) : attendanceBreakdown && attendanceBreakdown.lines.length > 0 ? (
               <>
                 {attendanceBreakdown.lines.map((line, index) => (

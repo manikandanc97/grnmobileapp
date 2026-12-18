@@ -28,6 +28,7 @@ export {
   SheetMotionTokens,
   Spacing,
   TabTokens,
+  TooltipTokens,
   TouchTargets,
   Typography,
 } from '@/constants/tokens';

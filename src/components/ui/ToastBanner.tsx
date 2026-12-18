@@ -9,12 +9,15 @@ import {
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReducedMotion } from 'react-native-reanimated';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react-native';
 import { toast, ToastOptions } from '@/lib/toast';
 import { Colors, Typography, Radius, Shadows, Spacing, Fonts, IconSizes, HeaderTokens } from '@/constants/theme';
+import { MotionDurations, MotionSprings } from '@/constants/motion';
 
 export function ToastBanner() {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const [activeToast, setActiveToast] = useState<ToastOptions | null>(() => toast.getActive());
 
   const [translateY] = useState(() => new Animated.Value(-120));
@@ -28,35 +31,53 @@ export function ToastBanner() {
   }, []);
 
   useEffect(() => {
+    const useNativeDriver = Platform.OS !== 'web';
+    let anim: Animated.CompositeAnimation;
     if (activeToast) {
-      Animated.parallel([
-        Animated.spring(translateY, {
-          toValue: 0,
-          useNativeDriver: Platform.OS !== 'web',
-          tension: 75,
-          friction: 9,
-        }),
-        Animated.timing(opacity, {
+      if (reducedMotion) {
+        translateY.setValue(0);
+        anim = Animated.timing(opacity, {
           toValue: 1,
-          duration: 220,
-          useNativeDriver: Platform.OS !== 'web',
-        }),
-      ]).start();
+          duration: MotionDurations.reducedMotion,
+          useNativeDriver,
+        });
+      } else {
+        anim = Animated.parallel([
+          Animated.spring(translateY, {
+            toValue: 0,
+            useNativeDriver,
+            ...MotionSprings.bannerEnter,
+          }),
+          Animated.timing(opacity, {
+            toValue: 1,
+            duration: MotionDurations.bannerEnter,
+            useNativeDriver,
+          }),
+        ]);
+      }
+    } else if (reducedMotion) {
+      anim = Animated.timing(opacity, {
+        toValue: 0,
+        duration: MotionDurations.reducedMotion,
+        useNativeDriver,
+      });
     } else {
-      Animated.parallel([
+      anim = Animated.parallel([
         Animated.timing(translateY, {
           toValue: -120,
-          duration: 200,
-          useNativeDriver: Platform.OS !== 'web',
+          duration: MotionDurations.bannerExit,
+          useNativeDriver,
         }),
         Animated.timing(opacity, {
           toValue: 0,
-          duration: 180,
-          useNativeDriver: Platform.OS !== 'web',
+          duration: MotionDurations.bannerExit,
+          useNativeDriver,
         }),
-      ]).start();
+      ]);
     }
-  }, [activeToast, translateY, opacity]);
+    anim.start();
+    return () => anim.stop();
+  }, [activeToast, reducedMotion, translateY, opacity]);
 
   if (!activeToast) {
     return null;

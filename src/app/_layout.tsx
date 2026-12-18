@@ -12,6 +12,7 @@ import { NotificationProvider } from '@/providers/NotificationProvider';
 import { NotificationBanner } from '@/components/ui/NotificationBanner';
 import { OfflineBanner } from '@/components/ui/OfflineBanner';
 import { ToastProvider } from '@/providers/ToastProvider';
+import { HelpProvider } from '@/providers/HelpProvider';
 import { AppDialogHost } from '@/components/ui/AppDialogHost';
 import { ButtonTokens, Colors, Typography } from '@/constants/theme';
 
@@ -56,20 +57,22 @@ export default function RootLayout() {
         <OfflineSyncProvider>
           <NotificationProvider>
             <ToastProvider>
-              <ThemeProvider value={DefaultTheme}>
-                <View style={styles.container}>
-                  <View style={styles.mobileWrapper}>
-                    <OfflineBanner />
-                    <NotificationBanner />
-                    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.light.background } }}>
-                      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-                      <Stack.Screen name="(app)" options={{ headerShown: false }} />
-                    </Stack>
+              <HelpProvider>
+                <ThemeProvider value={DefaultTheme}>
+                  <View style={styles.container}>
+                    <View style={styles.mobileWrapper}>
+                      <OfflineBanner />
+                      <NotificationBanner />
+                      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: Colors.light.background } }}>
+                        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+                        <Stack.Screen name="(app)" options={{ headerShown: false }} />
+                      </Stack>
+                    </View>
                   </View>
-                </View>
-                <StatusBar style="dark" />
-                <AppDialogHost />
-              </ThemeProvider>
+                  <StatusBar style="dark" />
+                  <AppDialogHost />
+                </ThemeProvider>
+              </HelpProvider>
             </ToastProvider>
           </NotificationProvider>
         </OfflineSyncProvider>

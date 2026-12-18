@@ -241,6 +241,7 @@ export function BottomSheetModal({
 
   const dismissibleRef = useRef(dismissible);
   const confirmOnDismissRef = useRef(confirmOnDismiss);
+  const scrollableRef = useRef(scrollable);
   const onCloseRef = useRef(onClose);
   const reducedMotionRef = useRef(reducedMotion);
 
@@ -255,6 +256,10 @@ export function BottomSheetModal({
   useEffect(() => {
     confirmOnDismissRef.current = confirmOnDismiss;
   }, [confirmOnDismiss]);
+
+  useEffect(() => {
+    scrollableRef.current = scrollable;
+  }, [scrollable]);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -438,6 +443,7 @@ export function BottomSheetModal({
       // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
         onStartShouldSetPanResponder: () =>
+          !scrollableRef.current &&
           dismissibleRef.current &&
           !isClosingRef.current &&
           !inputFocusManager.isAnyInputFocused(),
@@ -451,7 +457,7 @@ export function BottomSheetModal({
             scrollOffsetY: scrollOffsetRef.current,
             isInputFocused: inputFocusManager.isAnyInputFocused(),
           }),
-        onPanResponderTerminationRequest: () => false,
+        onPanResponderTerminationRequest: () => scrollableRef.current,
         onPanResponderGrant: (_, gestureState) => handlePanGrant(gestureState.dy),
         onPanResponderMove: (_, gestureState) => handlePanMove(gestureState.dy),
         onPanResponderRelease: (_, gestureState) =>
@@ -503,8 +509,9 @@ export function BottomSheetModal({
       onScroll={handleBuiltInScroll}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      className="shrink"
-      contentContainerClassName={cn('pb-sm', scrollContentClassName)}
+      className="shrink min-h-0"
+      style={{ flexGrow: 0, flexShrink: 1 }}
+      contentContainerClassName={cn('pb-md', scrollContentClassName)}
     >
       {children}
     </ScrollView>
@@ -546,7 +553,7 @@ export function BottomSheetModal({
           contentStyle,
         ]}
       >
-        <View collapsable={false} {...headerPanResponder.panHandlers}>
+        <View collapsable={false} className="shrink-0" {...headerPanResponder.panHandlers}>
           <View className="py-xs mb-xs items-center">
             <View className="w-11 h-1 rounded-full bg-border-strong" />
           </View>
@@ -606,7 +613,7 @@ export function BottomSheetModal({
           ) : null}
         </View>
 
-        <View collapsable={false} className="shrink" {...bodyPanResponder.panHandlers}>
+        <View collapsable={false} className="shrink min-h-0" {...bodyPanResponder.panHandlers}>
           <BottomSheetScrollContext.Provider value={scrollContextValue}>
             {bodyContent}
           </BottomSheetScrollContext.Provider>

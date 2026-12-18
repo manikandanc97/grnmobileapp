@@ -1,12 +1,12 @@
 import React, { useCallback, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   StyleSheet,
   View,
 } from 'react-native';
 import { Text } from '@/components/primitives/text';
+import { PdfReportPreviewSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { AppButton } from '@/components/ui/Button';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -95,17 +95,7 @@ function PdfReportPreviewInner({
   }, [currentPage, totalPages]);
 
   if (loading) {
-    return (
-      <View className="flex-1 items-center justify-center px-screen-x gap-md bg-background">
-        <ActivityIndicator size="large" color={theme.primary} />
-        <Text className="text-body font-semibold text-heading">
-          Generating PDF preview...
-        </Text>
-        <Text variant="muted" className="text-center">
-          Preparing formatted report pages locally.
-        </Text>
-      </View>
-    );
+    return <PdfReportPreviewSkeleton />;
   }
 
   if (error || viewerError) {

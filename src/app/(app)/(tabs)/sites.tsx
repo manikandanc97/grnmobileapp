@@ -5,7 +5,6 @@ import {
   RefreshControl,
   Pressable,
   Platform,
-  ActivityIndicator,
 } from 'react-native';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -28,7 +27,7 @@ import { SuccessDialog } from '@/components/ui/SuccessDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
-import { SitesListSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
+import { SiteCardSkeleton, SitesListSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
@@ -342,8 +341,9 @@ export default function SitesListScreen() {
             onEndReachedThreshold={0.4}
             ListFooterComponent={
               loadingMore ? (
-                <View className="py-md items-center">
-                  <ActivityIndicator size="small" color={theme.primary} />
+                <View className="py-sm gap-2.5">
+                  <SiteCardSkeleton />
+                  <SiteCardSkeleton />
                 </View>
               ) : loadMoreError ? (
                 <View className="py-md items-center gap-sm">

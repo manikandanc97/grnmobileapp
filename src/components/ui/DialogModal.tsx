@@ -9,7 +9,9 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReducedMotion } from 'react-native-reanimated';
 import { Spacing } from '@/constants/theme';
+import { MotionDurations, MotionScales } from '@/constants/motion';
 import {
   inputFocusManager,
   ModalFocusScopeContext,
@@ -38,6 +40,7 @@ export function DialogModal({
 }: DialogModalProps) {
   const insets = useSafeAreaInsets();
   const isWeb = Platform.OS === 'web';
+  const reducedMotion = useReducedMotion();
   const [backdropAnim] = useState(() => new Animated.Value(isWeb ? 1 : 0));
   const [cardScaleAnim] = useState(() => new Animated.Value(1));
   const [cardFadeAnim] = useState(() => new Animated.Value(isWeb ? 1 : 0));
@@ -45,31 +48,52 @@ export function DialogModal({
 
   const startEnterAnimation = useCallback(() => {
     if (isWeb) return;
+    if (reducedMotion) {
+      backdropAnim.setValue(0);
+      cardScaleAnim.setValue(1);
+      cardFadeAnim.setValue(0);
+      Animated.parallel([
+        Animated.timing(backdropAnim, {
+          toValue: 1,
+          duration: MotionDurations.reducedMotion,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(cardFadeAnim, {
+          toValue: 1,
+          duration: MotionDurations.reducedMotion,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ]).start();
+      return;
+    }
+
     backdropAnim.setValue(0);
-    cardScaleAnim.setValue(0.95);
+    cardScaleAnim.setValue(MotionScales.dialogInitial);
     cardFadeAnim.setValue(0);
 
     Animated.parallel([
       Animated.timing(backdropAnim, {
         toValue: 1,
-        duration: 180,
+        duration: MotionDurations.dialogEnter,
         easing: Easing.out(Easing.ease),
         useNativeDriver: true,
       }),
       Animated.timing(cardFadeAnim, {
         toValue: 1,
-        duration: 160,
+        duration: MotionDurations.dialogFade,
         easing: Easing.out(Easing.ease),
         useNativeDriver: true,
       }),
       Animated.timing(cardScaleAnim, {
         toValue: 1,
-        duration: 200,
+        duration: MotionDurations.dialogEnter,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
     ]).start();
-  }, [isWeb, backdropAnim, cardFadeAnim, cardScaleAnim]);
+  }, [isWeb, reducedMotion, backdropAnim, cardFadeAnim, cardScaleAnim]);
 
   useEffect(() => {
     inputFocusManager.dismissActiveInput();

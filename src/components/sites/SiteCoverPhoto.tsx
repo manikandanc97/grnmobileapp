@@ -1,11 +1,11 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Text } from '@/components/primitives/text';
 import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Button } from '@/components/ui/Button';
-import { IconSizes } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { SkeletonBlock } from '@/components/ui/LoadingSkeleton';
+import { IconSizes, Radius } from '@/constants/theme';
 import { cn } from '@/lib/utils';
 
 export interface SiteCoverPhotoProps {
@@ -38,7 +38,6 @@ export function SiteCoverPhoto({
   onPressPreview,
   className,
 }: SiteCoverPhotoProps) {
-  const theme = useTheme();
   const hasImage = Boolean(localUri || coverImagePath || fallbackUrl);
   const isInteractionDisabled = Boolean(disabled || uploading);
 
@@ -83,9 +82,8 @@ export function SiteCoverPhoto({
 
         {uploading ? (
           <View className="absolute inset-0 bg-backdrop items-center justify-center gap-sm">
-            <ActivityIndicator size="small" color={theme.onPrimary} />
             <Text className="text-secondary font-semibold text-on-primary">
-              Updating photo...
+              Updating photo…
             </Text>
           </View>
         ) : null}
@@ -124,7 +122,7 @@ export function SiteCoverPhoto({
           )}
           {uploading ? (
             <View className="absolute inset-0 bg-backdrop items-center justify-center">
-              <ActivityIndicator size="small" color={theme.onPrimary} />
+              <SkeletonBlock width="100%" height="100%" borderRadius={Radius.sm} tone="strong" />
             </View>
           ) : null}
         </View>

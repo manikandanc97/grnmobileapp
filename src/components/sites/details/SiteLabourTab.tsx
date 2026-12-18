@@ -22,6 +22,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Money } from '@/components/ui/Money';
 import { LabourIllustration } from '@/components/labor/LabourIllustration';
 import { SiteLabourTabSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
+import { HelpInfoButton } from '@/components/help/HelpInfoButton';
+import type { HelpCalculationData } from '@/types/help';
 
 interface SiteLabourTabProps {
   selectedDate: string;
@@ -92,6 +94,33 @@ export function SiteLabourTab({
 
   return (
     <View className="gap-md">
+      <View className="flex-row items-center justify-between gap-sm">
+        <Text className="text-card-title text-heading">Daily Attendance</Text>
+        <HelpInfoButton
+          helpId="site.labour_attendance"
+          calculation={
+            todayWorkersCount > 0
+              ? ({
+                  heading: 'Daily Wage Calculation',
+                  formula: 'Daily Total = Sum of (Shifts × Daily Rate) + Lump Sum',
+                  rows: [
+                    { label: 'Date', value: formatDateHuman(selectedDate) },
+                    { label: 'Total Workers', value: String(todayWorkersCount) },
+                    {
+                      label: 'Daily Total Wages',
+                      value: formatCurrency(todayLaborCost),
+                      operator: '=',
+                      isResult: true,
+                    },
+                  ],
+                  note: 'Attendance calculates wages owed for Weekly Salary. It does not record a salary payment.',
+                } satisfies HelpCalculationData)
+              : null
+          }
+          accessibilityLabel="Help for Daily Labour Attendance"
+        />
+      </View>
+
       <DateSelectorBar
         selectedDate={selectedDate}
         onChangeDate={onChangeDate}

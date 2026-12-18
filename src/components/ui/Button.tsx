@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ActivityIndicator,
   Insets,
   StyleProp,
   TextStyle,
@@ -13,7 +12,6 @@ import {
 } from '@/components/primitives/button';
 import { Text as PrimitiveText } from '@/components/primitives/text';
 import { Colors, Radius } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
 
 export type AppButtonVariant =
@@ -86,7 +84,6 @@ export function AppButton({
   hitSlop,
   testID,
 }: AppButtonProps) {
-  const theme = useTheme();
   const isCompact = size === 'compact';
   const isIconOnly = variant === 'icon';
   const isDisabled = Boolean(disabled || loading);
@@ -96,13 +93,6 @@ export function AppButton({
     : isCompact
       ? 'sm'
       : 'default';
-
-  const spinnerColor =
-    primitiveVariant === 'default' || primitiveVariant === 'destructive'
-      ? theme.onPrimary
-      : primitiveVariant === 'secondary'
-        ? theme.text
-        : theme.brand;
 
   const textToneClass =
     primitiveVariant === 'outline' && !isIconOnly
@@ -133,9 +123,7 @@ export function AppButton({
         className
       )}
     >
-      {loading ? (
-        <ActivityIndicator size="small" color={spinnerColor} />
-      ) : icon ? (
+      {(!loading || isIconOnly) && icon ? (
         <View className="items-center justify-center">{icon}</View>
       ) : null}
       {!isIconOnly && Boolean(displayTitle) ? (

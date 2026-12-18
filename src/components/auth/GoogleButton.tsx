@@ -1,14 +1,20 @@
 import React from 'react';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
-import { ActivityIndicator, TouchableOpacity, TouchableOpacityProps, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { TouchableOpacity, TouchableOpacityProps, View } from 'react-native';
 import { Image } from 'expo-image';
 import { buttonTextVariants, buttonVariants } from '@/components/primitives/button';
 import { Text } from '@/components/primitives/text';
-import { useTheme } from '@/hooks/use-theme';
+import { MotionDurations, MotionEasings, MotionScales } from '@/constants/motion';
 import { cn } from '@/lib/utils';
 
 interface GoogleButtonProps extends TouchableOpacityProps {
   title?: string;
+  loadingText?: string;
   loading?: boolean;
   className?: string;
 }
@@ -17,14 +23,16 @@ const AnimatedTouchableOpacity = Animated.createAnimatedComponent(TouchableOpaci
 
 export function GoogleButton({
   title = 'Continue with Google',
+  loadingText = 'Signing in...',
   loading = false,
   disabled,
   style,
   className,
   ...props
 }: GoogleButtonProps) {
-  const theme = useTheme();
+  const reducedMotion = useReducedMotion();
   const isDisabled = Boolean(disabled || loading);
+  const displayTitle = loading ? loadingText : title;
 
   const scale = useSharedValue(1);
   const animatedStyle = useAnimatedStyle(() => ({
@@ -32,14 +40,26 @@ export function GoogleButton({
   }));
 
   const handlePressIn: NonNullable<TouchableOpacityProps['onPressIn']> = (e) => {
-    // eslint-disable-next-line react-hooks/immutability
-    scale.value = withSpring(0.97, { damping: 15, stiffness: 300 });
+    if (!reducedMotion) {
+      scale.set(
+        withTiming(MotionScales.buttonPressed, {
+          duration: MotionDurations.buttonPress,
+          easing: MotionEasings.standard,
+        }),
+      );
+    }
     props.onPressIn?.(e);
   };
 
   const handlePressOut: NonNullable<TouchableOpacityProps['onPressOut']> = (e) => {
-    // eslint-disable-next-line react-hooks/immutability
-    scale.value = withSpring(1, { damping: 15, stiffness: 300 });
+    if (!reducedMotion) {
+      scale.set(
+        withTiming(1, {
+          duration: MotionDurations.buttonPress,
+          easing: MotionEasings.standard,
+        }),
+      );
+    }
     props.onPressOut?.(e);
   };
 
@@ -61,20 +81,16 @@ export function GoogleButton({
       activeOpacity={0.85}
       {...props}
     >
-      {loading ? (
-        <ActivityIndicator color={theme.text} />
-      ) : (
-        <View className="flex-row items-center justify-center gap-sm">
-          <Image
-            source={require('../../../assets/images/google-icon.png')}
-            style={{ width: 22, height: 22 }}
-            contentFit="contain"
-          />
-          <Text className={buttonTextVariants({ variant: 'outline', size: 'default' })}>
-            {title}
-          </Text>
-        </View>
-      )}
+      <View className="flex-row items-center justify-center gap-sm">
+        <Image
+          source={require('../../../assets/images/google-icon.png')}
+          style={{ width: 22, height: 22 }}
+          contentFit="contain"
+        />
+        <Text className={buttonTextVariants({ variant: 'outline', size: 'default' })}>
+          {displayTitle}
+        </Text>
+      </View>
     </AnimatedTouchableOpacity>
   );
 }

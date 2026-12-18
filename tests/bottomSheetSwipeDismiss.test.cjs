@@ -402,3 +402,11 @@ test('All scrollable and loading/exporting bottom sheet consumers align with sha
     );
   }
 });
+
+test('Scrollable BottomSheetModal yields touch-start to ScrollView and constrains scroll viewport', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src/components/ui/BottomSheetModal.tsx'), 'utf8');
+  assert.match(src, /className="shrink-0"/);
+  assert.match(src, /className="shrink min-h-0"/);
+  assert.match(src, /!scrollableRef\.current/);
+  assert.match(src, /onPanResponderTerminationRequest: \(\) => scrollableRef\.current/);
+});

@@ -16,6 +16,8 @@ import { Money } from '@/components/ui/Money';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { WeeklySalarySkeleton } from '@/components/skeletons/CoreScreenSkeletons';
+import { HelpInfoButton } from '@/components/help/HelpInfoButton';
+import type { HelpCalculationData } from '@/types/help';
 import { WeeklySalarySettingsSheet } from '@/components/labor/WeeklySalarySettingsSheet';
 import {
   WeeklySalaryExportSheet,
@@ -800,10 +802,45 @@ export function SiteWeeklySalaryView({
                   {formatShortDate(fromDate)} – {formatShortDate(toDate)}
                 </Text>
               </View>
-              <View className="bg-surface px-sm py-0.5 rounded-full border border-border-subtle">
-                <Text className="text-label font-semibold text-foreground-secondary">
-                  {weekDates.length} {weekDates.length === 1 ? 'day' : 'days'}
-                </Text>
+              <View className="flex-row items-center gap-xs">
+                <View className="bg-surface px-sm py-0.5 rounded-full border border-border-subtle">
+                  <Text className="text-label font-semibold text-foreground-secondary">
+                    {weekDates.length} {weekDates.length === 1 ? 'day' : 'days'}
+                  </Text>
+                </View>
+                <HelpInfoButton
+                  helpId="salary.weekly_overview"
+                  calculation={
+                    {
+                      heading: 'Weekly Salary Breakdown',
+                      formula: 'Salary to Pay = max(0, Total Wages − Advance Deducted − Salary Paid)',
+                      rows: [
+                        { label: 'Total Wages', value: formatCurrency(advanceSummary.grossWages) },
+                        {
+                          label: 'Advance Deducted',
+                          value: formatCurrency(advanceSummary.advancesDeducted),
+                          operator: '−',
+                        },
+                        {
+                          label: 'Salary Paid',
+                          value: formatCurrency(advanceSummary.previouslyPaid),
+                          operator: '−',
+                        },
+                        {
+                          label: 'Salary to Pay',
+                          value: formatCurrency(payableTotal),
+                          operator: '=',
+                          isResult: true,
+                        },
+                      ],
+                      note:
+                        advanceSummary.excessAdvance > 0
+                          ? `Remaining Advance carrying forward: ${formatCurrency(advanceSummary.excessAdvance)}`
+                          : `Button status: ${salaryButtonState.label}`,
+                    } satisfies HelpCalculationData
+                  }
+                  accessibilityLabel="Help for Weekly Salary calculation"
+                />
               </View>
             </View>
           ) : null}

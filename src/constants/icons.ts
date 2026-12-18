@@ -15,6 +15,7 @@ import {
   Boxes,
   BrickWall,
   Building2,
+  Calculator,
   Calendar,
   CalendarCheck,
   CalendarClock,
@@ -101,6 +102,7 @@ export const AppIcons = {
   menu: MoreVertical,
   notifications: Bell,
   settings: Settings,
+  guide: BookOpen,
   signOut: LogOut,
   lock: Lock,
   security: ShieldCheck,
@@ -161,6 +163,7 @@ export const AppIcons = {
 
   // Financial (INR-aligned)
   currency: IndianRupee,
+  calculator: Calculator,
   budget: Wallet,
   received: TrendingUp,
   receipt: ReceiptIndianRupee,

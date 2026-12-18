@@ -1,13 +1,19 @@
 import React from 'react';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
-import { ActivityIndicator, TouchableOpacity, TouchableOpacityProps } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { TouchableOpacity, TouchableOpacityProps } from 'react-native';
 import { buttonTextVariants, buttonVariants } from '@/components/primitives/button';
 import { Text } from '@/components/primitives/text';
-import { useTheme } from '@/hooks/use-theme';
+import { MotionDurations, MotionEasings, MotionScales } from '@/constants/motion';
 import { cn } from '@/lib/utils';
 
 interface PrimaryButtonProps extends TouchableOpacityProps {
   title: string;
+  loadingText?: string;
   loading?: boolean;
   className?: string;
 }
@@ -16,14 +22,16 @@ const AnimatedTouchableOpacity = Animated.createAnimatedComponent(TouchableOpaci
 
 export function PrimaryButton({
   title,
+  loadingText,
   loading = false,
   disabled,
   style,
   className,
   ...props
 }: PrimaryButtonProps) {
-  const theme = useTheme();
+  const reducedMotion = useReducedMotion();
   const isDisabled = Boolean(disabled || loading);
+  const displayTitle = loading ? (loadingText ?? title) : title;
 
   const scale = useSharedValue(1);
   const animatedStyle = useAnimatedStyle(() => ({
@@ -31,14 +39,26 @@ export function PrimaryButton({
   }));
 
   const handlePressIn: NonNullable<TouchableOpacityProps['onPressIn']> = (e) => {
-    // eslint-disable-next-line react-hooks/immutability
-    scale.value = withSpring(0.97, { damping: 15, stiffness: 300 });
+    if (!reducedMotion) {
+      scale.set(
+        withTiming(MotionScales.buttonPressed, {
+          duration: MotionDurations.buttonPress,
+          easing: MotionEasings.standard,
+        }),
+      );
+    }
     props.onPressIn?.(e);
   };
 
   const handlePressOut: NonNullable<TouchableOpacityProps['onPressOut']> = (e) => {
-    // eslint-disable-next-line react-hooks/immutability
-    scale.value = withSpring(1, { damping: 15, stiffness: 300 });
+    if (!reducedMotion) {
+      scale.set(
+        withTiming(1, {
+          duration: MotionDurations.buttonPress,
+          easing: MotionEasings.standard,
+        }),
+      );
+    }
     props.onPressOut?.(e);
   };
 
@@ -60,13 +80,9 @@ export function PrimaryButton({
       activeOpacity={0.85}
       {...props}
     >
-      {loading ? (
-        <ActivityIndicator color={theme.onPrimary} />
-      ) : (
-        <Text className={cn(buttonTextVariants({ variant: 'default', size: 'default' }), 'tracking-wide')}>
-          {title}
-        </Text>
-      )}
+      <Text className={cn(buttonTextVariants({ variant: 'default', size: 'default' }), 'tracking-wide')}>
+        {displayTitle}
+      </Text>
     </AnimatedTouchableOpacity>
   );
 }

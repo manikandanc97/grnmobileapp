@@ -11,7 +11,9 @@ import { IconSizes } from '@/constants/theme';
 import { Text } from '@/components/primitives/text';
 import { Card } from '@/components/primitives/card';
 import { useTheme } from '@/hooks/use-theme';
-import { getFinancialToneClass } from '@/lib/finance';
+import { formatCurrency, getFinancialToneClass } from '@/lib/finance';
+import { HelpInfoButton } from '@/components/help/HelpInfoButton';
+import type { HelpCalculationData } from '@/types/help';
 import type { SiteAccountSummary, UnifiedLedgerItem } from '@/lib/siteAccounts';
 import {
   buildGroupedLedgerRows,
@@ -163,9 +165,18 @@ export function SiteAccountsTab({
   const theme = useTheme();
   const [internalSubTab, setInternalSubTab] = useState<AccountsSubTab>('all');
   const activeSubTab = subTab ?? internalSubTab;
+  const [hasVisitedWeekly, setHasVisitedWeekly] = useState(activeSubTab === 'weekly');
+
+  const memoizedSettlements = useMemo(
+    () => (settlements ? [...settlements] : undefined),
+    [settlements],
+  );
   const handleSelectSubTab = useCallback(
     (next: AccountsSubTab) => {
       Keyboard.dismiss();
+      if (next === 'weekly') {
+        setHasVisitedWeekly(true);
+      }
       if (onSubTabChange) {
         onSubTabChange(next);
       } else {
@@ -308,9 +319,36 @@ export function SiteAccountsTab({
           ) : null}
 
           <View className="flex-row items-center justify-between px-md py-smd border-b border-border-subtle">
-            <Text className="text-card-title font-bold text-heading">
-              Financial Summary
-            </Text>
+            <View className="flex-row items-center gap-xs flex-1 min-w-0">
+              <Text className="text-card-title font-bold text-heading">
+                Financial Summary
+              </Text>
+              <HelpInfoButton
+                helpId="site.accounts_summary"
+                calculation={
+                  {
+                    heading: 'Cash Balance & Budget Used',
+                    formula: 'Balance Amount = Received Amount − Total Expense',
+                    rows: [
+                      { label: 'Received Amount', value: formatCurrency(receivedAmountValue) },
+                      {
+                        label: 'Total Expense',
+                        value: formatCurrency(totalExpenseValue),
+                        operator: '−',
+                      },
+                      {
+                        label: 'Balance Amount',
+                        value: formatCurrency(balanceAmountValue),
+                        operator: '=',
+                        isResult: true,
+                      },
+                    ],
+                    note: `Total Budget: ${formatCurrency(projectBudgetValue)} • ${formattedUsagePercent} Budget used • Planned Remaining: ${formatCurrency(summary.budget.remainingBudget)}`,
+                  } satisfies HelpCalculationData
+                }
+                accessibilityLabel="Help for Financial Summary"
+              />
+            </View>
             <View className="w-7 h-7 rounded-sm bg-primary-bg items-center justify-center">
               <AppIcon name="balance" size={IconSizes.sm} tone="brand" />
             </View>
@@ -445,11 +483,18 @@ export function SiteAccountsTab({
         collapsable={false}
         className="bg-background px-screen-x pt-smd pb-smd gap-smd border-b border-border-subtle"
       >
-        <SegmentedControl
-          options={ACCOUNTS_SUB_TABS}
-          value={activeSubTab}
-          onChange={handleSelectSubTab}
-        />
+        <View className="flex-row items-center gap-xs">
+          <SegmentedControl
+            options={ACCOUNTS_SUB_TABS}
+            value={activeSubTab}
+            onChange={handleSelectSubTab}
+            className="flex-1"
+          />
+          <HelpInfoButton
+            helpId="site.accounts_entries_vs_salary"
+            accessibilityLabel="Help for All Entries and Weekly Salary"
+          />
+        </View>
 
         {activeSubTab === 'all' ? (
           <View className="flex-row items-center gap-sm">
@@ -752,52 +797,54 @@ export function SiteAccountsTab({
     );
   }
 
-  if (activeSubTab === 'weekly' && siteId) {
-    return (
-      <SiteWeeklySalaryView
-        key={siteId}
-        siteId={siteId}
-        siteName={siteName}
-        siteLocation={siteLocation}
-        active
-        cachedLaborHistory={cachedLaborHistory}
-        cachedSettlements={settlements ? [...settlements] : undefined}
-        exportSheetVisible={weeklyExportSheetVisible}
-        onCloseExportSheet={onCloseWeeklyExportSheet ?? (() => {})}
-        onExportAvailabilityChange={onWeeklyExportAvailabilityChange}
-        summaryHeaderComponent={renderSummaryHeader()}
-        stickyHeaderComponent={renderStickyControls()}
-      />
-    );
-  }
-
   return (
     <View className="flex-1">
-      <FlatList
-        data={listData}
-        keyExtractor={(row) => row.id}
-        renderItem={renderItem}
-        ListHeaderComponent={renderListHeader}
-        ListFooterComponent={renderFooter}
-        stickyHeaderIndices={[1]}
-        onEndReached={hasMore ? onLoadMore : undefined}
-        onEndReachedThreshold={0.35}
-        initialNumToRender={12}
-        maxToRenderPerBatch={10}
-        windowSize={5}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        showsVerticalScrollIndicator={false}
-        contentContainerClassName="pb-2xl"
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={theme.brand}
-            colors={[theme.brand]}
+      <View style={{ flex: 1, display: activeSubTab === 'all' ? 'flex' : 'none' }}>
+        <FlatList
+          data={listData}
+          keyExtractor={(row) => row.id}
+          renderItem={renderItem}
+          ListHeaderComponent={renderListHeader}
+          ListFooterComponent={renderFooter}
+          stickyHeaderIndices={[1]}
+          onEndReached={hasMore ? onLoadMore : undefined}
+          onEndReachedThreshold={0.35}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}
+          contentContainerClassName="pb-2xl"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={theme.brand}
+              colors={[theme.brand]}
+            />
+          }
+        />
+      </View>
+
+      {(hasVisitedWeekly || activeSubTab === 'weekly') && siteId ? (
+        <View style={{ flex: 1, display: activeSubTab === 'weekly' ? 'flex' : 'none' }}>
+          <SiteWeeklySalaryView
+            key={siteId}
+            siteId={siteId}
+            siteName={siteName}
+            siteLocation={siteLocation}
+            active={activeSubTab === 'weekly'}
+            cachedLaborHistory={cachedLaborHistory}
+            cachedSettlements={memoizedSettlements}
+            exportSheetVisible={weeklyExportSheetVisible}
+            onCloseExportSheet={onCloseWeeklyExportSheet ?? (() => {})}
+            onExportAvailabilityChange={onWeeklyExportAvailabilityChange}
+            summaryHeaderComponent={renderSummaryHeader()}
+            stickyHeaderComponent={renderStickyControls()}
           />
-        }
-      />
+        </View>
+      ) : null}
 
       <SiteAccountsFilterSheet
         visible={filterSheetVisible}

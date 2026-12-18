@@ -5,16 +5,18 @@ import {
   Text,
   Animated,
   Platform,
-  ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReducedMotion } from 'react-native-reanimated';
 import { WifiOff, CheckCircle2, RefreshCw } from 'lucide-react-native';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useOfflineSync } from '@/hooks/useOfflineSync';
 import { Colors, Typography, Radius, Shadows } from '@/constants/theme';
+import { MotionDurations, MotionSprings } from '@/constants/motion';
 
 export function OfflineBanner() {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const { isOffline } = useNetworkStatus();
   const { isSyncing, pendingCount, failedCount, syncStatus } = useOfflineSync();
 
@@ -26,25 +28,36 @@ export function OfflineBanner() {
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    const useNativeDriver = Platform.OS !== 'web';
+    let activeAnim: Animated.CompositeAnimation | null = null;
     if (isOffline) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setWasOffline(true);
       setShowRestored(false);
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
 
-      Animated.parallel([
-        Animated.spring(translateY, {
-          toValue: 0,
-          tension: 80,
-          friction: 10,
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity, {
+      if (reducedMotion) {
+        translateY.setValue(0);
+        activeAnim = Animated.timing(opacity, {
           toValue: 1,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-      ]).start();
+          duration: MotionDurations.reducedMotion,
+          useNativeDriver,
+        });
+      } else {
+        activeAnim = Animated.parallel([
+          Animated.spring(translateY, {
+            toValue: 0,
+            ...MotionSprings.bannerEnter,
+            useNativeDriver,
+          }),
+          Animated.timing(opacity, {
+            toValue: 1,
+            duration: MotionDurations.bannerEnter,
+            useNativeDriver,
+          }),
+        ]);
+      }
+      activeAnim.start();
     } else if (wasOffline) {
       // Just transitioned from offline to online
       setShowRestored(true);
@@ -52,18 +65,27 @@ export function OfflineBanner() {
       const delay = pendingCount > 0 || isSyncing ? 3500 : 2500;
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
       hideTimerRef.current = setTimeout(() => {
-        Animated.parallel([
-          Animated.timing(translateY, {
-            toValue: -80,
-            duration: 220,
-            useNativeDriver: true,
-          }),
-          Animated.timing(opacity, {
+        if (reducedMotion) {
+          activeAnim = Animated.timing(opacity, {
             toValue: 0,
-            duration: 180,
-            useNativeDriver: true,
-          }),
-        ]).start(() => {
+            duration: MotionDurations.reducedMotion,
+            useNativeDriver,
+          });
+        } else {
+          activeAnim = Animated.parallel([
+            Animated.timing(translateY, {
+              toValue: -80,
+              duration: MotionDurations.bannerExit,
+              useNativeDriver,
+            }),
+            Animated.timing(opacity, {
+              toValue: 0,
+              duration: MotionDurations.bannerExit,
+              useNativeDriver,
+            }),
+          ]);
+        }
+        activeAnim.start(() => {
           setWasOffline(false);
           setShowRestored(false);
         });
@@ -72,8 +94,9 @@ export function OfflineBanner() {
 
     return () => {
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+      activeAnim?.stop();
     };
-  }, [isOffline, wasOffline, pendingCount, isSyncing, translateY, opacity]);
+  }, [isOffline, wasOffline, pendingCount, isSyncing, reducedMotion, translateY, opacity]);
 
   if (!isOffline && !showRestored) {
     return null;
@@ -105,7 +128,7 @@ export function OfflineBanner() {
           {isOffline ? (
             <WifiOff size={16} color={Colors.light.warning} strokeWidth={2.2} />
           ) : isSyncing ? (
-            <ActivityIndicator size="small" color={Colors.light.brand} />
+            <RefreshCw size={16} color={Colors.light.brand} strokeWidth={2.2} />
           ) : (
             <CheckCircle2 size={16} color={Colors.light.success} strokeWidth={2.2} />
           )}

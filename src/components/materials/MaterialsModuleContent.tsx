@@ -6,7 +6,6 @@ import {
   Pressable,
   FlatList,
   RefreshControl,
-  ActivityIndicator,
 } from 'react-native';
 import { Boxes, ShoppingCart, ArrowDownUp } from 'lucide-react-native';
 
@@ -25,7 +24,7 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
-import { MaterialsListSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
+import { MaterialCardSkeleton, MaterialsListSkeleton } from '@/components/skeletons/CoreScreenSkeletons';
 import { SiteMaterialsTabSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
 import { StockMovementModal } from '@/components/materials/StockMovementModal';
 import { parseAppError } from '@/lib/errorHandler';
@@ -323,8 +322,8 @@ export function MaterialsModuleContent({
 
     if (loadingMore) {
       return (
-        <View style={styles.footerSpinner}>
-          <ActivityIndicator size="small" color={Colors.light.brand} />
+        <View style={{ paddingVertical: Spacing.sm, gap: Spacing.sm }}>
+          <MaterialCardSkeleton tab={activeTab === 'stock' ? 'stock' : 'history'} />
         </View>
       );
     }

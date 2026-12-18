@@ -5,6 +5,8 @@ import { IconSizes } from '@/constants/theme';
 import { Card } from '@/components/primitives/card';
 import { Text } from '@/components/primitives/text';
 import { SectionAction } from '@/components/ui/SectionAction';
+import { HelpInfoButton } from '@/components/help/HelpInfoButton';
+import type { HelpCalculationData } from '@/types/help';
 import {
   DashboardMetrics,
   computeLifetimeBudgetOverview,
@@ -93,7 +95,7 @@ export function OverviewSection({
     utilizationPercent !== null ? Math.min(100, Math.max(0, utilizationPercent)) : 0;
 
   const budgetSubtext = useMemo(() => {
-    if (!metricsData) return 'Loading...';
+    if (!metricsData) return '—';
     if (totalProjects === 0) return 'No accessible sites';
     if (budgetCoverage === 'none') return 'No site budgets set';
     if (budgetCoverage === 'partial') {
@@ -104,7 +106,7 @@ export function OverviewSection({
 
   const remainingDisplay = useMemo(() => {
     if (!metricsData) {
-      return { value: '—', sub: 'Loading...', isError: false, isMuted: true };
+      return { value: '—', sub: '—', isError: false, isMuted: true };
     }
     if (budgetCoverage === 'complete' && remainingBudget !== null) {
       if (isOverBudget) {
@@ -149,11 +151,60 @@ export function OverviewSection({
       }));
   }, [resolvedStatusCounts, theme]);
 
+  const financialHelpCalculation = useMemo<HelpCalculationData | null>(() => {
+    if (!metricsData) return null;
+    const rows: HelpCalculationData['rows'] = [
+      { label: 'Total Project Budget', value: formatCurrency(totalBudget) },
+      { label: 'Total Expense', value: formatCurrency(totalExpense), operator: '−' },
+    ];
+    if (budgetCoverage === 'complete' && remainingBudget !== null) {
+      rows.push({
+        label: 'Remaining Budget',
+        value: formatCurrency(remainingBudget),
+        operator: '=',
+        isResult: true,
+      });
+    } else {
+      rows.push({
+        label: 'Remaining Budget',
+        value: budgetCoverage === 'partial' ? `${unbudgetedCount} unbudgeted` : 'Not set',
+        operator: '=',
+        isResult: true,
+      });
+    }
+    return {
+      heading: 'Combined Budget & Utilization',
+      formula: 'Remaining Budget = Total Project Budget − Total Expense',
+      rows,
+      note:
+        utilizationPercent !== null
+          ? `Budget Utilization: ${utilizationDisplay} across ${totalProjects} site${totalProjects === 1 ? '' : 's'}.`
+          : `Set budgets on all ${totalProjects} site${totalProjects === 1 ? '' : 's'} to view Remaining Budget.`,
+    };
+  }, [
+    metricsData,
+    totalBudget,
+    totalExpense,
+    budgetCoverage,
+    remainingBudget,
+    unbudgetedCount,
+    utilizationPercent,
+    utilizationDisplay,
+    totalProjects,
+  ]);
+
   return (
     <View className="px-screen-x pt-md gap-smd">
       {/* Section Heading */}
       <View className="flex-row items-center justify-between gap-sm">
-        <Text variant="h2">Financial Overview</Text>
+        <View className="flex-row items-center gap-xs flex-1 min-w-0">
+          <Text variant="h2">Financial Overview</Text>
+          <HelpInfoButton
+            helpId="home.financial_overview"
+            calculation={financialHelpCalculation}
+            accessibilityLabel="Help for Financial Overview"
+          />
+        </View>
         <View className="px-sm py-xs rounded-full bg-brand-bg border border-border">
           <Text className="text-caption font-semibold text-brand">All Sites • Lifetime</Text>
         </View>

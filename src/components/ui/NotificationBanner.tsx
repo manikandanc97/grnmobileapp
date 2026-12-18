@@ -8,51 +8,72 @@ import {
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { safePush } from '@/lib/navigationHistory';
 import { Bell, Box, Users, IndianRupee, Activity, X } from 'lucide-react-native';
 import { useNotifications } from '@/providers/NotificationProvider';
 import { Colors, Typography, Radius, Shadows } from '@/constants/theme';
+import { MotionDurations, MotionSprings } from '@/constants/motion';
 import { NotificationType } from '@/services/notifications';
 
 export function NotificationBanner() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const { activeBanner, dismissBanner, markAsRead } = useNotifications();
 
   const [translateY] = useState(() => new Animated.Value(-120));
   const [opacity] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
+    const useNativeDriver = Platform.OS !== 'web';
+    let anim: Animated.CompositeAnimation;
     if (activeBanner) {
-      Animated.parallel([
-        Animated.spring(translateY, {
-          toValue: 0,
-          useNativeDriver: true,
-          tension: 70,
-          friction: 9,
-        }),
-        Animated.timing(opacity, {
+      if (reducedMotion) {
+        translateY.setValue(0);
+        anim = Animated.timing(opacity, {
           toValue: 1,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-      ]).start();
+          duration: MotionDurations.reducedMotion,
+          useNativeDriver,
+        });
+      } else {
+        anim = Animated.parallel([
+          Animated.spring(translateY, {
+            toValue: 0,
+            useNativeDriver,
+            ...MotionSprings.bannerEnter,
+          }),
+          Animated.timing(opacity, {
+            toValue: 1,
+            duration: MotionDurations.bannerEnter,
+            useNativeDriver,
+          }),
+        ]);
+      }
+    } else if (reducedMotion) {
+      anim = Animated.timing(opacity, {
+        toValue: 0,
+        duration: MotionDurations.reducedMotion,
+        useNativeDriver,
+      });
     } else {
-      Animated.parallel([
+      anim = Animated.parallel([
         Animated.timing(translateY, {
           toValue: -120,
-          duration: 200,
-          useNativeDriver: true,
+          duration: MotionDurations.bannerExit,
+          useNativeDriver,
         }),
         Animated.timing(opacity, {
           toValue: 0,
-          duration: 180,
-          useNativeDriver: true,
+          duration: MotionDurations.bannerExit,
+          useNativeDriver,
         }),
-      ]).start();
+      ]);
     }
-  }, [activeBanner, translateY, opacity]);
+    anim.start();
+    return () => anim.stop();
+  }, [activeBanner, reducedMotion, translateY, opacity]);
 
   if (!activeBanner) {
     return null;

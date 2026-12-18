@@ -143,6 +143,40 @@ export function SitesListSkeleton({ count = 4 }: { count?: number }) {
 
 /* ─── 3. Materials List Skeleton ───────────────────────────────────────────── */
 
+export function MaterialCardSkeleton({ tab = 'stock' }: { tab?: 'stock' | 'history' }) {
+  return tab === 'stock' ? (
+    <SkeletonCard padding={Spacing.md} gap={10}>
+      <View style={styles.rowBetween}>
+        <View style={styles.flex1GapXs}>
+          <SkeletonBlock width="62%" height={17} borderRadius={Radius.xs} />
+          <SkeletonText width="36%" height={12} />
+        </View>
+        <SkeletonBlock width={86} height={42} borderRadius={Radius.md} tone="muted" />
+      </View>
+      <View style={styles.divider} />
+      <View style={styles.rowBetween}>
+        <SkeletonText width={88} height={12} />
+        <SkeletonText width={68} height={12} />
+        <SkeletonBlock width={84} height={28} borderRadius={Radius.md} tone="muted" />
+      </View>
+    </SkeletonCard>
+  ) : (
+    <SkeletonCard padding={Spacing.md} gap={6}>
+      <View style={styles.rowBetween}>
+        <View style={styles.flex1GapXs}>
+          <SkeletonBlock width="58%" height={17} borderRadius={Radius.xs} />
+          <SkeletonText width="74%" height={12} />
+          <SkeletonText width="44%" height={11} />
+        </View>
+        <View style={{ alignItems: 'flex-end', gap: 6 }}>
+          <SkeletonBlock width={78} height={18} borderRadius={Radius.xs} />
+          <SkeletonCircle size={22} tone="muted" />
+        </View>
+      </View>
+    </SkeletonCard>
+  );
+}
+
 export function MaterialsListSkeleton({
   tab = 'stock',
   count = 4,
@@ -152,39 +186,9 @@ export function MaterialsListSkeleton({
 }) {
   return (
     <View style={styles.listWrap}>
-      {Array.from({ length: count }).map((_, idx) =>
-        tab === 'stock' ? (
-          <SkeletonCard key={idx} padding={Spacing.md} gap={10}>
-            <View style={styles.rowBetween}>
-              <View style={styles.flex1GapXs}>
-                <SkeletonBlock width="62%" height={17} borderRadius={Radius.xs} />
-                <SkeletonText width="36%" height={12} />
-              </View>
-              <SkeletonBlock width={86} height={42} borderRadius={Radius.md} tone="muted" />
-            </View>
-            <View style={styles.divider} />
-            <View style={styles.rowBetween}>
-              <SkeletonText width={88} height={12} />
-              <SkeletonText width={68} height={12} />
-              <SkeletonBlock width={84} height={28} borderRadius={Radius.md} tone="muted" />
-            </View>
-          </SkeletonCard>
-        ) : (
-          <SkeletonCard key={idx} padding={Spacing.md} gap={6}>
-            <View style={styles.rowBetween}>
-              <View style={styles.flex1GapXs}>
-                <SkeletonBlock width="58%" height={17} borderRadius={Radius.xs} />
-                <SkeletonText width="74%" height={12} />
-                <SkeletonText width="44%" height={11} />
-              </View>
-              <View style={{ alignItems: 'flex-end', gap: 6 }}>
-                <SkeletonBlock width={78} height={18} borderRadius={Radius.xs} />
-                <SkeletonCircle size={22} tone="muted" />
-              </View>
-            </View>
-          </SkeletonCard>
-        ),
-      )}
+      {Array.from({ length: count }).map((_, idx) => (
+        <MaterialCardSkeleton key={idx} tab={tab} />
+      ))}
     </View>
   );
 }
@@ -234,75 +238,136 @@ export function DailyLabourSkeleton() {
 
 /* ─── 5. Weekly Salary Skeleton ────────────────────────────────────────────── */
 
-export function WeeklySalarySkeleton() {
+export function WeeklySalarySkeleton({ groupCount = 2 }: { groupCount?: number }) {
   return (
-    <View style={styles.listWrap}>
-      {/* Weekly holiday selector card */}
-      <SkeletonCard padding={12} gap={10}>
-        <SkeletonText width={110} height={13} />
-        <View style={styles.rowBetween}>
-          {[0, 1, 2, 3, 4, 5, 6].map((d) => (
-            <SkeletonBlock key={d} width={38} height={30} borderRadius={Radius.sm} tone="muted" />
+    <View style={styles.weeklyWrap}>
+      {/* Month Navigation + Settings Icon */}
+      <View style={styles.rowCenterGapSm}>
+        <SkeletonCard
+          padding={Spacing.xs}
+          borderRadius={Radius.md}
+          gap={0}
+          style={styles.weeklyMonthCard}
+        >
+          <View style={styles.rowBetween}>
+            <SkeletonBlock width={36} height={36} borderRadius={Radius.sm} tone="muted" />
+            <View style={styles.rowCenterGapSm}>
+              <SkeletonText width={88} height={14} />
+              <SkeletonBlock width={54} height={20} borderRadius={Radius.full} tone="muted" />
+            </View>
+            <SkeletonBlock width={36} height={36} borderRadius={Radius.sm} tone="muted" />
+          </View>
+        </SkeletonCard>
+        <SkeletonCard
+          padding={0}
+          borderRadius={Radius.md}
+          gap={0}
+          style={styles.weeklySettingsBtn}
+        >
+          <SkeletonBlock width={20} height={20} borderRadius={Radius.xs} tone="muted" />
+        </SkeletonCard>
+      </View>
+
+      {/* Compact Equal-Width Week Selectors */}
+      <View style={styles.weeklyWeeksRow}>
+        {[0, 1, 2, 3].map((idx) => (
+          <SkeletonCard
+            key={idx}
+            padding={Spacing.xs}
+            borderRadius={Radius.md}
+            gap={4}
+            style={styles.weeklyWeekBtn}
+          >
+            <SkeletonText width={30} height={10} />
+            <SkeletonBlock width={14} height={16} borderRadius={Radius.xs} />
+          </SkeletonCard>
+        ))}
+      </View>
+
+      {/* Selected Date Range Bar */}
+      <View style={styles.weeklyDateRangeBar}>
+        <View style={styles.rowCenterGapSm}>
+          <SkeletonBlock width={16} height={16} borderRadius={Radius.xs} tone="strong" />
+          <SkeletonText width={116} height={12} />
+        </View>
+        <View style={styles.rowCenterGapSm}>
+          <SkeletonBlock width={54} height={20} borderRadius={Radius.full} />
+          <SkeletonCircle size={20} />
+        </View>
+      </View>
+
+      {/* Work-Group Salary Cards (collapsed by default) */}
+      {Array.from({ length: groupCount }).map((_, idx) => (
+        <SkeletonCard key={idx} padding={Spacing.md} gap={0}>
+          <View style={styles.rowBetween}>
+            <View style={[styles.rowCenterGapSm, { flex: 1 }]}>
+              <SkeletonBlock width={36} height={36} borderRadius={Radius.sm} tone="muted" />
+              <View style={styles.flex1GapXs}>
+                <SkeletonBlock width="48%" height={16} borderRadius={Radius.xs} />
+                <SkeletonText width="32%" height={11} />
+              </View>
+            </View>
+            <SkeletonCircle size={28} tone="muted" />
+          </View>
+
+          <View style={styles.weeklyGridBox}>
+            <View style={[styles.weeklyGridCell, styles.weeklyGridCellBorder]}>
+              <SkeletonText width={64} height={11} />
+              <SkeletonBlock width={76} height={15} borderRadius={Radius.xs} />
+            </View>
+            <View style={[styles.weeklyGridCell, { alignItems: 'flex-end' }]}>
+              <SkeletonText width={70} height={11} />
+              <SkeletonBlock width={82} height={15} borderRadius={Radius.xs} />
+            </View>
+          </View>
+        </SkeletonCard>
+      ))}
+
+      {/* Weekly Salary Summary & Action Card */}
+      <SkeletonCard padding={Spacing.md} gap={Spacing.sm} style={styles.weeklySummaryCard}>
+        <SkeletonBlock width={156} height={17} borderRadius={Radius.xs} />
+        <View style={styles.weeklySummaryBox}>
+          {[0, 1, 2].map((rowIdx) => (
+            <View
+              key={rowIdx}
+              style={[
+                styles.weeklySummaryRow,
+                rowIdx < 2 && styles.weeklySummaryRowBorder,
+              ]}
+            >
+              <SkeletonText width={rowIdx === 1 ? 112 : 84} height={12} />
+              <SkeletonBlock width={76} height={15} borderRadius={Radius.xs} />
+            </View>
           ))}
         </View>
-      </SkeletonCard>
-
-      {/* Masonry Weekly Attendance & Salary Table */}
-      <SkeletonCard padding={Spacing.md} gap={10}>
-        <SkeletonBlock width="72%" height={17} borderRadius={Radius.xs} />
-        <View style={styles.rowBetween}>
-          <SkeletonText width="22%" height={12} />
-          <SkeletonText width="14%" height={12} />
-          <SkeletonText width="14%" height={12} />
-          <SkeletonText width="14%" height={12} />
-          <SkeletonText width="20%" height={12} />
-        </View>
-        <View style={styles.divider} />
-        {[0, 1, 2, 3, 4, 5, 6].map((row) => (
-          <View key={row} style={styles.rowBetween}>
-            <View style={{ width: '22%', gap: 3 }}>
-              <SkeletonText width="78%" height={12} />
-              <SkeletonText width="64%" height={10} />
-            </View>
-            <SkeletonText width="12%" height={13} />
-            <SkeletonText width="12%" height={13} />
-            <SkeletonText width="12%" height={13} />
-            <SkeletonText width="20%" height={13} />
-          </View>
-        ))}
-        <View style={styles.divider} />
-        <View style={styles.rowBetween}>
-          <SkeletonText width="36%" height={13} />
-          <SkeletonBlock width="34%" height={15} borderRadius={Radius.xs} />
-        </View>
-      </SkeletonCard>
-
-      {/* Other Trade Summary Card */}
-      <SkeletonCard padding={Spacing.md} gap={10}>
-        <SkeletonBlock width="42%" height={17} borderRadius={Radius.xs} />
-        {[0, 1, 2].map((row) => (
-          <View key={row} style={styles.rowBetween}>
-            <SkeletonText width="40%" height={13} />
-            <SkeletonText width="24%" height={13} />
-          </View>
-        ))}
-      </SkeletonCard>
-
-      {/* Total Salary Summary card */}
-      <SkeletonCard padding={Spacing.md} gap={12}>
-        <View style={styles.rowBetween}>
-          <View style={styles.flex1GapXs}>
-            <SkeletonText width={104} height={12} />
-            <SkeletonBlock width={140} height={26} borderRadius={Radius.xs} />
-          </View>
-          <SkeletonBlock width={88} height={36} borderRadius={Radius.md} tone="muted" />
-        </View>
+        <SkeletonBlock width="100%" height={48} borderRadius={Radius.md} />
       </SkeletonCard>
     </View>
   );
 }
 
 /* ─── 6. Expenses List Skeleton ────────────────────────────────────────────── */
+
+export function ExpenseCardSkeleton() {
+  return (
+    <SkeletonCard padding={Spacing.md} gap={10}>
+      <View style={styles.rowBetween}>
+        <SkeletonBlock width={86} height={22} borderRadius={Radius.xs} tone="muted" />
+        <SkeletonBlock width={68} height={22} borderRadius={Radius.full} />
+      </View>
+      <SkeletonBlock width="76%" height={17} borderRadius={Radius.xs} />
+      <View style={styles.rowCenterGapSm}>
+        <SkeletonText width="38%" height={12} />
+        <SkeletonText width="28%" height={12} />
+      </View>
+      <View style={styles.divider} />
+      <View style={styles.rowBetween}>
+        <SkeletonBlock width={96} height={20} borderRadius={Radius.xs} />
+        <SkeletonCircle size={24} tone="muted" />
+      </View>
+    </SkeletonCard>
+  );
+}
 
 export function ExpensesListSkeleton({ count = 4 }: { count?: number }) {
   return (
@@ -331,22 +396,7 @@ export function ExpensesListSkeleton({ count = 4 }: { count?: number }) {
 
       {/* ExpenseCard items */}
       {Array.from({ length: count }).map((_, idx) => (
-        <SkeletonCard key={idx} padding={Spacing.md} gap={10}>
-          <View style={styles.rowBetween}>
-            <SkeletonBlock width={86} height={22} borderRadius={Radius.xs} tone="muted" />
-            <SkeletonBlock width={68} height={22} borderRadius={Radius.full} />
-          </View>
-          <SkeletonBlock width="76%" height={17} borderRadius={Radius.xs} />
-          <View style={styles.rowCenterGapSm}>
-            <SkeletonText width="38%" height={12} />
-            <SkeletonText width="28%" height={12} />
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.rowBetween}>
-            <SkeletonBlock width={96} height={20} borderRadius={Radius.xs} />
-            <SkeletonCircle size={24} tone="muted" />
-          </View>
-        </SkeletonCard>
+        <ExpenseCardSkeleton key={idx} />
       ))}
     </View>
   );
@@ -491,5 +541,82 @@ const styles = StyleSheet.create({
     width: 1,
     height: 36,
     backgroundColor: Colors.light.borderSubtle,
+  },
+  weeklyWrap: {
+    gap: Spacing.smd,
+  },
+  weeklyMonthCard: {
+    flex: 1,
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  weeklySettingsBtn: {
+    width: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  weeklyWeeksRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: Spacing.xs,
+  },
+  weeklyWeekBtn: {
+    flex: 1,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  weeklyDateRangeBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.light.surfaceMuted,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
+    borderColor: Colors.light.borderSubtle,
+    paddingHorizontal: Spacing.smd,
+    paddingVertical: Spacing.xs + 2,
+  },
+  weeklyGridBox: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    backgroundColor: Colors.light.surfaceMuted,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.light.borderSubtle,
+    marginTop: Spacing.smd,
+    overflow: 'hidden',
+  },
+  weeklyGridCell: {
+    flex: 1,
+    paddingHorizontal: Spacing.smd,
+    paddingVertical: Spacing.sm,
+    gap: 4,
+  },
+  weeklyGridCellBorder: {
+    borderRightWidth: 1,
+    borderRightColor: Colors.light.borderSubtle,
+  },
+  weeklySummaryCard: {
+    borderColor: Colors.light.borderStrong,
+  },
+  weeklySummaryBox: {
+    borderRadius: Radius.md,
+    backgroundColor: Colors.light.surfaceMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.borderSubtle,
+    overflow: 'hidden',
+  },
+  weeklySummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+  },
+  weeklySummaryRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.borderSubtle,
   },
 });
