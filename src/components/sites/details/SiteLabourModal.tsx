@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { Check, Plus } from 'lucide-react-native';
+import { Input } from '@/components/primitives/input';
 import { Text } from '@/components/primitives/text';
 import { AppTabs } from '@/components/ui/AppTabs';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
@@ -12,6 +13,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { LABOR_TRADES, TradeKey, LaborShiftDraft, CustomWorkPreset, getDraftRoleTotals } from '@/lib/laborShifts';
 import { WORKER_ROLES } from '@/services/siteLabor';
 import { formatDateHuman } from '@/lib/dateUtils';
+import { formatCurrency } from '@/lib/finance';
 
 interface SiteLabourModalProps {
   visible: boolean;
@@ -124,7 +126,7 @@ export function SiteLabourModal({
       breakdown.push({
         key: role.key,
         label: role.label,
-        detail: `${parts.join(' · ')} @ ₹${rateNum}`,
+        detail: `${parts.join(' · ')} @ ${formatCurrency(rateNum)}`,
         amount: Math.round((totals.shifts * rateNum + Number.EPSILON) * 100) / 100,
       });
     }
@@ -146,7 +148,7 @@ export function SiteLabourModal({
       breakdown.push({
         key: preset.key,
         label: preset.name,
-        detail: `${parts.join(' · ')} @ ₹${rateNum}`,
+        detail: `${parts.join(' · ')} @ ${formatCurrency(rateNum)}`,
         amount: Math.round((totals.shifts * rateNum + Number.EPSILON) * 100) / 100,
       });
     }
@@ -178,7 +180,9 @@ export function SiteLabourModal({
       subtitle={`${formatDateHuman(selectedDate)} • ${siteName}`}
       onClose={onClose}
       closeAccessibilityLabel="Close labour attendance modal"
+      dismissible={!isSaving}
       dismissOnBackdropPress={!isSaving}
+      confirmOnDismiss={!isSaveDisabled}
       maxHeight="88%"
     >
       <ScrollView
@@ -213,7 +217,8 @@ export function SiteLabourModal({
               Add Reusable Work Name
             </Text>
             <View className="flex-row items-center gap-sm">
-              <TextInput
+              <Input
+                unstyled
                 className="flex-1 h-10 px-smd rounded-sm border border-border bg-surface-muted text-foreground text-secondary font-medium"
                 placeholder="e.g. Centering, Plastering"
                 placeholderTextColor={theme.textMuted}
@@ -225,7 +230,8 @@ export function SiteLabourModal({
                 maxLength={40}
                 editable={!isSaving}
               />
-              <TextInput
+              <Input
+                unstyled
                 className="w-19 h-10 px-sm rounded-sm border border-border bg-surface-muted text-foreground text-body font-bold text-center"
                 placeholder="₹/day"
                 placeholderTextColor={theme.textMuted}
@@ -257,7 +263,8 @@ export function SiteLabourModal({
             <Text variant="muted" className="flex-1 font-semibold text-foreground">
               {editingRole.label} Wage (₹/shift):
             </Text>
-            <TextInput
+            <Input
+              unstyled
               className="w-20 h-10 px-sm rounded-sm border border-border bg-surface-muted text-foreground text-body font-bold text-center"
               keyboardType="decimal-pad"
               value={

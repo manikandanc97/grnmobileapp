@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { ActivityItem } from '@/types/dashboard';
-import { calculateRecordLaborCount, calculateRecordLaborCost } from '@/services/siteLabor';
-import { fromPaise, resolveMaterialTotalCost, toPaise } from '@/lib/finance';
+import { calculateRecordLaborCount } from '@/services/siteLabor';
+import { fromPaise, toPaise } from '@/lib/finance';
 import { mapExpenseToLedgerItem } from '@/lib/siteAccounts';
 import { offlineStorage } from './offlineStorage';
 import { networkStatus } from './networkStatus';
@@ -330,8 +330,8 @@ export async function getDashboardMetricsWithCache(
           ]);
 
           const expensesResult = { data: expensesRows };
-          const materialsResult = { data: materialsRows };
           const laborResult = { data: laborRows };
+          void materialsRows;
 
           const sitesList = sitesResult.data || [];
           const totalProjects = sitesList.length;
@@ -351,15 +351,25 @@ export async function getDashboardMetricsWithCache(
 
           let expensesPaise = 0;
           let materialPaise = 0;
+          let laborPaise = 0;
           for (const item of expensesResult.data || []) {
             const entry = siteMap.get(item.site_id);
             if (!entry) continue;
             const ledgerItem = mapExpenseToLedgerItem(item);
-            if (ledgerItem.costImpact <= 0) continue;
-            const amtPaise = toPaise(ledgerItem.costImpact);
-            if (ledgerItem.entryKind === 'material_purchase') {
+            if (ledgerItem.cashImpact !== 'out' || ledgerItem.cashAmount <= 0) continue;
+            const amtPaise = toPaise(ledgerItem.cashAmount);
+            if (
+              ledgerItem.entryKind === 'material_purchase' ||
+              ledgerItem.entryKind === 'supplier_payment'
+            ) {
               entry.materialCost = fromPaise(toPaise(entry.materialCost) + amtPaise);
               materialPaise += amtPaise;
+            } else if (
+              ledgerItem.entryKind === 'labour_advance' ||
+              ledgerItem.entryKind === 'labour_settlement'
+            ) {
+              entry.laborCost = fromPaise(toPaise(entry.laborCost) + amtPaise);
+              laborPaise += amtPaise;
             } else {
               entry.expenseCost = fromPaise(toPaise(entry.expenseCost) + amtPaise);
               expensesPaise += amtPaise;
@@ -367,35 +377,18 @@ export async function getDashboardMetricsWithCache(
             entry.totalCost = fromPaise(toPaise(entry.totalCost) + amtPaise);
           }
           const expensesCost = fromPaise(expensesPaise);
-
-          for (const item of materialsResult.data || []) {
-            const entry = siteMap.get(item.site_id);
-            if (!entry) continue;
-            if (!isMaterialInPeriod(item, startDate, endDate)) continue;
-            const amt = resolveMaterialTotalCost(item.total_cost, item.quantity, item.unit_price);
-            const amtPaise = toPaise(amt);
-            entry.materialCost = fromPaise(toPaise(entry.materialCost) + amtPaise);
-            entry.totalCost = fromPaise(toPaise(entry.totalCost) + amtPaise);
-            materialPaise += amtPaise;
-          }
           const materialCost = fromPaise(materialPaise);
 
           let laborWorkerDays = 0;
           let totalActiveLabor = 0;
-          let laborPaise = 0;
           for (const item of laborResult.data || []) {
             const entry = siteMap.get(item.site_id);
             if (!entry) continue;
             const count = calculateRecordLaborCount(item);
-            const cost = calculateRecordLaborCost(item);
-            const costPaise = toPaise(cost);
             laborWorkerDays += count;
             if (item.work_date === todayStr) {
               totalActiveLabor += count;
             }
-            entry.laborCost = fromPaise(toPaise(entry.laborCost) + costPaise);
-            entry.totalCost = fromPaise(toPaise(entry.totalCost) + costPaise);
-            laborPaise += costPaise;
           }
           const laborCost = fromPaise(laborPaise);
 

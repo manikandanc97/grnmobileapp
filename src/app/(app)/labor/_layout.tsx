@@ -3,7 +3,7 @@ import { Stack } from 'expo-router';
 import { Colors } from '@/constants/theme';
 
 export const unstable_settings = {
-  initialRouteName: 'index',
+  anchor: 'index',
 };
 
 export default function LaborLayout() {
@@ -15,13 +15,6 @@ export default function LaborLayout() {
       }}
     >
       <Stack.Screen name="index" options={{ title: 'Labour Attendance' }} />
-      <Stack.Screen
-        name="weekly"
-        options={{
-          title: 'Weekly Labour Salary',
-          presentation: 'card',
-        }}
-      />
     </Stack>
   );
 }

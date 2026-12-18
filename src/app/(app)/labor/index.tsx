@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useCallback } from 'react';
-import { View, Text, StyleSheet, Pressable, TextInput, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Platform, KeyboardAvoidingView, ScrollView } from 'react-native';
 import { router, useLocalSearchParams, usePathname, useNavigation } from 'expo-router';
-import { BarChart3, Check, Plus } from 'lucide-react-native';
-import { navigateBack, safePush, safeNavigate, type StackNavigationLike } from '@/lib/navigationHistory';
+import { Check, Plus } from 'lucide-react-native';
+import { Input } from '@/components/primitives/input';
+import { navigateBack, safeNavigate, type StackNavigationLike } from '@/lib/navigationHistory';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { LabourAttendanceGrid } from '@/components/labor/LabourAttendanceGrid';
@@ -15,7 +16,6 @@ import { DailyLabourSkeleton } from '@/components/skeletons/CoreScreenSkeletons'
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
-import { AppButton } from '@/components/ui/Button';
 import { parseAppError } from '@/lib/errorHandler';
 import { useSites } from '@/hooks/useSites';
 import { useLabourAttendanceForm } from '@/hooks/useLabourAttendanceForm';
@@ -103,21 +103,6 @@ export default function LabourAttendanceScreen() {
         subtitle={form.labor ? 'Saved record • Edit anytime' : 'New daily entry'}
         showBack
         onBack={handleBackNavigation}
-        actionButton={
-          <AppButton
-            title="Weekly"
-            variant="outline"
-            size="compact"
-            accessibilityLabel="Weekly Salary Report"
-            icon={<BarChart3 size={14} color={Colors.light.brand} />}
-            onPress={() =>
-              safePush(router, {
-                pathname: '/(app)/labor/weekly',
-                params: { siteId: form.selectedSiteId },
-              })
-            }
-          />
-        }
       />
 
       <LabourTopControls
@@ -204,7 +189,8 @@ export default function LabourAttendanceScreen() {
                 <View style={styles.customWorkCard}>
                   <Text style={styles.customWorkTitle}>Add Reusable Work Name</Text>
                   <View style={styles.customWorkRow}>
-                    <TextInput
+                    <Input
+                      unstyled
                       style={[styles.compactRateInput, styles.customWorkNameInput]}
                       placeholder="e.g. Centering, Plastering"
                       placeholderTextColor={Colors.light.textMuted}
@@ -216,7 +202,8 @@ export default function LabourAttendanceScreen() {
                       maxLength={40}
                       editable={!form.saving}
                     />
-                    <TextInput
+                    <Input
+                      unstyled
                       style={[styles.compactRateInput, { width: 76 }]}
                       placeholder="₹/day"
                       placeholderTextColor={Colors.light.textMuted}
@@ -245,7 +232,8 @@ export default function LabourAttendanceScreen() {
                   <Text style={styles.compactRateLabel}>
                     {activeRateRole.label} Wage (₹/shift):
                   </Text>
-                  <TextInput
+                  <Input
+                    unstyled
                     style={styles.compactRateInput}
                     keyboardType="decimal-pad"
                     value={

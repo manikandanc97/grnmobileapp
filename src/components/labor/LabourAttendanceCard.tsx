@@ -1,8 +1,10 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable, TextInput } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Minus, Plus, Pencil } from 'lucide-react-native';
+import { Input } from '@/components/primitives/input';
 import { LabourIllustration } from './LabourIllustration';
 import { Colors, Radius, Shadows, Typography } from '@/constants/theme';
+import { formatCurrency } from '@/lib/finance';
 
 interface LabourAttendanceCardProps {
   roleKey: string;
@@ -64,7 +66,8 @@ export function LabourAttendanceCard({
           <Minus size={14} color={count <= 0 ? Colors.light.textMuted : Colors.light.brand} strokeWidth={2.5} />
         </Pressable>
 
-        <TextInput
+        <Input
+          unstyled
           style={styles.countInput}
           keyboardType="number-pad"
           editable={!disabled}
@@ -100,13 +103,13 @@ export function LabourAttendanceCard({
       {/* 5. Compact Wage Rate */}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Edit ${label} wage rate, currently ₹${rate}`}
+        accessibilityLabel={`Edit ${label} wage rate, currently ${formatCurrency(rate)}`}
         onPress={onPressRate}
         disabled={disabled}
         style={({ pressed }) => [styles.ratePill, pressed && styles.pressed]}
       >
         <Text style={styles.rateText} numberOfLines={1}>
-          ₹{rate}
+          {formatCurrency(rate)}
         </Text>
         <Pencil size={10} color={Colors.light.brand} />
       </Pressable>

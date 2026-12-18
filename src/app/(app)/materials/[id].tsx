@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, router, usePathname, useNavigation } from 'expo-router';
 import { safePush, safeGoBack, removeRouteFromHistory, type StackNavigationLike } from '@/lib/navigationHistory';
+import { AppIcons } from '@/constants/icons';
 import {
   MapPin,
   Boxes,
@@ -15,7 +16,6 @@ import {
   ArrowUpFromLine,
   Tag,
   CalendarClock,
-  Banknote
 } from 'lucide-react-native';
 
 import { useMaterialDetails } from '@/hooks/useMaterials';
@@ -212,7 +212,10 @@ export default function MaterialDetailsScreen() {
 
             <View style={styles.costItem}>
               <View style={[styles.iconContainer, { backgroundColor: Colors.light.successBg }]}>
-                <Banknote size={IconSizes.sm} color={Colors.light.success} />
+                <AppIcons.currency
+                  size={IconSizes.sm}
+                  color={Colors.light.success}
+                />
               </View>
               <View style={styles.costTextWrap}>
                 <Text style={styles.costLabel}>Total Cost</Text>

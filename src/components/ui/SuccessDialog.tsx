@@ -1,11 +1,10 @@
 import React from 'react';
 import { View } from 'react-native';
-import { CircleCheck } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { AppButton } from '@/components/ui/Button';
 import { DialogModal } from '@/components/ui/DialogModal';
 import { IconSizes } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 
 export interface SuccessDialogProps {
   visible: boolean;
@@ -26,12 +25,10 @@ export function SuccessDialog({
   icon,
   testID = 'success-dialog',
 }: SuccessDialogProps) {
-  const theme = useTheme();
-
   return (
     <DialogModal visible={visible} onDismiss={onClose} testID={testID}>
       <View className="w-15 h-15 rounded-full bg-success-bg items-center justify-center self-center mb-md">
-        {icon || <CircleCheck size={IconSizes.xl} color={theme.success} strokeWidth={2.4} />}
+        {icon || <AppIcon name="success" size={IconSizes.xl} tone="success" />}
       </View>
 
       <Text

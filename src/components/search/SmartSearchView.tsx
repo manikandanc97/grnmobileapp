@@ -8,23 +8,13 @@ import {
   Platform,
 } from 'react-native';
 import { Text } from '@/components/primitives/text';
-import {
-  Calendar as CalendarIcon,
-  ChevronDown,
-  ChevronRight,
-  Check,
-  FileDown,
-  FileSpreadsheet,
-  HardHat,
-  MapPin,
-  Package,
-  ReceiptIndianRupee,
-  Store,
-} from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import DateTimePicker from 'react-native-ui-datepicker';
 import dayjs from 'dayjs';
 import { datePickerStyles } from '@/constants/datePickerTheme';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
+import { SiteAccountEntryDetailsSheet } from '@/components/sites/details/SiteAccountEntryDetailsSheet';
+import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SearchBar } from '@/components/ui/SearchBar';
 import { SiteSelectorBar } from '@/components/ui/SiteSelectorBar';
@@ -50,14 +40,15 @@ import {
   validateReportDateRange,
 } from '@/lib/reportsCalculations';
 import {
-  buildSmartSearchCsv,
-  buildSmartSearchPdfHtml,
   buildSmartSearchResults,
   groupReportEntriesByDate,
   type ReportListItem,
   type SmartSearchEntry,
 } from '@/lib/smartSearch';
-import { exportHtmlAsPdf, exportRowsAsCsv } from '@/lib/exportUtils';
+import { router } from 'expo-router';
+import { safePush } from '@/lib/navigationHistory';
+import { createSmartSearchReportSnapshot, type ReportFormat } from '@/lib/reportExport';
+import { registerReportSnapshot } from '@/lib/reportPreviewStore';
 import { dataSync } from '@/lib/dataSync';
 import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
@@ -121,14 +112,14 @@ function toMaterialRow(item: MaterialItem, ownerId: string): MaterialRow {
   };
 }
 
-function EntryIcon({ entryKind, color }: { entryKind: SmartSearchEntry['entryKind']; color: string }) {
+function EntryIcon({ entryKind }: { entryKind: SmartSearchEntry['entryKind'] }) {
   if (entryKind === 'labour_wages') {
-    return <HardHat size={IconSizes.sm} color={color} />;
+    return <AppIcon name="tabLabour" size={IconSizes.sm} tone="brand" />;
   }
   if (entryKind === 'material_purchase' || entryKind === 'material_legacy') {
-    return <Package size={IconSizes.sm} color={color} />;
+    return <AppIcon name="materials" size={IconSizes.sm} tone="brand" />;
   }
-  return <ReceiptIndianRupee size={IconSizes.sm} color={color} />;
+  return <AppIcon name="receipt" size={IconSizes.sm} tone="brand" />;
 }
 
 export interface SmartSearchViewProps {
@@ -335,40 +326,33 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
       ? 'All Sites'
       : sites.find((s) => s.id === selectedSiteId)?.name || 'Selected Site';
 
-  const handleExport = async (format: 'pdf' | 'csv') => {
+  const handleExport = async (format: ReportFormat) => {
     if (exportingRef.current || exporting || searchResult.matchingCount === 0) return;
     exportingRef.current = true;
     setExporting(true);
     try {
-      const meta = {
-        searchQuery: debouncedQuery,
-        siteLabel: selectedSiteLabel,
-        dateRange,
-      };
-      if (format === 'pdf') {
-        const html = buildSmartSearchPdfHtml(searchResult, meta);
-        const { filenameBase } = buildSmartSearchCsv(searchResult, meta);
-        await exportHtmlAsPdf(html, filenameBase);
-      } else {
-        const csv = buildSmartSearchCsv(searchResult, meta);
-        await exportRowsAsCsv(csv.headers, csv.rows, csv.filenameBase);
-        if (mountedRef.current) {
-          toast.success(
-            'CSV Exported',
-            'Report ready to share',
-            undefined,
-            `reports-csv:${Date.now()}`,
-          );
-        }
-      }
+      const snapshot = createSmartSearchReportSnapshot({
+        format,
+        result: searchResult,
+        meta: {
+          searchQuery: debouncedQuery,
+          siteLabel: selectedSiteLabel,
+          dateRange,
+        },
+      });
+      const snapshotId = registerReportSnapshot(snapshot);
       if (mountedRef.current) {
         setExportModalVisible(false);
       }
+      safePush(router, {
+        pathname: '/reports/preview',
+        params: { id: snapshotId },
+      });
     } catch (err) {
       if (mountedRef.current) {
         toast.error(
-          'Export Failed',
-          parseAppError(err, 'Could not export report.').message,
+          'Preview Failed',
+          parseAppError(err, 'Could not prepare report preview.').message,
           undefined,
           `reports-export-err:${Date.now()}`,
         );
@@ -415,7 +399,7 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
           className="flex-row items-center gap-smd bg-surface rounded-card p-smd border border-border active:opacity-pressed"
         >
           <View className="w-touch-compact h-touch-compact rounded-sm bg-brand-bg items-center justify-center shrink-0">
-            <EntryIcon entryKind={entry.entryKind} color={theme.brand} />
+            <EntryIcon entryKind={entry.entryKind} />
           </View>
 
           <View className="flex-1 gap-0.5 min-w-0">
@@ -424,7 +408,7 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
             </Text>
 
             <View className="flex-row items-start gap-xs">
-              <MapPin size={12} color={theme.brand} style={{ marginTop: 2 }} />
+              <AppIcon name="location" size={IconSizes.xs} tone="brand" />
               <Text className="text-caption font-semibold text-brand flex-1">
                 {entry.siteName}
               </Text>
@@ -434,7 +418,7 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
               <View className="flex-row flex-wrap items-center gap-x-sm gap-y-0.5">
                 {entry.sellerName ? (
                   <View className="flex-row items-center gap-xs shrink min-w-0">
-                    <Store size={11} color={theme.textSecondary} />
+                    <AppIcon name="supplier" size={IconSizes.xs} tone="secondary" />
                     <Text className="text-caption text-foreground-secondary shrink" numberOfLines={1}>
                       {entry.sellerName}
                     </Text>
@@ -451,12 +435,12 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
 
           <View className="flex-row items-center gap-xs shrink-0">
             <Money amount={entry.amount} className="text-card-title font-bold text-brand" />
-            <ChevronRight size={IconSizes.sm} color={theme.textMuted} />
+            <AppIcon name="next" size={IconSizes.sm} tone="muted" />
           </View>
         </Pressable>
       );
     },
-    [theme.brand, theme.textMuted, theme.textSecondary, todayDateStr, yesterdayDateStr],
+    [todayDateStr, yesterdayDateStr],
   );
 
   return (
@@ -495,9 +479,9 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
               onPress={() => setPeriodModalVisible(true)}
               className="flex-row items-center gap-1.5 px-smd h-touch-min rounded-md bg-surface border border-border active:opacity-75"
             >
-              <CalendarIcon size={14} color={theme.brand} />
+              <AppIcon name="calendar" size={IconSizes.sm} tone="brand" />
               <Text className="text-caption font-bold text-foreground">{currentPeriodLabel}</Text>
-              <ChevronDown size={15} color={theme.brand} />
+              <AppIcon name="expand" size={IconSizes.sm} tone="brand" />
             </Pressable>
           </View>
 
@@ -507,14 +491,14 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
                 onPress={() => setPickingDateFor('start')}
                 className="flex-1 flex-row items-center justify-center gap-1.5 h-touch-compact rounded-sm bg-surface border border-border active:opacity-75"
               >
-                <CalendarIcon size={13} color={theme.brand} />
+                <AppIcon name="calendar" size={IconSizes.xs} tone="brand" />
                 <Text className="text-caption font-semibold text-foreground">From: {customStart}</Text>
               </Pressable>
               <Pressable
                 onPress={() => setPickingDateFor('end')}
                 className="flex-1 flex-row items-center justify-center gap-1.5 h-touch-compact rounded-sm bg-surface border border-border active:opacity-75"
               >
-                <CalendarIcon size={13} color={theme.brand} />
+                <AppIcon name="calendar" size={IconSizes.xs} tone="brand" />
                 <Text className="text-caption font-semibold text-foreground">To: {customEnd}</Text>
               </Pressable>
             </View>
@@ -538,6 +522,7 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
               maxToRenderPerBatch={10}
               windowSize={5}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               contentContainerClassName="px-screen-x pt-xs pb-lg gap-sm"
               refreshControl={
                 <RefreshControl
@@ -580,62 +565,54 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
             variant="primary"
             onPress={() => setExportModalVisible(true)}
             disabled={loading || searchResult.matchingCount === 0}
-            icon={<FileDown size={IconSizes.sm} color={theme.onPrimary} />}
+            icon={<AppIcon name="exportPdf" size={IconSizes.sm} tone="onPrimary" />}
             className="shrink-0"
           />
         </BottomActionBar>
       </KeyboardAvoidingView>
 
       {/* Read-only Entry Details Popup */}
-      <BottomSheetModal
+      <SiteAccountEntryDetailsSheet
         visible={Boolean(selectedEntry)}
-        title="Entry Details"
+        item={
+          selectedEntry
+            ? ({
+                id: selectedEntry.id,
+                source: selectedEntry.id.startsWith('site_labor_daily:')
+                  ? 'site_labor_daily'
+                  : selectedEntry.id.startsWith('materials:')
+                    ? 'materials'
+                    : 'expenses',
+                sourceId: selectedEntry.id.includes(':')
+                  ? selectedEntry.id.slice(selectedEntry.id.indexOf(':') + 1)
+                  : selectedEntry.id,
+                siteId: selectedEntry.siteId,
+                ownerId: selectedEntry.ownerId,
+                date: selectedEntry.date,
+                description: selectedEntry.description,
+                entryKind: selectedEntry.entryKind,
+                entryMode:
+                  selectedEntry.quantity !== null && selectedEntry.rate !== null
+                    ? 'quantity_rate'
+                    : 'lump_sum',
+                quantity: selectedEntry.quantity,
+                unit: selectedEntry.unit,
+                rate: selectedEntry.rate,
+                amount: selectedEntry.amount,
+                supplierName: selectedEntry.sellerName,
+                category: null,
+                cashImpact: 'none',
+                cashAmount: 0,
+                costImpact: selectedEntry.amount,
+                isHistoricalLegacy: selectedEntry.id.startsWith('materials:') || selectedEntry.id.startsWith('site_labor_daily:'),
+                deduplicatedReason: null,
+              } satisfies UnifiedLedgerItem)
+            : null
+        }
+        siteName={selectedEntry?.siteName}
+        readOnly
         onClose={() => setSelectedEntry(null)}
-        closeAccessibilityLabel="Close entry details"
-      >
-        {selectedEntry ? (
-          <View className="gap-md pb-sm">
-            <View className="bg-brand-bg rounded-md p-md gap-xs">
-              <Text className="text-section-title text-foreground">{selectedEntry.description}</Text>
-              <Text className="text-financial-large text-brand">
-                {formatCurrency(selectedEntry.amount)}
-              </Text>
-            </View>
-
-            <View className="bg-surface rounded-md border border-border px-md">
-              <DetailRow label="Site" value={selectedEntry.siteName} />
-              <DetailRow label="Date" value={formatShortDate(selectedEntry.date)} />
-              {selectedEntry.sellerName ? (
-                <DetailRow label="Seller" value={selectedEntry.sellerName} />
-              ) : null}
-              {selectedEntry.quantity !== null && Number.isFinite(selectedEntry.quantity) ? (
-                <DetailRow
-                  label="Quantity"
-                  value={
-                    selectedEntry.unit
-                      ? `${selectedEntry.quantity} ${selectedEntry.unit}`
-                      : String(selectedEntry.quantity)
-                  }
-                />
-              ) : selectedEntry.unit ? (
-                <DetailRow label="Unit" value={selectedEntry.unit} />
-              ) : null}
-              {selectedEntry.rate !== null && Number.isFinite(selectedEntry.rate) ? (
-                <DetailRow label="Rate" value={formatCurrency(selectedEntry.rate)} />
-              ) : null}
-              {selectedEntry.notes ? (
-                <DetailRow label="Notes" value={selectedEntry.notes} />
-              ) : null}
-              <DetailRow
-                label="Total Amount"
-                value={formatCurrency(selectedEntry.amount)}
-                highlight
-                hideDivider
-              />
-            </View>
-          </View>
-        ) : null}
-      </BottomSheetModal>
+      />
 
       {/* Export Format Selection Popup */}
       <BottomSheetModal
@@ -652,18 +629,18 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
           </Text>
           <View className="flex-row gap-sm">
             <Button
-              title="Export PDF"
+              title={exporting ? 'Preparing...' : 'Export PDF'}
               variant="outline"
               onPress={() => void handleExport('pdf')}
               disabled={exporting}
-              icon={<FileDown size={16} color={theme.brand} />}
+              icon={<AppIcon name="exportPdf" size={IconSizes.sm} tone="brand" />}
               className="flex-1"
             />
             <Button
-              title="Export CSV"
-              onPress={() => void handleExport('csv')}
+              title={exporting ? 'Preparing...' : 'Export Excel'}
+              onPress={() => void handleExport('xlsx')}
               disabled={exporting}
-              icon={<FileSpreadsheet size={16} color={theme.onPrimary} />}
+              icon={<AppIcon name="exportExcel" size={IconSizes.sm} tone="onPrimary" />}
               className="flex-1"
             />
           </View>
@@ -729,42 +706,11 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
               >
                 {opt.label}
               </Text>
-              {active && <Check size={18} color={theme.brand} />}
+              {active && <AppIcon name="check" size={IconSizes.md} tone="brand" />}
             </Pressable>
           );
         })}
       </BottomSheetModal>
     </ScreenWrapper>
-  );
-}
-
-function DetailRow({
-  label,
-  value,
-  highlight = false,
-  hideDivider = false,
-}: {
-  label: string;
-  value: string;
-  highlight?: boolean;
-  hideDivider?: boolean;
-}) {
-  return (
-    <View
-      className={cn(
-        'flex-row justify-between items-start gap-md py-2.5 border-b border-border-subtle',
-        hideDivider && 'border-b-0'
-      )}
-    >
-      <Text className="text-caption text-foreground-secondary">{label}</Text>
-      <Text
-        className={cn(
-          'text-secondary font-semibold text-foreground flex-1 text-right',
-          highlight && 'text-brand font-bold'
-        )}
-      >
-        {value}
-      </Text>
-    </View>
   );
 }

@@ -2,16 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import Constants from 'expo-constants';
 import { useFocusEffect } from 'expo-router';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Info,
-  LogOut,
-  RefreshCw,
-  ShieldCheck,
-  Trash2,
-  User,
-} from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -34,7 +25,7 @@ import { appDialog } from '@/lib/appDialog';
 import { resetExitAttempt } from '@/lib/doubleBackExit';
 import { createMutationAttemptId, toast } from '@/lib/toast';
 import type { QueuedOperation } from '@/services/offlineQueue';
-import { IconSizes, Typography } from '@/constants/theme';
+import { ButtonTokens, IconSizes, Typography } from '@/constants/theme';
 
 type ProfileView = 'menu' | 'edit' | 'sync' | 'about';
 
@@ -325,14 +316,14 @@ export default function ProfileScreen() {
             {/* Account Section */}
             <SettingsGroup title="Account">
               <SettingsRow
-                icon={<User size={IconSizes.sm} color={theme.brand} strokeWidth={2} />}
+                icon={<AppIcon name="profile" size={IconSizes.sm} tone="brand" />}
                 iconBgColor={theme.brandBg}
                 title="Edit Profile"
                 subtitle="Update your display name"
                 onPress={openEditProfile}
               />
               <SettingsRow
-                icon={<ShieldCheck size={IconSizes.sm} color={theme.textSecondary} strokeWidth={2} />}
+                icon={<AppIcon name="security" size={IconSizes.sm} tone="secondary" />}
                 iconBgColor={theme.surfaceMuted}
                 title="Sign-in Method"
                 value={signInMethod}
@@ -344,7 +335,7 @@ export default function ProfileScreen() {
             {/* Application Section */}
             <SettingsGroup title="Application">
               <SettingsRow
-                icon={<RefreshCw size={IconSizes.sm} color={theme.brand} strokeWidth={2} />}
+                icon={<AppIcon name="sync" size={IconSizes.sm} tone="brand" />}
                 iconBgColor={theme.brandBg}
                 title="Data Synchronization"
                 subtitle="Manage offline changes"
@@ -352,7 +343,7 @@ export default function ProfileScreen() {
                 onPress={() => setActiveView('sync')}
               />
               <SettingsRow
-                icon={<Info size={IconSizes.sm} color={theme.textSecondary} strokeWidth={2} />}
+                icon={<AppIcon name="info" size={IconSizes.sm} tone="secondary" />}
                 iconBgColor={theme.surfaceMuted}
                 title="About App"
                 subtitle="Application information"
@@ -365,7 +356,7 @@ export default function ProfileScreen() {
             {/* Session Section */}
             <SettingsGroup title="Session">
               <SettingsRow
-                icon={<LogOut size={IconSizes.sm} color={theme.error} strokeWidth={2} />}
+                icon={<AppIcon name="signOut" size={IconSizes.sm} tone="error" />}
                 iconBgColor={theme.errorBg}
                 title="Sign Out"
                 onPress={() => setShowSignOutConfirm(true)}
@@ -421,9 +412,9 @@ export default function ProfileScreen() {
             <View className="bg-surface rounded-lg border border-border p-md gap-smd">
               <View className="flex-row items-start gap-smd">
                 {failedCount > 0 || syncStatus === 'auth_required' ? (
-                  <AlertTriangle size={20} color={theme.warning} />
+                  <AppIcon name="warning" size={IconSizes.md} tone="warning" />
                 ) : (
-                  <CheckCircle2 size={20} color={theme.success} />
+                  <AppIcon name="success" size={IconSizes.md} tone="success" />
                 )}
                 <View className="flex-1 min-w-0">
                   <Text variant="large" className="text-heading">
@@ -536,7 +527,7 @@ export default function ProfileScreen() {
                           size="compact"
                           variant="outline"
                           disabled={isSyncing || isDiscarding}
-                          icon={<Trash2 size={14} color={theme.error} />}
+                          icon={<AppIcon name="delete" size={ButtonTokens.compactIconSize} tone="error" />}
                           onPress={() => setDiscardCandidate(op)}
                           textClassName="text-error"
                           className="flex-1"

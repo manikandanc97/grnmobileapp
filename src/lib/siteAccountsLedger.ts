@@ -1,5 +1,6 @@
 import {
   formatDate,
+  formatDateDisplay,
   getEndOfWeek,
   getStartOfWeek,
   getToday,
@@ -11,10 +12,18 @@ import {
   normalizeExpenseDateStr,
   parseSafeDate,
 } from '@/lib/dateUtils';
-import { formatCurrency, fromPaise, toPaise } from '@/lib/finance';
+import { formatCurrency, fromPaise, roundCurrency, toPaise } from '@/lib/finance';
 import type { UnifiedLedgerEntryKind, UnifiedLedgerItem } from '@/lib/siteAccounts';
+import {
+  formatSalaryPeriodLabel,
+  formatWorkGroupListDisplay,
+  isDateLockedBySettlement,
+  resolveWorkGroupDisplayName,
+} from '@/lib/weeklySalaryCalculations';
+import type { WeeklyLabourSettlementRow } from '@/types/database';
 
 export type LedgerIconKind =
+  | 'receipt'
   | 'cash_in'
   | 'cash_out'
   | 'material'
@@ -61,12 +70,12 @@ export interface PaginatedLedgerResult {
 
 /**
  * Returns unified ledger entries for the primary Accounts ledger view,
- * including daily labour attendance (work-wise accrued wages) alongside expenses and payments.
+ * excluding unpaid calculated daily attendance wage rows (cash-based ledger).
  */
 export function filterAccountsLedgerEntries(
   entries: readonly UnifiedLedgerItem[],
 ): UnifiedLedgerItem[] {
-  return entries.slice();
+  return entries.filter((item) => item.entryKind !== 'labour_wages');
 }
 
 /**
@@ -169,7 +178,7 @@ const ENTRY_TYPE_LABELS: Record<UnifiedLedgerEntryKind, string> = {
   labour_wages: 'Labour',
   supplier_payment: 'Supplier Pay',
   payment_out: 'Payment Out',
-  payment_in: 'Payment In',
+  payment_in: 'Owner Receipt',
   cash_in: 'Cash In',
   cash_out: 'Cash Out',
 };
@@ -180,7 +189,9 @@ const ENTRY_TYPE_LABELS: Record<UnifiedLedgerEntryKind, string> = {
  */
 export function getLedgerEntryPresentation(item: UnifiedLedgerItem): LedgerEntryPresentation {
   let iconKind: LedgerIconKind = 'expense';
-  if (item.entryKind === 'payment_in' || item.entryKind === 'cash_in') {
+  if (item.entryKind === 'payment_in') {
+    iconKind = 'receipt';
+  } else if (item.entryKind === 'cash_in') {
     iconKind = 'cash_in';
   } else if (item.entryKind === 'payment_out' || item.entryKind === 'cash_out') {
     iconKind = 'cash_out';
@@ -234,18 +245,13 @@ export function getLedgerEntryPresentation(item: UnifiedLedgerItem): LedgerEntry
   let amountPrefix: '+' | '-' | '' = '';
   let amountTone: LedgerAmountTone = 'default';
 
-  if (item.cashImpact === 'in') {
-    amountPrefix = '+';
-    amountTone = 'success';
-  } else if (item.cashImpact === 'out') {
-    amountPrefix = '-';
-    if (
-      item.entryKind === 'cash_out' ||
-      item.entryKind === 'payment_out' ||
-      item.entryKind === 'supplier_payment' ||
-      item.entryKind === 'labour_advance' ||
-      item.entryKind === 'labour_settlement'
-    ) {
+  const absAmount = roundCurrency(Math.abs(item.amount ?? 0));
+  if (absAmount > 0) {
+    if (item.cashImpact === 'in') {
+      amountPrefix = '+';
+      amountTone = 'success';
+    } else if (item.cashImpact === 'out') {
+      amountPrefix = '-';
       amountTone = 'error';
     }
   }
@@ -259,6 +265,360 @@ export function getLedgerEntryPresentation(item: UnifiedLedgerItem): LedgerEntry
     amountPrefix,
     amountTone,
     isEditable: item.source === 'expenses',
+  };
+}
+
+export interface WeeklySalaryDisplayMetadata {
+  title: string;
+  workGroupsLabel: string;
+  salaryPeriodLabel: string | null;
+}
+
+/**
+ * Formats a Weekly Salary ledger entry into clean human-readable display fields,
+ * stripping internal identifiers (`custom:`, raw trade keys, legacy prefixes) for
+ * both historical and newly created settlement records.
+ */
+export function getWeeklySalaryDisplayMetadata(
+  item: Pick<UnifiedLedgerItem, 'entryKind' | 'description' | 'supplierName'>,
+  linkedSettlement?: WeeklyLabourSettlementRow | null,
+): WeeklySalaryDisplayMetadata {
+  let workGroupsLabel = '';
+  let salaryPeriodLabel: string | null = null;
+
+  if (linkedSettlement) {
+    if (linkedSettlement.week_start && linkedSettlement.week_end) {
+      salaryPeriodLabel = formatSalaryPeriodLabel(
+        linkedSettlement.week_start,
+        linkedSettlement.week_end,
+      );
+    }
+
+    const breakdown = Array.isArray(linkedSettlement.work_breakdown)
+      ? (linkedSettlement.work_breakdown as unknown[])
+      : [];
+    const breakdownObjects = breakdown.filter(
+      (entry): entry is Record<string, unknown> =>
+        Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)),
+    );
+    const activeEntries = breakdownObjects.filter(
+      (entry) =>
+        (Number(entry.salaryPayment ?? entry.netPaid ?? entry.amount ?? 0) || 0) > 0 ||
+        (Number(entry.advancesDeducted ?? 0) || 0) > 0,
+    );
+    const targetEntries = activeEntries.length > 0 ? activeEntries : breakdownObjects;
+
+    if (targetEntries.length > 0) {
+      const names = targetEntries.map((entry) => {
+        const rawLabel = typeof entry.label === 'string' ? entry.label.trim() : '';
+        const rawKey = typeof entry.key === 'string' ? entry.key.trim() : '';
+        return rawLabel
+          ? resolveWorkGroupDisplayName(rawLabel)
+          : resolveWorkGroupDisplayName(rawKey);
+      });
+      workGroupsLabel = formatWorkGroupListDisplay(names);
+    }
+
+    if (!workGroupsLabel && linkedSettlement.work_group && linkedSettlement.work_group !== 'all') {
+      workGroupsLabel = formatWorkGroupListDisplay(linkedSettlement.work_group);
+    }
+  }
+
+  if (!workGroupsLabel || !salaryPeriodLabel) {
+    const rawSupplier = (item.supplierName ?? '').trim();
+    const rawDesc = (item.description ?? '').trim();
+    const combinedRaw = [rawSupplier, rawDesc].filter(Boolean).join(' ');
+
+    if (!salaryPeriodLabel) {
+      const isoRangeMatch = combinedRaw.match(
+        /(\d{4}-\d{2}-\d{2})\s*(?:to|–|-)\s*(\d{4}-\d{2}-\d{2})/i,
+      );
+      if (isoRangeMatch) {
+        salaryPeriodLabel = formatSalaryPeriodLabel(isoRangeMatch[1], isoRangeMatch[2]);
+      } else if (rawSupplier.includes('·')) {
+        const parts = rawSupplier.split('·').map((p) => p.trim()).filter(Boolean);
+        if (parts.length >= 2) {
+          salaryPeriodLabel = parts[parts.length - 1];
+        }
+      }
+    }
+
+    if (!workGroupsLabel) {
+      const candidateSource = rawSupplier.includes('·')
+        ? rawSupplier.split('·')[0].trim()
+        : rawSupplier || rawDesc;
+
+      const cleaned = candidateSource
+        .replace(/^weekly\s+labour\s+settlement\s*[-–:]?\s*/i, '')
+        .replace(/^weekly\s+salary\s*[-–:]?\s*/i, '')
+        .replace(/\(\s*\d{4}-\d{2}-\d{2}\s*(?:to|–|-)\s*\d{4}-\d{2}-\d{2}\s*\)/gi, '')
+        .replace(/\d{4}-\d{2}-\d{2}\s*(?:to|–|-)\s*\d{4}-\d{2}-\d{2}/gi, '')
+        .replace(/\.{3}$/g, '')
+        .trim();
+
+      if (cleaned && cleaned.toLowerCase() !== 'all') {
+        const tokens = cleaned
+          .split(/[,&]/)
+          .map((t) => t.trim())
+          .filter(Boolean);
+        workGroupsLabel = formatWorkGroupListDisplay(tokens);
+      }
+    }
+  }
+
+  if (!workGroupsLabel || workGroupsLabel === 'All Work Groups') {
+    workGroupsLabel = 'Weekly Labour';
+  }
+
+  return {
+    title: 'Weekly Salary',
+    workGroupsLabel,
+    salaryPeriodLabel,
+  };
+}
+
+/**
+ * Normalizes known system-generated ledger titles while preserving
+ * original user-entered descriptions untouched.
+ */
+export function formatLedgerEntryTitle(
+  item: Pick<UnifiedLedgerItem, 'entryKind' | 'description'>,
+): string {
+  const raw = (item.description ?? '').trim();
+  if (item.entryKind === 'labour_settlement') {
+    return 'Weekly Salary';
+  }
+  if (!raw) return '';
+
+  if (/^weekly\s+labour\s+settlement\b/i.test(raw)) {
+    return 'Weekly Salary';
+  }
+
+  if (/^supplier\s+on-account\s+payment$/i.test(raw)) {
+    return 'Supplier Payment';
+  }
+  if (/^supplier\s+on-account\s+payment\s*[-–:]\s*/i.test(raw)) {
+    return raw.replace(/^supplier\s+on-account\s+payment\s*[-–:]\s*/i, 'Supplier Payment – ');
+  }
+
+  if (item.entryKind === 'labour_advance') {
+    const withoutWeekTag = raw
+      .replace(/\s*\(\s*(?:current|previous|next|this|last)\s+week\s*\)\s*/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (withoutWeekTag) {
+      return withoutWeekTag;
+    }
+  }
+
+  return raw;
+}
+
+export interface LedgerRowDisplay {
+  title: string;
+  subtitle: string | null;
+}
+
+/**
+ * Builds the compact accounts-notebook title and optional subtitle for a ledger row.
+ * - Weekly Salary: title "Weekly Salary", subtitle = salary date range only.
+ * - Other entries: normalized title + relevant quantity/rate and/or non-redundant supplier name.
+ */
+export function getLedgerRowDisplay(
+  item: UnifiedLedgerItem,
+  linkedSettlement?: WeeklyLabourSettlementRow | null,
+): LedgerRowDisplay {
+  if (item.entryKind === 'labour_settlement') {
+    const salaryMeta = getWeeklySalaryDisplayMetadata(item, linkedSettlement);
+    return {
+      title: salaryMeta.title,
+      subtitle: salaryMeta.salaryPeriodLabel,
+    };
+  }
+
+  const title = formatLedgerEntryTitle(item);
+  if (item.entryKind === 'labour_wages') {
+    return { title, subtitle: null };
+  }
+
+  const presentation = getLedgerEntryPresentation(item);
+  const parts: string[] = [];
+  if (presentation.quantityRateText) {
+    parts.push(presentation.quantityRateText);
+  }
+
+  const rawSupplier = (item.supplierName ?? '').trim();
+  if (rawSupplier) {
+    const lowerSupplier = rawSupplier.toLowerCase();
+    const isRedundant =
+      lowerSupplier === title.toLowerCase() ||
+      lowerSupplier === presentation.typeLabel.toLowerCase();
+    if (!isRedundant) {
+      parts.push(rawSupplier);
+    }
+  }
+
+  return {
+    title,
+    subtitle: parts.length > 0 ? parts.join(' · ') : null,
+  };
+}
+
+export interface LedgerEntryProtectionContext {
+  isSiteReadOnly?: boolean;
+  settlements?: readonly WeeklyLabourSettlementRow[];
+  allocatedAdvanceIds?: ReadonlySet<string>;
+}
+
+export interface LedgerEntryCapabilities {
+  canViewDetails: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  isProtected: boolean;
+  linkedSettlement: WeeklyLabourSettlementRow | null;
+  editLabel: string;
+  deleteLabel: string;
+  readOnlyReason: string | null;
+}
+
+function findLinkedSettlementForExpense(
+  settlements: readonly WeeklyLabourSettlementRow[],
+  item: UnifiedLedgerItem,
+): WeeklyLabourSettlementRow | null {
+  if (item.entryKind === 'labour_settlement') {
+    return (
+      settlements.find(
+        (s) =>
+          !s.deleted_at &&
+          s.site_id === item.siteId &&
+          (s.expense_id === item.sourceId || s.id === item.sourceId),
+      ) ?? null
+    );
+  }
+  if (item.entryKind === 'labour_advance') {
+    return (
+      settlements.find((s) => {
+        if (s.deleted_at || s.site_id !== item.siteId) return false;
+        const items = Array.isArray(s.advance_deductions) ? s.advance_deductions : [];
+        return items.some((entry) => {
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+          const obj = entry as Record<string, unknown>;
+          return obj.expenseId === item.sourceId && Number(obj.deductedAmount ?? 0) > 0;
+        });
+      }) ?? null
+    );
+  }
+  return null;
+}
+
+/**
+ * Resolves action capabilities and read-only protection explanations for a Site Accounts ledger row.
+ */
+export function getLedgerEntryCapabilities(
+  item: UnifiedLedgerItem,
+  context: LedgerEntryProtectionContext = {},
+): LedgerEntryCapabilities {
+  const { isSiteReadOnly = false, settlements = [], allocatedAdvanceIds } = context;
+
+  const isDailyLabour = item.source === 'site_labor_daily';
+  const defaultEditLabel = isDailyLabour ? 'Edit Attendance' : 'Edit Entry';
+  const defaultDeleteLabel = isDailyLabour ? 'Delete Attendance' : 'Delete Entry';
+
+  if (isSiteReadOnly) {
+    return {
+      canViewDetails: true,
+      canEdit: false,
+      canDelete: false,
+      isProtected: true,
+      linkedSettlement: null,
+      editLabel: defaultEditLabel,
+      deleteLabel: defaultDeleteLabel,
+      readOnlyReason: 'This site is marked as Completed. Reopen the site to edit or delete entries.',
+    };
+  }
+
+  if (isDailyLabour) {
+    const locked = isDateLockedBySettlement(settlements, item.siteId, item.date);
+    if (locked) {
+      return {
+        canViewDetails: true,
+        canEdit: false,
+        canDelete: false,
+        isProtected: true,
+        linkedSettlement: locked,
+        editLabel: defaultEditLabel,
+        deleteLabel: defaultDeleteLabel,
+        readOnlyReason: `Attendance for ${formatDateDisplay(item.date)} is part of settled weekly salary (${formatDateDisplay(locked.week_start)} to ${formatDateDisplay(locked.week_end)}). Edit or reverse that settlement to modify this day.`,
+      };
+    }
+
+    return {
+      canViewDetails: true,
+      canEdit: true,
+      canDelete: true,
+      isProtected: false,
+      linkedSettlement: null,
+      editLabel: defaultEditLabel,
+      deleteLabel: defaultDeleteLabel,
+      readOnlyReason: null,
+    };
+  }
+
+  if (item.source === 'expenses') {
+    if (item.entryKind === 'labour_settlement') {
+      const linkedSettlement = findLinkedSettlementForExpense(settlements, item);
+      return {
+        canViewDetails: true,
+        canEdit: false,
+        canDelete: false,
+        isProtected: false,
+        linkedSettlement,
+        editLabel: defaultEditLabel,
+        deleteLabel: 'Delete Entry',
+        readOnlyReason: null,
+      };
+    }
+
+    if (item.entryKind === 'labour_advance' && allocatedAdvanceIds?.has(item.sourceId)) {
+      const linkedSettlement = findLinkedSettlementForExpense(settlements, item);
+      return {
+        canViewDetails: true,
+        canEdit: false,
+        canDelete: false,
+        isProtected: true,
+        linkedSettlement,
+        editLabel: defaultEditLabel,
+        deleteLabel: defaultDeleteLabel,
+        readOnlyReason: linkedSettlement
+          ? `Allocated to weekly settlement (${formatDateDisplay(linkedSettlement.week_start)} to ${formatDateDisplay(linkedSettlement.week_end)}). Edit or reverse that settlement first to modify this advance.`
+          : 'This labour advance has already been allocated to a weekly salary settlement.',
+      };
+    }
+
+    return {
+      canViewDetails: true,
+      canEdit: true,
+      canDelete: true,
+      isProtected: false,
+      linkedSettlement: null,
+      editLabel: defaultEditLabel,
+      deleteLabel: defaultDeleteLabel,
+      readOnlyReason: null,
+    };
+  }
+
+  return {
+    canViewDetails: true,
+    canEdit: false,
+    canDelete: false,
+    isProtected: true,
+    linkedSettlement: null,
+    editLabel: defaultEditLabel,
+    deleteLabel: defaultDeleteLabel,
+    readOnlyReason:
+      item.source === 'materials'
+        ? 'Legacy material record. Manage this item from the Materials section.'
+        : 'Legacy cash book transaction. Cash book records are read-only in Site Accounts.',
   };
 }
 
@@ -299,7 +659,8 @@ export interface FilteredLedgerSummary {
 }
 
 const LABOUR_FILTER_KINDS: ReadonlySet<UnifiedLedgerEntryKind> = new Set([
-  'labour_wages',
+  'labour_advance',
+  'labour_settlement',
 ]);
 
 const OTHER_EXPENSE_FILTER_KINDS: ReadonlySet<UnifiedLedgerEntryKind> = new Set([
@@ -339,6 +700,16 @@ export function matchesLedgerSearchQuery(
   if (item.entryKind === 'labour_wages' && ('labour wages'.includes(normalizedQuery) || 'labor'.includes(normalizedQuery))) {
     return true;
   }
+  if (item.entryKind === 'labour_settlement') {
+    const display = getWeeklySalaryDisplayMetadata(item);
+    if (display.title.toLowerCase().includes(normalizedQuery)) return true;
+    if (display.workGroupsLabel.toLowerCase().includes(normalizedQuery)) return true;
+    if (display.salaryPeriodLabel && display.salaryPeriodLabel.toLowerCase().includes(normalizedQuery)) {
+      return true;
+    }
+  }
+  const normalizedTitle = formatLedgerEntryTitle(item).toLowerCase();
+  if (normalizedTitle.includes(normalizedQuery)) return true;
   return false;
 }
 
@@ -465,9 +836,8 @@ export function computeFilteredLedgerSummary(
       paymentInPaise += cashPaise;
     } else if (item.cashImpact === 'out') {
       paymentOutPaise += cashPaise;
+      expensesTotalPaise += cashPaise;
     }
-
-    expensesTotalPaise += toPaise(item.costImpact);
 
     if (
       item.quantity !== null &&

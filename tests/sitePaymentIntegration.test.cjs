@@ -43,23 +43,35 @@ function loadPaymentModules() {
     '@/lib/laborShifts': laborShifts,
     '@/lib/dateUtils': dateUtils,
   });
+  const exportUtils = loadTs('src/lib/exportUtils.ts', {
+    'react-native': { Platform: { OS: 'web' } },
+  });
+  const logoDataUri = loadTs('src/constants/logoDataUri.ts');
+  const weeklySalaryCalculations = loadTs('src/lib/weeklySalaryCalculations.ts', {
+    '@/constants/logoDataUri': logoDataUri,
+    '@/lib/dateUtils': dateUtils,
+    '@/lib/exportUtils': exportUtils,
+    '@/lib/finance': finance,
+    '@/lib/laborShifts': laborShifts,
+  });
   const siteAccountsLedger = loadTs('src/lib/siteAccountsLedger.ts', {
     '@/lib/dateUtils': dateUtils,
     '@/lib/finance': finance,
     '@/lib/siteAccounts': siteAccounts,
+    '@/lib/weeklySalaryCalculations': weeklySalaryCalculations,
   });
-  const sitePaymentFormProxy = {};
+  const workGroupNotes = loadTs('src/lib/workGroupNotes.ts');
   const quickExpenseForm = loadTs('src/lib/quickExpenseForm.ts', {
     '@/lib/siteAccounts': siteAccounts,
     '@/lib/finance': finance,
-    '@/lib/sitePaymentForm': sitePaymentFormProxy,
+    '@/lib/workGroupNotes': workGroupNotes,
   });
   const sitePaymentForm = loadTs('src/lib/sitePaymentForm.ts', {
     '@/lib/siteAccounts': siteAccounts,
     '@/lib/quickExpenseForm': quickExpenseForm,
     '@/lib/finance': finance,
+    '@/lib/workGroupNotes': workGroupNotes,
   });
-  Object.assign(sitePaymentFormProxy, sitePaymentForm);
 
   return {
     siteAccounts,
@@ -266,10 +278,10 @@ test('Phase 7: financial rules verify Payment In ₹1,00,000, Direct ₹5,000, C
   assert.ok(pOutItem);
 
   const pInPres = siteAccountsLedger.getLedgerEntryPresentation(pInItem);
-  assert.equal(pInPres.iconKind, 'cash_in');
+  assert.equal(pInPres.iconKind, 'receipt');
   assert.equal(pInPres.amountPrefix, '+');
   assert.equal(pInPres.amountTone, 'success');
-  assert.equal(pInPres.typeLabel, 'Payment In');
+  assert.equal(pInPres.typeLabel, 'Owner Receipt');
   assert.equal(pInPres.isEditable, true);
 
   const pOutPres = siteAccountsLedger.getLedgerEntryPresentation(pOutItem);

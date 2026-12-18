@@ -1,13 +1,9 @@
-import { Radius, IconSizes, Spacing } from '@/constants/theme';
+import { Radius, IconSizes, IconStrokeWidths, Spacing } from '@/constants/theme';
 import React, { useMemo } from 'react';
 import { Tabs } from 'expo-router';
 import { View, Text, StyleSheet, Platform } from 'react-native';
-import {
-  Home,
-  Building2,
-  BarChart3,
-  LucideIcon,
-} from 'lucide-react-native';
+import type { LucideIcon } from 'lucide-react-native';
+import { AppIcons } from '@/constants/icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useAuth } from '@/providers/AuthProvider';
@@ -27,9 +23,9 @@ function TabIcon({ focused, IconComponent }: { focused: boolean; IconComponent: 
   return (
     <View style={[styles.iconPill, focused && { backgroundColor: theme.selectedBg }]}>
       <IconComponent
-        size={24}
+        size={IconSizes.lg}
         color={focused ? theme.brand : theme.textSecondary}
-        strokeWidth={2}
+        strokeWidth={IconStrokeWidths.regular}
       />
     </View>
   );
@@ -110,7 +106,7 @@ export default function TabsLayout() {
         }}
         options={{
           title: 'Home',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={Home} />,
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={AppIcons.home} />,
         }}
       />
       <Tabs.Screen
@@ -123,7 +119,7 @@ export default function TabsLayout() {
         })}
         options={{
           title: 'Sites',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={Building2} />,
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={AppIcons.sites} />,
         }}
       />
       <Tabs.Screen
@@ -136,7 +132,7 @@ export default function TabsLayout() {
         })}
         options={{
           title: 'Reports',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={BarChart3} />,
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} IconComponent={AppIcons.reports} />,
         }}
       />
       <Tabs.Screen

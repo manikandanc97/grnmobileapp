@@ -8,6 +8,7 @@ import {
 import {
   ALL_LABOR_TRADES,
   LEGACY_LABOR_TRADES,
+  WORKER_ROLES,
   TradeKey,
   calculateRecordLaborCost,
   calculateRecordLaborCount,
@@ -20,10 +21,14 @@ import {
   getRecordWorkSummary,
   readCustomWorkEntries,
   readLumpSumEntries,
+  resolveWorkGroupDisplayName,
+  formatWorkGroupListDisplay,
 } from '@/lib/laborShifts';
 import { formatCurrency, fromPaise, roundCurrency, sumCurrency, toPaise } from '@/lib/finance';
 import { formatLocalDateStr, normalizeExpenseDateStr } from '@/lib/dateUtils';
 import { escapeHtml } from '@/lib/exportUtils';
+
+export { resolveWorkGroupDisplayName, formatWorkGroupListDisplay };
 
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const WEEKDAY_FULL_NAMES = [
@@ -60,6 +65,9 @@ export interface WorkGroupSummaryItem {
   shifts: number;
   amount: number;
   isLumpSum: boolean;
+  grossWages?: number;
+  advancesDeducted?: number;
+  salaryPayment?: number;
 }
 
 export interface DailyWageBreakdownItem extends WeekDayInfo {
@@ -83,13 +91,49 @@ export interface AdvanceDeductionItem {
   remainingAfter: number;
 }
 
-export interface AdvanceDeductionSummary {
+export interface WorkGroupDeductionSummary {
+  key: string;
+  label: string;
   grossWages: number;
   advancesDeducted: number;
+  previouslyPaid: number;
   netSalary: number;
   excessAdvance: number;
   deductions: AdvanceDeductionItem[];
+  newAdvancesDeducted: number;
+  newDeductions: AdvanceDeductionItem[];
+}
+
+export interface AdvanceDeductionSummary {
+  grossWages: number;
+  advancesDeducted: number;
+  previouslyPaid: number;
+  netSalary: number;
+  excessAdvance: number;
+  deductions: AdvanceDeductionItem[];
+  newDeductions: AdvanceDeductionItem[];
   availableAdvances: AdvanceDeductionItem[];
+  byWorkGroup: Record<string, WorkGroupDeductionSummary>;
+}
+
+export interface DailyCategoryBreakdownItem {
+  key: string;
+  workGroupKey: string;
+  label: string;
+  count: number;
+  rate: number;
+  shifts: number;
+  wages: number;
+  isLumpSum: boolean;
+  isCustom: boolean;
+}
+
+export interface MonthWeekOption {
+  weekNumber: number;
+  label: string;
+  weekStartYmd: string;
+  weekEndYmd: string;
+  dates: WeekDayInfo[];
 }
 
 export function getPresetWeekConfig(preset: SalaryWeekPreset, customStart = 1, customEnd = 6): SalaryWeekConfig {
@@ -98,6 +142,9 @@ export function getPresetWeekConfig(preset: SalaryWeekPreset, customStart = 1, c
   }
   if (preset === 'monday_saturday') {
     return { weekPreset: 'monday_saturday', startWeekday: 1, endWeekday: 6 };
+  }
+  if (preset === 'date_based') {
+    return { weekPreset: 'date_based', startWeekday: 0, endWeekday: 6 };
   }
   const start = Math.trunc(Number(customStart));
   const end = Math.trunc(Number(customEnd));
@@ -109,8 +156,11 @@ export function getPresetWeekConfig(preset: SalaryWeekPreset, customStart = 1, c
 }
 
 export function validateSalaryWeekConfig(config: SalaryWeekConfig): string | null {
-  if (!['sunday_saturday', 'monday_saturday', 'custom'].includes(config.weekPreset)) {
+  if (!['sunday_saturday', 'monday_saturday', 'date_based', 'custom'].includes(config.weekPreset)) {
     return 'Select a valid weekly salary cycle.';
+  }
+  if (config.weekPreset === 'date_based') {
+    return null;
   }
   if (!Number.isInteger(config.startWeekday) || config.startWeekday < 0 || config.startWeekday > 6) {
     return 'Start weekday must be between Sunday and Saturday.';
@@ -140,6 +190,9 @@ export function formatWeekPresetLabel(
   }
   if (setting.weekPreset === 'monday_saturday') {
     return 'Monday – Saturday (6 days)';
+  }
+  if (setting.weekPreset === 'date_based') {
+    return 'Date-based weeks (1–7, 8–14, 15–21, 22–28, 29–end)';
   }
   return `Custom: ${WEEKDAYS[setting.startWeekday]} – ${WEEKDAYS[setting.endWeekday]} (${days} day${days === 1 ? '' : 's'})`;
 }
@@ -186,6 +239,248 @@ export function buildWeekDatesForSetting(
 
 export function buildWeekDates(weekStart: Date): WeekDayInfo[] {
   return buildWeekDatesForSetting(weekStart, weekStart.getDay(), (weekStart.getDay() + 6) % 7);
+}
+
+const MONTH_SHORT_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_FULL_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+export function formatMonthYearLabel(year: number, monthIndex: number): string {
+  return `${MONTH_FULL_NAMES[monthIndex] || ''} ${year}`.trim();
+}
+
+export function formatDayDateLabel(ymd: string): string {
+  const parts = ymd.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return ymd;
+  const [, m, d] = parts;
+  return `${String(d).padStart(2, '0')} ${MONTH_SHORT_NAMES[m - 1] || ''}`.trim();
+}
+
+/**
+ * Formats a compact week date range label such as "13–19 Dec" or "28 Nov–04 Dec".
+ */
+export function formatCompactWeekRangeLabel(weekStart: string, weekEnd: string): string {
+  const sParts = weekStart.split('-').map(Number);
+  const eParts = weekEnd.split('-').map(Number);
+  if (
+    sParts.length !== 3 ||
+    eParts.length !== 3 ||
+    sParts.some((n) => !Number.isFinite(n)) ||
+    eParts.some((n) => !Number.isFinite(n))
+  ) {
+    return `${weekStart}–${weekEnd}`;
+  }
+  const [sy, sm, sd] = sParts;
+  const [ey, em, ed] = eParts;
+  const sMon = MONTH_SHORT_NAMES[sm - 1] || '';
+  const eMon = MONTH_SHORT_NAMES[em - 1] || '';
+  if (sy === ey && sm === em) {
+    return `${String(sd).padStart(2, '0')}–${String(ed).padStart(2, '0')} ${eMon}`.trim();
+  }
+  return `${String(sd).padStart(2, '0')} ${sMon}–${String(ed).padStart(2, '0')} ${eMon}`.trim();
+}
+
+/**
+ * Formats a full human-readable salary period label such as
+ * "6 – 12 Dec 2026", "28 Nov – 4 Dec 2026", or "28 Dec 2026 – 3 Jan 2027".
+ */
+export function formatSalaryPeriodLabel(weekStart: string, weekEnd: string): string {
+  const sParts = weekStart.split('-').map(Number);
+  const eParts = weekEnd.split('-').map(Number);
+  if (
+    sParts.length !== 3 ||
+    eParts.length !== 3 ||
+    sParts.some((n) => !Number.isFinite(n)) ||
+    eParts.some((n) => !Number.isFinite(n))
+  ) {
+    return `${weekStart} – ${weekEnd}`;
+  }
+  const [sy, sm, sd] = sParts;
+  const [ey, em, ed] = eParts;
+  const sMon = MONTH_SHORT_NAMES[sm - 1] || '';
+  const eMon = MONTH_SHORT_NAMES[em - 1] || '';
+  if (sy === ey && sm === em) {
+    return `${sd} – ${ed} ${eMon} ${ey}`.trim();
+  }
+  if (sy === ey) {
+    return `${sd} ${sMon} – ${ed} ${eMon} ${ey}`.trim();
+  }
+  return `${sd} ${sMon} ${sy} – ${ed} ${eMon} ${ey}`.trim();
+}
+
+export function getWeeksForMonth(
+  year: number,
+  monthIndex: number,
+  config: Pick<SalaryWeekConfig, 'weekPreset' | 'startWeekday' | 'endWeekday'>
+): MonthWeekOption[] {
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+
+  if (config.weekPreset === 'date_based') {
+    const ranges: [number, number][] = [
+      [1, 7],
+      [8, 14],
+      [15, 21],
+      [22, 28],
+    ];
+    if (daysInMonth >= 29) {
+      ranges.push([29, daysInMonth]);
+    }
+    return ranges.map(([startDay, endDay], idx) => {
+      const dates: WeekDayInfo[] = [];
+      for (let dayNum = startDay; dayNum <= endDay; dayNum += 1) {
+        const dt = new Date(year, monthIndex, dayNum);
+        const ymd = formatLocalDateStr(dt);
+        dates.push({
+          ymd,
+          dayIndex: dt.getDay(),
+          dayName: WEEKDAYS[dt.getDay()],
+          displayDate: formatShortDate(ymd),
+        });
+      }
+      return {
+        weekNumber: idx + 1,
+        label: `Week ${idx + 1}`,
+        weekStartYmd: dates[0]?.ymd || '',
+        weekEndYmd: dates[dates.length - 1]?.ymd || '',
+        dates,
+      };
+    });
+  }
+
+  // Weekday-based cycles: all weeks whose start_weekday falls within this calendar month.
+  const weeks: MonthWeekOption[] = [];
+  for (let dayNum = 1; dayNum <= daysInMonth; dayNum += 1) {
+    const dt = new Date(year, monthIndex, dayNum);
+    if (dt.getDay() !== config.startWeekday) continue;
+    const dates = buildWeekDatesForSetting(dt, config.startWeekday, config.endWeekday);
+    const weekNumber = weeks.length + 1;
+    weeks.push({
+      weekNumber,
+      label: `Week ${weekNumber}`,
+      weekStartYmd: dates[0]?.ymd || '',
+      weekEndYmd: dates[dates.length - 1]?.ymd || '',
+      dates,
+    });
+  }
+  return weeks;
+}
+
+export function findCurrentWeekInMonthSystem(
+  referenceDate: Date,
+  config: Pick<SalaryWeekConfig, 'weekPreset' | 'startWeekday' | 'endWeekday'>
+): { year: number; monthIndex: number; weekNumber: number } {
+  const localRef = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+
+  if (config.weekPreset === 'date_based') {
+    const day = localRef.getDate();
+    const weekNumber = day <= 7 ? 1 : day <= 14 ? 2 : day <= 21 ? 3 : day <= 28 ? 4 : 5;
+    return {
+      year: localRef.getFullYear(),
+      monthIndex: localRef.getMonth(),
+      weekNumber,
+    };
+  }
+
+  const weekStart = getWeekStartForDate(localRef, config.startWeekday);
+  const year = weekStart.getFullYear();
+  const monthIndex = weekStart.getMonth();
+  const targetYmd = formatLocalDateStr(weekStart);
+  const weeks = getWeeksForMonth(year, monthIndex, config);
+  const matched = weeks.find((w) => w.weekStartYmd === targetYmd);
+  return {
+    year,
+    monthIndex,
+    weekNumber: matched?.weekNumber ?? 1,
+  };
+}
+
+export function getDailyCategoryBreakdowns(
+  record: SiteLaborDailyRow | undefined,
+  workFilter: TradeFilter = 'all'
+): DailyCategoryBreakdownItem[] {
+  if (!record) return [];
+  const items: DailyCategoryBreakdownItem[] = [];
+  const lumpSums = readLumpSumEntries(record);
+
+  for (const trade of ALL_LABOR_TRADES) {
+    if (workFilter !== 'all' && workFilter !== trade.key) continue;
+    const ls = trade.supportsLumpSum ? lumpSums[trade.key] : undefined;
+    if (ls?.enabled) {
+      if (ls.persons > 0 || ls.amount > 0) {
+        items.push({
+          key: `lump:${trade.key}`,
+          workGroupKey: trade.key,
+          label: `${trade.label} (Lump Sum)`,
+          count: ls.persons,
+          rate: ls.persons > 0 ? roundCurrency(ls.amount / ls.persons) : ls.amount,
+          shifts: ls.labourDays || ls.persons,
+          wages: roundCurrency(ls.amount),
+          isLumpSum: true,
+          isCustom: false,
+        });
+      }
+      continue;
+    }
+
+    for (const roleKey of trade.roleKeys) {
+      const role = WORKER_ROLES.find((r) => r.key === roleKey);
+      if (!role) continue;
+      const count = getRecordRoleCount(record, roleKey);
+      const rate = getRecordRoleRawRate(record, roleKey);
+      const shifts = roundCurrency(getRecordRoleShifts(record, roleKey));
+      const wages = roundCurrency(shifts * rate);
+      if (count > 0 || wages > 0) {
+        items.push({
+          key: roleKey,
+          workGroupKey: trade.key,
+          label: role.label,
+          count,
+          rate,
+          shifts,
+          wages,
+          isLumpSum: false,
+          isCustom: false,
+        });
+      }
+    }
+  }
+
+  for (const cw of readCustomWorkEntries(record)) {
+    if (workFilter !== 'all' && workFilter !== cw.key) continue;
+    const shifts = roundCurrency(getCustomWorkShifts(cw));
+    const wages = roundCurrency(shifts * cw.rate);
+    if (cw.count > 0 || wages > 0) {
+      items.push({
+        key: cw.key,
+        workGroupKey: cw.key,
+        label: cw.name,
+        count: cw.count,
+        rate: cw.rate,
+        shifts,
+        wages,
+        isLumpSum: false,
+        isCustom: true,
+      });
+    }
+  }
+
+  return items;
 }
 
 export function computeMasonryWeeklySummary(
@@ -534,24 +829,333 @@ export function getSettledAdvanceDeductionsMap(
   return deductedPaiseMap;
 }
 
+function getSameWeekSettlementAllocations(
+  settlements: readonly WeeklyLabourSettlementRow[],
+  siteId: string,
+  weekStart?: string,
+  weekEnd?: string
+): {
+  paidByGroupPaise: Map<string, number>;
+  advByGroupPaise: Map<string, number>;
+  consumedAdvanceIdsPaise: Map<string, number>;
+} {
+  const paidByGroupPaise = new Map<string, number>();
+  const advByGroupPaise = new Map<string, number>();
+  const consumedAdvanceIdsPaise = new Map<string, number>();
+
+  if (!weekStart || !weekEnd) {
+    return { paidByGroupPaise, advByGroupPaise, consumedAdvanceIdsPaise };
+  }
+
+  for (const s of settlements) {
+    if (
+      s.deleted_at ||
+      s.site_id !== siteId ||
+      s.week_start !== weekStart ||
+      s.week_end !== weekEnd
+    ) {
+      continue;
+    }
+
+    const advItems = Array.isArray(s.advance_deductions) ? s.advance_deductions : [];
+    for (const item of advItems) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const obj = item as Record<string, unknown>;
+      const expenseId = typeof obj.expenseId === 'string' ? obj.expenseId : '';
+      const deducted = Number(obj.deductedAmount ?? 0);
+      if (!expenseId || !Number.isFinite(deducted) || deducted <= 0) continue;
+      consumedAdvanceIdsPaise.set(
+        expenseId,
+        (consumedAdvanceIdsPaise.get(expenseId) ?? 0) + toPaise(deducted)
+      );
+    }
+
+    const breakdown = Array.isArray(s.work_breakdown) ? s.work_breakdown : [];
+    if (breakdown.length > 0) {
+      for (const rawItem of breakdown) {
+        if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) continue;
+        const item = rawItem as Record<string, unknown>;
+        const key = typeof item.key === 'string' ? item.key.trim() : '';
+        if (!key) continue;
+
+        const hasExplicitPayment =
+          item.salaryPayment !== undefined || item.netPaid !== undefined;
+        const paidVal = hasExplicitPayment
+          ? Number(item.salaryPayment ?? item.netPaid ?? 0)
+          : s.work_group !== 'all'
+            ? Number(s.net_paid ?? 0)
+            : Math.max(0, Number(item.amount ?? 0) - Number(item.advancesDeducted ?? 0));
+        const advVal = Number(item.advancesDeducted ?? 0);
+
+        if (Number.isFinite(paidVal) && paidVal > 0) {
+          paidByGroupPaise.set(key, (paidByGroupPaise.get(key) ?? 0) + toPaise(paidVal));
+        }
+        if (Number.isFinite(advVal) && advVal > 0) {
+          advByGroupPaise.set(key, (advByGroupPaise.get(key) ?? 0) + toPaise(advVal));
+        }
+      }
+    } else if (s.work_group && s.work_group !== 'all') {
+      const paidPaise = toPaise(s.net_paid);
+      const advPaise = toPaise(s.advances_deducted);
+      if (paidPaise > 0) {
+        paidByGroupPaise.set(
+          s.work_group,
+          (paidByGroupPaise.get(s.work_group) ?? 0) + paidPaise
+        );
+      }
+      if (advPaise > 0) {
+        advByGroupPaise.set(
+          s.work_group,
+          (advByGroupPaise.get(s.work_group) ?? 0) + advPaise
+        );
+      }
+    }
+  }
+
+  return { paidByGroupPaise, advByGroupPaise, consumedAdvanceIdsPaise };
+}
+
+function allocateAdvancesForWorkGroups(params: {
+  workGroups: readonly WorkGroupSummaryItem[];
+  eligibleAdvances: readonly ExpenseRow[];
+  consumedPaiseMap: Map<string, number>;
+  weekEnd: string;
+  selectedWorkGroup: TradeFilter;
+  alreadyPaidByGroupPaise?: Map<string, number>;
+  alreadyAdvByGroupPaise?: Map<string, number>;
+}): {
+  grossWagesPaise: number;
+  totalDeductedPaise: number;
+  totalPreviouslyPaidPaise: number;
+  totalNewDeductedPaise: number;
+  totalNetSalaryPaise: number;
+  totalAvailablePaise: number;
+  availableAdvances: AdvanceDeductionItem[];
+  deductions: AdvanceDeductionItem[];
+  byWorkGroup: Record<string, WorkGroupDeductionSummary>;
+} {
+  const {
+    workGroups,
+    eligibleAdvances,
+    consumedPaiseMap,
+    weekEnd,
+    selectedWorkGroup,
+    alreadyPaidByGroupPaise,
+    alreadyAdvByGroupPaise,
+  } = params;
+
+  const remainingWagesByGroupPaise = new Map<string, number>();
+  const grossWagesByGroupPaise = new Map<string, number>();
+  const deductedByGroupPaise = new Map<string, number>();
+  const groupLabelMap = new Map<string, string>();
+  const deductionsByGroup = new Map<string, AdvanceDeductionItem[]>();
+
+  for (const wg of workGroups) {
+    if (selectedWorkGroup !== 'all' && wg.key !== selectedWorkGroup) continue;
+    const paise = toPaise(wg.amount);
+    const alreadyPaidPaise = alreadyPaidByGroupPaise?.get(wg.key) ?? 0;
+    const alreadyAdvPaise = alreadyAdvByGroupPaise?.get(wg.key) ?? 0;
+    const remainingBeforeNewAdv = Math.max(0, paise - alreadyAdvPaise - alreadyPaidPaise);
+    remainingWagesByGroupPaise.set(wg.key, remainingBeforeNewAdv);
+    grossWagesByGroupPaise.set(wg.key, paise);
+    deductedByGroupPaise.set(wg.key, 0);
+    groupLabelMap.set(wg.key, wg.label);
+    deductionsByGroup.set(wg.key, []);
+  }
+
+  const grossWagesPaise = Array.from(grossWagesByGroupPaise.values()).reduce((s, v) => s + v, 0);
+
+  const workingItems: {
+    expense: ExpenseRow;
+    date: string;
+    workGroup: string;
+    originalPaise: number;
+    prevDeductedPaise: number;
+    availablePaise: number;
+    deductedPaise: number;
+    appliedToGroup: Record<string, number>;
+  }[] = [];
+
+  for (const exp of eligibleAdvances) {
+    const dateStr = normalizeExpenseDateStr(exp.expense_date) || exp.expense_date;
+    if (dateStr > weekEnd) continue;
+
+    const originalPaise = toPaise(exp.amount);
+    const prevDeductedPaise = consumedPaiseMap.get(exp.id) ?? 0;
+    const availablePaise = Math.max(0, originalPaise - prevDeductedPaise);
+    if (availablePaise <= 0) continue;
+
+    const workGroup = matchAdvanceWorkGroup(exp, workGroups);
+    if (selectedWorkGroup !== 'all' && workGroup !== selectedWorkGroup && workGroup !== 'general') {
+      continue;
+    }
+
+    workingItems.push({
+      expense: exp,
+      date: dateStr,
+      workGroup,
+      originalPaise,
+      prevDeductedPaise,
+      availablePaise,
+      deductedPaise: 0,
+      appliedToGroup: {},
+    });
+  }
+
+  // Pass 1: Match work-group-specific advances to their work group's wages
+  for (const item of workingItems) {
+    if (item.workGroup === 'general') continue;
+    const groupRemaining = remainingWagesByGroupPaise.get(item.workGroup) ?? 0;
+    if (groupRemaining <= 0) continue;
+    const deduct = Math.min(item.availablePaise, groupRemaining);
+    item.deductedPaise += deduct;
+    item.appliedToGroup[item.workGroup] = (item.appliedToGroup[item.workGroup] ?? 0) + deduct;
+    remainingWagesByGroupPaise.set(item.workGroup, groupRemaining - deduct);
+    deductedByGroupPaise.set(
+      item.workGroup,
+      (deductedByGroupPaise.get(item.workGroup) ?? 0) + deduct
+    );
+  }
+
+  // Pass 2: Match general (site-wide) advances against any remaining wages
+  for (const item of workingItems) {
+    if (item.workGroup !== 'general') continue;
+    let unapplied = item.availablePaise - item.deductedPaise;
+    if (unapplied <= 0) continue;
+
+    for (const [wgKey, groupRemaining] of remainingWagesByGroupPaise.entries()) {
+      if (unapplied <= 0) break;
+      if (groupRemaining <= 0) continue;
+      const deduct = Math.min(unapplied, groupRemaining);
+      item.deductedPaise += deduct;
+      unapplied -= deduct;
+      item.appliedToGroup[wgKey] = (item.appliedToGroup[wgKey] ?? 0) + deduct;
+      remainingWagesByGroupPaise.set(wgKey, groupRemaining - deduct);
+      deductedByGroupPaise.set(wgKey, (deductedByGroupPaise.get(wgKey) ?? 0) + deduct);
+    }
+  }
+
+  let totalDeductedPaise = 0;
+  let totalAvailablePaise = 0;
+  const excessByGroupPaise = new Map<string, number>();
+
+  const availableAdvances: AdvanceDeductionItem[] = workingItems.map((item) => {
+    totalDeductedPaise += item.deductedPaise;
+    totalAvailablePaise += item.availablePaise;
+    const remainingAfterPaise = item.availablePaise - item.deductedPaise;
+    if (item.workGroup !== 'general' && remainingAfterPaise > 0) {
+      excessByGroupPaise.set(
+        item.workGroup,
+        (excessByGroupPaise.get(item.workGroup) ?? 0) + remainingAfterPaise
+      );
+    }
+
+    const dto: AdvanceDeductionItem = {
+      expenseId: item.expense.id,
+      date: item.date,
+      description: item.expense.title,
+      vendor: item.expense.vendor ?? null,
+      workGroup: item.workGroup,
+      originalAmount: fromPaise(item.originalPaise),
+      previouslyDeducted: fromPaise(item.prevDeductedPaise),
+      availableAmount: fromPaise(item.availablePaise),
+      deductedAmount: fromPaise(item.deductedPaise),
+      remainingAfter: fromPaise(remainingAfterPaise),
+    };
+
+    for (const [wgKey, amtPaise] of Object.entries(item.appliedToGroup)) {
+      if (amtPaise <= 0) continue;
+      const list = deductionsByGroup.get(wgKey) ?? [];
+      list.push({
+        ...dto,
+        deductedAmount: fromPaise(amtPaise),
+      });
+      deductionsByGroup.set(wgKey, list);
+    }
+
+    return dto;
+  });
+
+  const deductions = availableAdvances.filter((d) => d.deductedAmount > 0);
+  const byWorkGroup: Record<string, WorkGroupDeductionSummary> = {};
+  let totalPreviouslyPaidPaise = 0;
+  let totalAllAdvancesDeductedPaise = 0;
+  let totalNetSalaryPaise = 0;
+
+  for (const [wgKey, grossPaise] of grossWagesByGroupPaise.entries()) {
+    const newDeductedPaise = deductedByGroupPaise.get(wgKey) ?? 0;
+    const alreadyAdvPaise = alreadyAdvByGroupPaise?.get(wgKey) ?? 0;
+    const alreadyPaidPaise = alreadyPaidByGroupPaise?.get(wgKey) ?? 0;
+    const totalGroupAdvPaise = alreadyAdvPaise + newDeductedPaise;
+    const netSalaryPaise = Math.max(0, grossPaise - totalGroupAdvPaise - alreadyPaidPaise);
+    const excessPaise = excessByGroupPaise.get(wgKey) ?? 0;
+    const groupDeductions = deductionsByGroup.get(wgKey) ?? [];
+
+    totalPreviouslyPaidPaise += alreadyPaidPaise;
+    totalAllAdvancesDeductedPaise += totalGroupAdvPaise;
+    totalNetSalaryPaise += netSalaryPaise;
+
+    byWorkGroup[wgKey] = {
+      key: wgKey,
+      label: groupLabelMap.get(wgKey) ?? wgKey,
+      grossWages: fromPaise(grossPaise),
+      advancesDeducted: fromPaise(totalGroupAdvPaise),
+      previouslyPaid: fromPaise(alreadyPaidPaise),
+      netSalary: fromPaise(netSalaryPaise),
+      excessAdvance: fromPaise(excessPaise),
+      deductions: groupDeductions,
+      newAdvancesDeducted: fromPaise(newDeductedPaise),
+      newDeductions: groupDeductions,
+    };
+  }
+
+  return {
+    grossWagesPaise,
+    totalDeductedPaise: totalAllAdvancesDeductedPaise,
+    totalPreviouslyPaidPaise,
+    totalNewDeductedPaise: totalDeductedPaise,
+    totalNetSalaryPaise,
+    totalAvailablePaise,
+    availableAdvances,
+    deductions,
+    byWorkGroup,
+  };
+}
+
 export function computeWeeklyAdvanceDeductions(params: {
   siteId: string;
+  weekStart?: string;
   weekEnd: string;
   expenses: readonly ExpenseRow[];
   priorSettlements: readonly WeeklyLabourSettlementRow[];
   workGroups: readonly WorkGroupSummaryItem[];
   selectedWorkGroup?: TradeFilter;
+  allSiteRecords?: readonly SiteLaborDailyRow[];
+  weekConfig?: Pick<SalaryWeekConfig, 'weekPreset' | 'startWeekday' | 'endWeekday'>;
 }): AdvanceDeductionSummary {
   const {
     siteId,
+    weekStart,
     weekEnd,
     expenses,
     priorSettlements,
     workGroups,
     selectedWorkGroup = 'all',
+    allSiteRecords,
+    weekConfig,
   } = params;
 
-  const alreadyDeductedMap = getSettledAdvanceDeductionsMap(priorSettlements, siteId);
+  const relevantSettlements = weekStart
+    ? priorSettlements.filter(
+        (s) =>
+          !s.deleted_at &&
+          s.site_id === siteId &&
+          !(s.week_start === weekStart && s.week_end === weekEnd) &&
+          s.week_end < weekStart
+      )
+    : priorSettlements;
+
+  const consumedPaiseMap = getSettledAdvanceDeductionsMap(relevantSettlements, siteId);
 
   const eligibleAdvances = expenses
     .filter((e) => {
@@ -567,99 +1171,112 @@ export function computeWeeklyAdvanceDeductions(params: {
       return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
     });
 
-  const remainingWagesByGroupPaise = new Map<string, number>();
-  for (const wg of workGroups) {
-    if (selectedWorkGroup !== 'all' && wg.key !== selectedWorkGroup) continue;
-    remainingWagesByGroupPaise.set(wg.key, toPaise(wg.amount));
-  }
+  // Chronological carry-forward across prior unsettled weeks when full site history & config are provided
+  if (weekStart && weekConfig && allSiteRecords && allSiteRecords.length > 0) {
+    const recordByDate = new Map<string, SiteLaborDailyRow>();
+    let earliestYmd = '';
 
-  const grossWagesPaise = Array.from(remainingWagesByGroupPaise.values()).reduce((s, v) => s + v, 0);
-
-  const workingItems: {
-    expense: ExpenseRow;
-    date: string;
-    workGroup: string;
-    originalPaise: number;
-    prevDeductedPaise: number;
-    availablePaise: number;
-    deductedPaise: number;
-  }[] = [];
-
-  for (const exp of eligibleAdvances) {
-    const originalPaise = toPaise(exp.amount);
-    const prevDeductedPaise = alreadyDeductedMap.get(exp.id) ?? 0;
-    const availablePaise = Math.max(0, originalPaise - prevDeductedPaise);
-    if (availablePaise <= 0) continue;
-
-    const workGroup = matchAdvanceWorkGroup(exp, workGroups);
-    if (selectedWorkGroup !== 'all' && workGroup !== selectedWorkGroup && workGroup !== 'general') {
-      continue;
+    for (const r of allSiteRecords) {
+      if (r.site_id !== siteId || !r.work_date) continue;
+      recordByDate.set(r.work_date, r);
+      if (!earliestYmd || r.work_date < earliestYmd) {
+        earliestYmd = r.work_date;
+      }
+    }
+    for (const adv of eligibleAdvances) {
+      const advDate = normalizeExpenseDateStr(adv.expense_date) || adv.expense_date;
+      if (advDate && (!earliestYmd || advDate < earliestYmd)) {
+        earliestYmd = advDate;
+      }
     }
 
-    workingItems.push({
-      expense: exp,
-      date: normalizeExpenseDateStr(exp.expense_date) || exp.expense_date,
-      workGroup,
-      originalPaise,
-      prevDeductedPaise,
-      availablePaise,
-      deductedPaise: 0,
-    });
+    if (earliestYmd && earliestYmd < weekStart) {
+      const [startY, startM] = earliestYmd.split('-').map((n) => parseInt(n, 10));
+      const [endY, endM] = weekStart.split('-').map((n) => parseInt(n, 10));
+
+      let curY = startY;
+      let curM = startM - 1;
+      const targetM = endM - 1;
+
+      while (curY < endY || (curY === endY && curM <= targetM)) {
+        const monthWeeks = getWeeksForMonth(curY, curM, weekConfig);
+        for (const w of monthWeeks) {
+          if (!w.weekStartYmd || w.weekStartYmd >= weekStart) continue;
+
+          // Skip weeks already covered by a historical settlement
+          const settledWeek = findMatchingSettlement(
+            relevantSettlements,
+            siteId,
+            w.weekStartYmd,
+            w.weekEndYmd,
+            'all'
+          );
+          if (settledWeek) continue;
+
+          const hasLaborInWeek = w.dates.some((d) => recordByDate.has(d.ymd));
+          if (!hasLaborInWeek) continue;
+
+          const wBreakdown = computeWeeklyWorkBreakdown(w.dates, recordByDate, 0);
+          const simResult = allocateAdvancesForWorkGroups({
+            workGroups: wBreakdown.workGroups,
+            eligibleAdvances,
+            consumedPaiseMap,
+            weekEnd: w.weekEndYmd,
+            selectedWorkGroup: 'all',
+          });
+
+          for (const d of simResult.deductions) {
+            const amtPaise = toPaise(d.deductedAmount);
+            if (amtPaise > 0) {
+              consumedPaiseMap.set(d.expenseId, (consumedPaiseMap.get(d.expenseId) ?? 0) + amtPaise);
+            }
+          }
+        }
+
+        curM += 1;
+        if (curM > 11) {
+          curM = 0;
+          curY += 1;
+        }
+      }
+    }
   }
 
-  // Pass 1: Match work-group-specific advances to their work group's wages
-  for (const item of workingItems) {
-    if (item.workGroup === 'general') continue;
-    const groupRemaining = remainingWagesByGroupPaise.get(item.workGroup) ?? 0;
-    if (groupRemaining <= 0) continue;
-    const deduct = Math.min(item.availablePaise, groupRemaining);
-    item.deductedPaise += deduct;
-    remainingWagesByGroupPaise.set(item.workGroup, groupRemaining - deduct);
+  const sameWeekAllocations = getSameWeekSettlementAllocations(
+    priorSettlements,
+    siteId,
+    weekStart,
+    weekEnd
+  );
+  for (const [expId, amtPaise] of sameWeekAllocations.consumedAdvanceIdsPaise.entries()) {
+    consumedPaiseMap.set(expId, (consumedPaiseMap.get(expId) ?? 0) + amtPaise);
   }
 
-  // Pass 2: Match general (site-wide) advances against any remaining wages
-  let remainingTotalPaise = Array.from(remainingWagesByGroupPaise.values()).reduce((s, v) => s + v, 0);
-  for (const item of workingItems) {
-    if (item.workGroup !== 'general') continue;
-    if (remainingTotalPaise <= 0) break;
-    const unapplied = item.availablePaise - item.deductedPaise;
-    if (unapplied <= 0) continue;
-    const deduct = Math.min(unapplied, remainingTotalPaise);
-    item.deductedPaise += deduct;
-    remainingTotalPaise -= deduct;
-  }
-
-  let totalDeductedPaise = 0;
-  let totalAvailablePaise = 0;
-
-  const availableAdvances: AdvanceDeductionItem[] = workingItems.map((item) => {
-    totalDeductedPaise += item.deductedPaise;
-    totalAvailablePaise += item.availablePaise;
-    return {
-      expenseId: item.expense.id,
-      date: item.date,
-      description: item.expense.title,
-      vendor: item.expense.vendor ?? null,
-      workGroup: item.workGroup,
-      originalAmount: fromPaise(item.originalPaise),
-      previouslyDeducted: fromPaise(item.prevDeductedPaise),
-      availableAmount: fromPaise(item.availablePaise),
-      deductedAmount: fromPaise(item.deductedPaise),
-      remainingAfter: fromPaise(item.availablePaise - item.deductedPaise),
-    };
+  const currentResult = allocateAdvancesForWorkGroups({
+    workGroups,
+    eligibleAdvances,
+    consumedPaiseMap,
+    weekEnd,
+    selectedWorkGroup,
+    alreadyPaidByGroupPaise: sameWeekAllocations.paidByGroupPaise,
+    alreadyAdvByGroupPaise: sameWeekAllocations.advByGroupPaise,
   });
 
-  const deductions = availableAdvances.filter((d) => d.deductedAmount > 0);
-  const netSalaryPaise = Math.max(0, grossWagesPaise - totalDeductedPaise);
-  const excessAdvancePaise = Math.max(0, totalAvailablePaise - totalDeductedPaise);
+  const excessAdvancePaise = Math.max(
+    0,
+    currentResult.totalAvailablePaise - currentResult.totalNewDeductedPaise
+  );
 
   return {
-    grossWages: fromPaise(grossWagesPaise),
-    advancesDeducted: fromPaise(totalDeductedPaise),
-    netSalary: fromPaise(netSalaryPaise),
+    grossWages: fromPaise(currentResult.grossWagesPaise),
+    advancesDeducted: fromPaise(currentResult.totalDeductedPaise),
+    previouslyPaid: fromPaise(currentResult.totalPreviouslyPaidPaise),
+    netSalary: fromPaise(currentResult.totalNetSalaryPaise),
     excessAdvance: fromPaise(excessAdvancePaise),
-    deductions,
-    availableAdvances,
+    deductions: currentResult.deductions,
+    newDeductions: currentResult.deductions,
+    availableAdvances: currentResult.availableAdvances,
+    byWorkGroup: currentResult.byWorkGroup,
   };
 }
 
@@ -710,6 +1327,208 @@ export function isSiteSalarySettingConfigured(
       endWeekday: setting.end_weekday,
     }) === null
   );
+}
+
+export type WeeklySalaryButtonStatus =
+  | 'paying'
+  | 'pay_salary'
+  | 'salary_paid'
+  | 'no_salary_due';
+
+export interface WeeklySalaryButtonState {
+  status: WeeklySalaryButtonStatus;
+  label: string;
+  disabled: boolean;
+  loading: boolean;
+}
+
+/**
+ * Derives the combined Weekly Salary action button state from recorded payments
+ * and remaining salary calculations rather than transient local UI state.
+ */
+export function getWeeklySalaryButtonState(params: {
+  grossWages: number;
+  advancesDeducted: number;
+  previouslyPaid: number;
+  payableTotal: number;
+  hasEligibleWorkGroups: boolean;
+  paying: boolean;
+}): WeeklySalaryButtonState {
+  const { previouslyPaid, payableTotal, hasEligibleWorkGroups, paying } = params;
+
+  if (paying) {
+    return {
+      status: 'paying',
+      label: 'Pay Salary',
+      disabled: true,
+      loading: true,
+    };
+  }
+
+  if (hasEligibleWorkGroups && payableTotal > 0) {
+    return {
+      status: 'pay_salary',
+      label: 'Pay Salary',
+      disabled: false,
+      loading: false,
+    };
+  }
+
+  if (previouslyPaid > 0 && payableTotal <= 0) {
+    return {
+      status: 'salary_paid',
+      label: 'Salary Paid',
+      disabled: true,
+      loading: false,
+    };
+  }
+
+  return {
+    status: 'no_salary_due',
+    label: 'No Salary Due',
+    disabled: true,
+    loading: false,
+  };
+}
+
+export type WorkGroupOutcomeStatus =
+  | 'unpaid'
+  | 'partially_paid'
+  | 'fully_paid'
+  | 'covered_by_advances';
+
+export interface WorkGroupCardDisplayState {
+  status: WorkGroupOutcomeStatus;
+  showAdvanceDeducted: boolean;
+  outcomeLabel: 'Salary to Pay' | 'Salary Paid' | 'No Salary Due';
+  outcomeAmount: number | null;
+  showPartialPaidRow: boolean;
+  showRemainingAdvanceRow: boolean;
+}
+
+/**
+ * Derives the display rules for an individual Work-Group card so paid,
+ * partially paid, advance-covered, and unpaid states never duplicate amounts.
+ */
+export function getWorkGroupCardDisplayState(group: {
+  grossWages: number;
+  advancesDeducted: number;
+  previouslyPaid: number;
+  netSalary: number;
+  excessAdvance: number;
+}): WorkGroupCardDisplayState {
+  const showAdvanceDeducted = group.advancesDeducted > 0;
+  const showRemainingAdvanceRow = group.excessAdvance > 0;
+
+  if (group.previouslyPaid > 0 && group.netSalary <= 0) {
+    return {
+      status: 'fully_paid',
+      showAdvanceDeducted,
+      outcomeLabel: 'Salary Paid',
+      outcomeAmount: group.previouslyPaid,
+      showPartialPaidRow: false,
+      showRemainingAdvanceRow,
+    };
+  }
+
+  if (group.previouslyPaid > 0 && group.netSalary > 0) {
+    return {
+      status: 'partially_paid',
+      showAdvanceDeducted,
+      outcomeLabel: 'Salary to Pay',
+      outcomeAmount: group.netSalary,
+      showPartialPaidRow: true,
+      showRemainingAdvanceRow,
+    };
+  }
+
+  if (group.netSalary <= 0) {
+    return {
+      status: 'covered_by_advances',
+      showAdvanceDeducted,
+      outcomeLabel: 'No Salary Due',
+      outcomeAmount: null,
+      showPartialPaidRow: false,
+      showRemainingAdvanceRow,
+    };
+  }
+
+  return {
+    status: 'unpaid',
+    showAdvanceDeducted,
+    outcomeLabel: 'Salary to Pay',
+    outcomeAmount: group.netSalary,
+    showPartialPaidRow: false,
+    showRemainingAdvanceRow,
+  };
+}
+
+export interface WeeklySummaryRowItem {
+  key: 'total_wages' | 'advance_deducted' | 'salary_paid' | 'remaining_advance' | 'salary_to_pay';
+  label: string;
+  amount: number;
+  tone: 'default' | 'error' | 'success' | 'warning' | 'primary';
+  isNegative?: boolean;
+}
+
+/**
+ * Builds the vertically aligned Weekly Salary Summary rows, omitting
+ * zero-value optional rows and avoiding repeated amounts.
+ */
+export function getWeeklySummaryDisplayRows(summary: {
+  grossWages: number;
+  advancesDeducted: number;
+  previouslyPaid: number;
+  excessAdvance: number;
+  netSalary: number;
+}): WeeklySummaryRowItem[] {
+  const rows: WeeklySummaryRowItem[] = [
+    {
+      key: 'total_wages',
+      label: 'Total Wages',
+      amount: summary.grossWages,
+      tone: 'default',
+    },
+  ];
+
+  if (summary.advancesDeducted > 0) {
+    rows.push({
+      key: 'advance_deducted',
+      label: 'Advance Deducted',
+      amount: summary.advancesDeducted,
+      tone: 'error',
+      isNegative: true,
+    });
+  }
+
+  if (summary.previouslyPaid > 0) {
+    rows.push({
+      key: 'salary_paid',
+      label: 'Salary Paid',
+      amount: summary.previouslyPaid,
+      tone: 'success',
+    });
+  }
+
+  if (summary.excessAdvance > 0) {
+    rows.push({
+      key: 'remaining_advance',
+      label: 'Remaining Advance',
+      amount: summary.excessAdvance,
+      tone: 'warning',
+    });
+  }
+
+  if (summary.netSalary > 0) {
+    rows.push({
+      key: 'salary_to_pay',
+      label: 'Salary to Pay',
+      amount: summary.netSalary,
+      tone: 'primary',
+    });
+  }
+
+  return rows;
 }
 
 export function buildWeeklySalaryPdfHtml(params: {
@@ -947,5 +1766,259 @@ export function buildWeeklySalaryCsvRows(params: {
     rows.push(['ADVANCES DEDUCTED', siteName, `${fromDate} to ${toDate}`, '', '', '', advancesDeducted]);
     rows.push(['NET SALARY', siteName, `${fromDate} to ${toDate}`, '', '', '', netSalary ?? Math.max(0, roundCurrency(reconciledTotal - advancesDeducted))]);
   }
+  return { headers, rows };
+}
+
+export interface WeeklySalaryReportDayExportRow {
+  ymd: string;
+  dayFullName: string;
+  dateLabel: string;
+  wages: number;
+  hasAttendance: boolean;
+  isFuture: boolean;
+  categories: DailyCategoryBreakdownItem[];
+}
+
+export function buildWeeklySalaryReportPdfHtml(params: {
+  siteName: string;
+  siteLocation?: string | null;
+  weekLabel: string;
+  fromDate: string;
+  toDate: string;
+  workFilterLabel: string;
+  days: WeeklySalaryReportDayExportRow[];
+  totalWages: number;
+  advancesDeducted: number;
+  previouslyPaid?: number;
+  excessAdvance: number;
+  salaryToPay: number;
+  deductions?: AdvanceDeductionItem[];
+  workGroups?: WorkGroupDeductionSummary[];
+}): string {
+  const {
+    siteName,
+    siteLocation,
+    weekLabel,
+    fromDate,
+    toDate,
+    workFilterLabel,
+    days,
+    totalWages,
+    advancesDeducted,
+    previouslyPaid = 0,
+    excessAdvance,
+    salaryToPay,
+    deductions = [],
+    workGroups = [],
+  } = params;
+
+  const dayRowsHtml = days
+    .map((d) => {
+      const statusText = d.hasAttendance
+        ? d.categories
+            .map((c) => `${escapeHtml(c.label)}: ${c.count} (${c.shifts} shifts × ${escapeHtml(formatCurrency(c.rate))})`)
+            .join('<br/>')
+        : d.isFuture
+          ? '<span style="color:#607376;">Upcoming</span>'
+          : '<span style="color:#607376;">No attendance</span>';
+      return `<tr>
+        <td><strong>${escapeHtml(d.dayFullName)}</strong><br/><span style="color:#607376;">${escapeHtml(d.dateLabel)}</span></td>
+        <td>${statusText}</td>
+        <td style="text-align:right;font-weight:bold;">${escapeHtml(formatCurrency(d.wages))}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const advancesHtml =
+    deductions.length > 0
+      ? `<h3>Applicable Advances Deducted</h3>
+        <table>
+          <thead><tr><th>Date</th><th>Description</th><th>Work Group</th><th style="text-align:right;">Deducted</th></tr></thead>
+          <tbody>
+            ${deductions
+              .map(
+                (adv) => `<tr>
+                  <td>${escapeHtml(formatShortDate(adv.date))}</td>
+                  <td>${escapeHtml(adv.description)}</td>
+                  <td>${escapeHtml(adv.workGroup)}</td>
+                  <td style="text-align:right;">-${escapeHtml(formatCurrency(adv.deductedAmount))}</td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>`
+      : '';
+
+  const workGroupsHtml =
+    workGroups.length > 0
+      ? `<h3>Work-Group Breakdown</h3>
+        <table>
+          <thead><tr><th>Work Group</th><th style="text-align:right;">Total Wages</th><th style="text-align:right;">Advance Given</th><th style="text-align:right;">Paid</th><th style="text-align:right;">Salary to Pay</th></tr></thead>
+          <tbody>
+            ${workGroups
+              .map(
+                (wg) => `<tr>
+                  <td><strong>${escapeHtml(wg.label)}</strong></td>
+                  <td style="text-align:right;">${escapeHtml(formatCurrency(wg.grossWages))}</td>
+                  <td style="text-align:right;">- ${escapeHtml(formatCurrency(wg.advancesDeducted))}</td>
+                  <td style="text-align:right;">${escapeHtml(formatCurrency(wg.previouslyPaid ?? 0))}</td>
+                  <td style="text-align:right;font-weight:bold;">${escapeHtml(formatCurrency(wg.netSalary))}</td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>`
+      : '';
+
+  return `
+    <html>
+      <head>
+        <style>
+          body { font-family: sans-serif; padding: 20px; color: #173C43; }
+          h1 { color: #0F5D71; margin-bottom: 4px; }
+          .meta { color: #607376; font-size: 13px; margin-bottom: 16px; line-height: 1.5; }
+          table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12px; }
+          th, td { border: 1px solid #DFE7E3; padding: 8px; vertical-align: top; }
+          th { background: #0F5D71; color: #FFFFFF; text-align: left; }
+          .summary-box { background: #E7F0F2; padding: 14px; border-radius: 8px; border: 1px solid #0F5D71; }
+          .summary-row { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 14px; }
+          .summary-total { font-weight: bold; font-size: 16px; color: #0F5D71; border-top: 1px solid #BFD5DA; padding-top: 8px; margin-top: 6px; margin-bottom: 0; }
+        </style>
+      </head>
+      <body>
+        <h1>GRN Construction — Weekly Salary Report</h1>
+        <div class="meta">
+          <strong>Site:</strong> ${escapeHtml(siteName)}${siteLocation ? ` (${escapeHtml(siteLocation)})` : ''}<br/>
+          <strong>Period:</strong> ${escapeHtml(weekLabel)} (${escapeHtml(formatShortDate(fromDate))} to ${escapeHtml(formatShortDate(toDate))})<br/>
+          <strong>Work Filter:</strong> ${escapeHtml(workFilterLabel)}
+        </div>
+        ${workGroupsHtml}
+        <table>
+          <thead><tr><th>Day &amp; Date</th><th>Attendance Breakdown</th><th style="text-align:right;">Daily Wages</th></tr></thead>
+          <tbody>${dayRowsHtml}</tbody>
+        </table>
+        ${advancesHtml}
+        <div class="summary-box">
+          <div class="summary-row"><span>Total Wages</span><span>${escapeHtml(formatCurrency(totalWages))}</span></div>
+          <div class="summary-row"><span>Advance Given</span><span>- ${escapeHtml(formatCurrency(advancesDeducted))}</span></div>
+          ${previouslyPaid > 0 ? `<div class="summary-row"><span>Recorded Salary Payments</span><span>- ${escapeHtml(formatCurrency(previouslyPaid))}</span></div>` : ''}
+          ${excessAdvance > 0 ? `<div class="summary-row" style="color:#607376;font-size:12px;"><span>Carry-Forward Advance</span><span>${escapeHtml(formatCurrency(excessAdvance))}</span></div>` : ''}
+          <div class="summary-row summary-total"><span>Salary to Pay</span><span>${escapeHtml(formatCurrency(salaryToPay))}</span></div>
+        </div>
+      </body>
+    </html>
+  `;
+}
+
+export function buildWeeklySalaryReportCsvRows(params: {
+  siteName: string;
+  siteLocation?: string | null;
+  weekLabel: string;
+  fromDate: string;
+  toDate: string;
+  workFilterLabel: string;
+  days: WeeklySalaryReportDayExportRow[];
+  totalWages: number;
+  advancesDeducted: number;
+  previouslyPaid?: number;
+  excessAdvance: number;
+  salaryToPay: number;
+  workGroups?: WorkGroupDeductionSummary[];
+}): { headers: string[]; rows: (string | number)[][] } {
+  const {
+    siteName,
+    siteLocation,
+    weekLabel,
+    fromDate,
+    toDate,
+    workFilterLabel,
+    days,
+    totalWages,
+    advancesDeducted,
+    previouslyPaid = 0,
+    excessAdvance,
+    salaryToPay,
+    workGroups = [],
+  } = params;
+
+  const headers = [
+    'Site',
+    'Location',
+    'Week',
+    'Work Filter',
+    'Day',
+    'Date',
+    'Category',
+    'Workers',
+    'Shifts',
+    'Daily Rate (INR)',
+    'Wages (INR)',
+  ];
+
+  const rows: (string | number)[][] = [];
+  const siteLoc = siteLocation || '';
+  const weekRange = `${weekLabel} (${fromDate} to ${toDate})`;
+
+  for (const d of days) {
+    if (!d.hasAttendance || d.categories.length === 0) {
+      rows.push([
+        siteName,
+        siteLoc,
+        weekRange,
+        workFilterLabel,
+        d.dayFullName,
+        d.ymd,
+        d.isFuture ? 'Upcoming' : 'No attendance',
+        0,
+        0,
+        0,
+        0,
+      ]);
+      continue;
+    }
+
+    for (const cat of d.categories) {
+      rows.push([
+        siteName,
+        siteLoc,
+        weekRange,
+        workFilterLabel,
+        d.dayFullName,
+        d.ymd,
+        cat.label,
+        cat.count,
+        cat.shifts,
+        cat.rate,
+        cat.wages,
+      ]);
+    }
+  }
+
+  for (const wg of workGroups) {
+    rows.push([
+      siteName,
+      siteLoc,
+      weekRange,
+      wg.label,
+      'WORK GROUP SUMMARY',
+      '',
+      `Wages: ${wg.grossWages} | Advance: ${wg.advancesDeducted} | Paid: ${wg.previouslyPaid ?? 0}`,
+      '',
+      '',
+      '',
+      wg.netSalary,
+    ]);
+  }
+
+  rows.push([siteName, siteLoc, weekRange, workFilterLabel, 'TOTAL WAGES', '', '', '', '', '', totalWages]);
+  rows.push([siteName, siteLoc, weekRange, workFilterLabel, 'ADVANCE GIVEN', '', '', '', '', '', advancesDeducted]);
+  if (previouslyPaid > 0) {
+    rows.push([siteName, siteLoc, weekRange, workFilterLabel, 'RECORDED SALARY PAYMENTS', '', '', '', '', '', previouslyPaid]);
+  }
+  if (excessAdvance > 0) {
+    rows.push([siteName, siteLoc, weekRange, workFilterLabel, 'CARRY-FORWARD ADVANCE', '', '', '', '', '', excessAdvance]);
+  }
+  rows.push([siteName, siteLoc, weekRange, workFilterLabel, 'SALARY TO PAY', '', '', '', '', '', salaryToPay]);
+
   return { headers, rows };
 }

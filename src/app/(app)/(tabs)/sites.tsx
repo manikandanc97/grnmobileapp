@@ -7,7 +7,7 @@ import {
   Platform,
   ActivityIndicator,
 } from 'react-native';
-import { ChevronDown, Check, Plus } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Text } from '@/components/primitives/text';
 import { safePush, removeRouteFromHistory } from '@/lib/navigationHistory';
@@ -34,7 +34,7 @@ import { AppButton } from '@/components/ui/Button';
 import { parseAppError } from '@/lib/errorHandler';
 import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
-import { Spacing } from '@/constants/theme';
+import { IconSizes, Spacing } from '@/constants/theme';
 
 type SiteFilterOption = 'All' | 'In Progress' | 'Completed' | 'On Hold' | (string & {});
 const SITE_FILTER_OPTIONS: SiteFilterOption[] = ['All', 'In Progress', 'Completed', 'On Hold'];
@@ -206,7 +206,7 @@ export default function SitesListScreen() {
           <Text className="text-caption font-bold text-foreground" numberOfLines={1}>
             {activeFilter}
           </Text>
-          <ChevronDown size={15} color={theme.brand} />
+          <AppIcon name="expand" size={IconSizes.sm} tone="brand" />
         </Pressable>
       </View>
 
@@ -249,6 +249,8 @@ export default function SitesListScreen() {
             initialNumToRender={10}
             maxToRenderPerBatch={10}
             windowSize={7}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             removeClippedSubviews={Platform.OS === 'android'}
             renderItem={renderSiteItem}
             contentContainerClassName="px-screen-x pt-0.5 pb-24"
@@ -336,7 +338,7 @@ export default function SitesListScreen() {
         <AppButton
           title="Add Site"
           onPress={handleAddSitePress}
-          icon={<Plus size={16} color={theme.onPrimary} strokeWidth={2} />}
+          icon={<AppIcon name="add" size={IconSizes.sm} tone="onPrimary" />}
           className="flex-1"
         />
       </BottomActionBar>
@@ -403,7 +405,7 @@ export default function SitesListScreen() {
               >
                 {opt}
               </Text>
-              {active && <Check size={18} color={theme.brand} />}
+              {active && <AppIcon name="check" size={IconSizes.md} tone="brand" />}
             </Pressable>
           );
         })}

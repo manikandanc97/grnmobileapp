@@ -115,6 +115,12 @@ export interface SiteAccountSummary {
     expenses: number;
     labourWages: number;
   };
+  cashOutflows: {
+    total: number;
+    materials: number;
+    labour: number;
+    expenses: number;
+  };
   labour: {
     calculatedWages: number;
     advancesPaid: number;
@@ -756,6 +762,9 @@ export function computeSiteAccountSummary(params: {
 
   let paymentInPaise = 0;
   let paymentOutPaise = 0;
+  let cashMaterialsPaise = 0;
+  let cashLabourPaise = 0;
+  let cashExpensesPaise = 0;
   let materialsCostPaise = 0;
   let expensesCostPaise = 0;
   let labourWagesPaise = 0;
@@ -773,6 +782,13 @@ export function computeSiteAccountSummary(params: {
       paymentInPaise += cashPaise;
     } else if (item.cashImpact === 'out') {
       paymentOutPaise += cashPaise;
+      if (item.entryKind === 'material_purchase' || item.entryKind === 'supplier_payment') {
+        cashMaterialsPaise += cashPaise;
+      } else if (item.entryKind === 'labour_advance' || item.entryKind === 'labour_settlement') {
+        cashLabourPaise += cashPaise;
+      } else {
+        cashExpensesPaise += cashPaise;
+      }
     }
 
     const costPaise = toPaise(item.costImpact);
@@ -796,17 +812,18 @@ export function computeSiteAccountSummary(params: {
   const unpaidLabourWagesPaise = Math.max(0, labourNetBalancePaise);
   const totalProjectCostPaise = materialsCostPaise + expensesCostPaise + labourWagesPaise;
   const totalProjectCost = fromPaise(totalProjectCostPaise);
+  const totalCashOutflow = fromPaise(paymentOutPaise);
   const resolvedProjectBudget =
     params.projectBudget !== null &&
     params.projectBudget !== undefined &&
     Number.isFinite(Number(params.projectBudget))
       ? roundCurrency(Number(params.projectBudget))
       : 0;
-  const remainingBudget = subtractCurrency(resolvedProjectBudget, totalProjectCost);
+  const remainingBudget = subtractCurrency(resolvedProjectBudget, totalCashOutflow);
 
   return {
     paymentIn: fromPaise(paymentInPaise),
-    paymentOut: fromPaise(paymentOutPaise),
+    paymentOut: totalCashOutflow,
     balance: fromPaise(paymentInPaise - paymentOutPaise),
     budget: {
       projectBudget: resolvedProjectBudget,
@@ -817,6 +834,12 @@ export function computeSiteAccountSummary(params: {
       materials: fromPaise(materialsCostPaise),
       expenses: fromPaise(expensesCostPaise),
       labourWages: fromPaise(labourWagesPaise),
+    },
+    cashOutflows: {
+      total: totalCashOutflow,
+      materials: fromPaise(cashMaterialsPaise),
+      labour: fromPaise(cashLabourPaise),
+      expenses: fromPaise(cashExpensesPaise),
     },
     labour: {
       calculatedWages: fromPaise(labourWagesPaise),

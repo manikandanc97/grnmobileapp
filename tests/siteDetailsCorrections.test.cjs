@@ -83,7 +83,8 @@ test('1. Labour UI removes Attendance History while preserving date selector, da
   assert.ok(labourTabSrc.includes('Edit Day'));
   assert.ok(labourTabSrc.includes('Delete'));
   assert.ok(labourTabSrc.includes('Daily Total'));
-  assert.ok(siteDetailsSrc.includes('Weekly Salary'));
+  assert.ok(labourTabSrc.includes('Weekly Salary'));
+  assert.ok(siteDetailsSrc.includes('onOpenWeeklySalary'));
   assert.ok(siteDetailsSrc.includes('showDatePickerModal'));
 });
 

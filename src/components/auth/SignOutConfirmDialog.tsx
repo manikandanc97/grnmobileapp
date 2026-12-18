@@ -1,10 +1,10 @@
 import React from 'react';
 import { View } from 'react-native';
-import { LogOut } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { AppButton } from '@/components/ui/Button';
 import { DialogModal } from '@/components/ui/DialogModal';
-import { useTheme } from '@/hooks/use-theme';
+import { IconSizes } from '@/constants/theme';
 
 export interface SignOutConfirmDialogProps {
   visible: boolean;
@@ -27,8 +27,6 @@ export function SignOutConfirmDialog({
   onCancel,
   testID = 'sign-out-confirm-dialog',
 }: SignOutConfirmDialogProps) {
-  const theme = useTheme();
-
   const initials = (userName || userEmail || 'GR')
     .split(' ')
     .filter(Boolean)
@@ -46,7 +44,7 @@ export function SignOutConfirmDialog({
       testID={testID}
     >
       <View className="w-14 h-14 rounded-full bg-error-bg border border-error/20 items-center justify-center self-center mb-md">
-        <LogOut size={26} color={theme.error} strokeWidth={2.4} />
+        <AppIcon name="signOut" size={IconSizes.lg} tone="error" />
       </View>
 
       <Text

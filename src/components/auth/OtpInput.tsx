@@ -1,5 +1,6 @@
 import React, { ComponentRef, useRef, useState } from 'react';
 import { TextInput, TouchableWithoutFeedback, View } from 'react-native';
+import { Input } from '@/components/primitives/input';
 import { Text } from '@/components/primitives/text';
 import { cn } from '@/lib/utils';
 
@@ -45,8 +46,9 @@ export function OtpInput({ value, onChangeText, length = 6 }: OtpInputProps) {
     <TouchableWithoutFeedback onPress={handlePress}>
       <View className="items-center mb-lg">
         <View className="flex-row justify-between w-full gap-xs">{renderBoxes()}</View>
-        <TextInput
+        <Input
           ref={inputRef}
+          unstyled
           className="absolute w-px h-px opacity-0"
           value={value}
           onChangeText={(text) => {

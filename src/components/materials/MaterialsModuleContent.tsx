@@ -19,6 +19,7 @@ import { SearchBar } from '@/components/ui/SearchBar';
 import { CategoryFilterBar } from '@/components/ui/CategoryFilterBar';
 import { EntityActionMenu } from '@/components/actions/EntityActionMenu';
 import { Money } from '@/components/ui/Money';
+import { formatCurrency } from '@/lib/finance';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -171,7 +172,7 @@ export function MaterialsModuleContent({
             {item.name}
           </Text>
           <Text style={styles.cardSub}>
-            {item.purchaseDate || item.lastUpdated} • {item.quantity} {item.unit} @ ₹{item.unitPrice}
+            {item.purchaseDate || item.lastUpdated} • {item.quantity} {item.unit} @ {formatCurrency(item.unitPrice)}
           </Text>
           {item.supplier ? (
             <Text style={styles.supplierText} numberOfLines={1}>
@@ -484,6 +485,8 @@ export function MaterialsModuleContent({
           initialNumToRender={10}
           maxToRenderPerBatch={10}
           windowSize={7}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={styles.listContent}
           refreshControl={
             onRefresh ? (
@@ -504,6 +507,8 @@ export function MaterialsModuleContent({
           initialNumToRender={10}
           maxToRenderPerBatch={10}
           windowSize={7}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           contentContainerStyle={styles.listContent}
           refreshControl={
             onRefresh ? (
@@ -536,6 +541,8 @@ export function MaterialsModuleContent({
         initialNumToRender={10}
         maxToRenderPerBatch={10}
         windowSize={7}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         contentContainerStyle={styles.listContent}
         refreshControl={
           onRefresh ? (

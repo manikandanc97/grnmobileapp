@@ -6,7 +6,6 @@
     "orientation": "portrait",
     "icon": "./assets/images/grn-icon.png",
     "scheme": "grnconstruction",
-    "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.grnconstruction.app",
       "icon": "./assets/images/grn-icon.png"
@@ -35,6 +34,8 @@
       ],
       "@react-native-google-signin/google-signin",
       "expo-sharing",
+      "react-native-blob-util",
+      "@config-plugins/react-native-pdf",
       [
         "expo-image-picker",
         {

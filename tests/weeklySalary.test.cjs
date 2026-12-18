@@ -576,3 +576,323 @@ test('Phase 11: settlement writes labour_settlement to Site Accounts, prevents d
   assert.equal(h.queueStore[0].entity_type, 'weekly_labour_settlements');
   assert.equal(h.expensesDb.size, 2);
 });
+
+test('Weekly Salary Redesign: date-based weeks, leap years, cross-month weekday cycles, and current-week detection', () => {
+  const calc = createCalcModule();
+
+  // 1. Date-based weeks in Feb 2024 (leap year: 29 days -> 5 weeks, Week 5 is Feb 29 only)
+  const dateBasedConfig = calc.getPresetWeekConfig('date_based');
+  const feb2024Weeks = calc.getWeeksForMonth(2024, 1, dateBasedConfig);
+  assert.equal(feb2024Weeks.length, 5);
+  assert.equal(feb2024Weeks[0].weekStartYmd, '2024-02-01');
+  assert.equal(feb2024Weeks[0].weekEndYmd, '2024-02-07');
+  assert.equal(feb2024Weeks[3].weekStartYmd, '2024-02-22');
+  assert.equal(feb2024Weeks[3].weekEndYmd, '2024-02-28');
+  assert.equal(feb2024Weeks[4].weekStartYmd, '2024-02-29');
+  assert.equal(feb2024Weeks[4].weekEndYmd, '2024-02-29');
+
+  // 2. Date-based weeks in Feb 2026 (non-leap year: 28 days -> 4 weeks only)
+  const feb2026Weeks = calc.getWeeksForMonth(2026, 1, dateBasedConfig);
+  assert.equal(feb2026Weeks.length, 4);
+  assert.equal(feb2026Weeks[3].weekEndYmd, '2026-02-28');
+
+  // 3. Date-based weeks in Dec 2026 (31 days -> Week 5 is 29-31)
+  const dec2026DateWeeks = calc.getWeeksForMonth(2026, 11, dateBasedConfig);
+  assert.equal(dec2026DateWeeks.length, 5);
+  assert.equal(dec2026DateWeeks[4].weekStartYmd, '2026-12-29');
+  assert.equal(dec2026DateWeeks[4].weekEndYmd, '2026-12-31');
+
+  // 4. Weekday-based cross-month boundary: Mon-Sat in Dec 2026 -> Week 4 starts Mon Dec 28, ends Sat Jan 2, 2027
+  const monSatConfig = calc.getPresetWeekConfig('monday_saturday');
+  const dec2026MonWeeks = calc.getWeeksForMonth(2026, 11, monSatConfig);
+  assert.equal(dec2026MonWeeks.length, 4); // Mondays: Dec 7, 14, 21, 28
+  assert.equal(dec2026MonWeeks[3].weekStartYmd, '2026-12-28');
+  assert.equal(dec2026MonWeeks[3].weekEndYmd, '2027-01-02');
+  assert.equal(dec2026MonWeeks[3].dates.length, 6);
+
+  // 5. Current week auto-detection for Dec 18, 2026 (Friday)
+  const refDec18 = new Date(2026, 11, 18);
+  const currentMonSat = calc.findCurrentWeekInMonthSystem(refDec18, monSatConfig);
+  assert.deepEqual(currentMonSat, { year: 2026, monthIndex: 11, weekNumber: 2 });
+
+  const currentDateBased = calc.findCurrentWeekInMonthSystem(refDec18, dateBasedConfig);
+  assert.deepEqual(currentDateBased, { year: 2026, monthIndex: 11, weekNumber: 3 });
+
+  // 6. Custom weekday cycle: Wed (3) to Tue (2)
+  const customConfig = calc.getPresetWeekConfig('custom', 3, 2);
+  const currentCustom = calc.findCurrentWeekInMonthSystem(refDec18, customConfig);
+  const decCustomWeeks = calc.getWeeksForMonth(currentCustom.year, currentCustom.monthIndex, customConfig);
+  const activeCustom = decCustomWeeks.find((w) => w.weekNumber === currentCustom.weekNumber);
+  assert.ok(activeCustom);
+  assert.equal(activeCustom.weekStartYmd, '2026-12-16');
+  assert.equal(activeCustom.weekEndYmd, '2026-12-22');
+});
+
+test('Weekly Salary Redesign: daily category breakdown uses saved rates, respects work filters, and matches export totals', () => {
+  const calc = createCalcModule();
+
+  // Historical saved rates differ from today's default rates (e.g. mason_rate=950 instead of 1200)
+  const rec = {
+    id: 'lab-hist',
+    owner_id: OWNER_A,
+    site_id: SITE_1,
+    work_date: '2026-12-14',
+    mason_count: 2,
+    mason_rate: 950,
+    men_helper_count: 1,
+    men_helper_rate: 700,
+    women_helper_count: 0,
+    women_helper_rate: 0,
+    painter_count: 1,
+    painter_rate: 900,
+    shift_counts: { mason: { '1.5': 1 } }, // 1*950 + 1.5*950 = 2375; helper 700 -> masonry 3075; painter 900
+    lump_sum_entries: {
+      _custom_works: [
+        { key: 'custom:plastering', name: 'Plastering', count: 2, rate: 850 },
+      ],
+    },
+  };
+
+  const allCats = calc.getDailyCategoryBreakdowns(rec, 'all');
+  assert.equal(allCats.length, 4);
+  const allSum = allCats.reduce((s, c) => s + c.wages, 0);
+  assert.equal(allSum, 2375 + 700 + 900 + 1700); // 5675
+
+  const masonryCats = calc.getDailyCategoryBreakdowns(rec, 'masonry');
+  assert.equal(masonryCats.length, 2);
+  assert.equal(masonryCats.reduce((s, c) => s + c.wages, 0), 3075);
+
+  const customCats = calc.getDailyCategoryBreakdowns(rec, 'custom:plastering');
+  assert.equal(customCats.length, 1);
+  assert.equal(customCats[0].label, 'Plastering');
+  assert.equal(customCats[0].wages, 1700);
+
+  // Export consistency
+  const days = [
+    {
+      ymd: '2026-12-14',
+      dayFullName: 'Monday',
+      dateLabel: '14 Dec',
+      wages: 5675,
+      hasAttendance: true,
+      isFuture: false,
+      categories: allCats,
+    },
+  ];
+  const pdf = calc.buildWeeklySalaryReportPdfHtml({
+    siteName: 'Site Alpha',
+    siteLocation: 'Chennai',
+    weekLabel: 'Week 2',
+    fromDate: '2026-12-14',
+    toDate: '2026-12-19',
+    workFilterLabel: 'All Works',
+    days,
+    totalWages: 5675,
+    advancesDeducted: 1500,
+    excessAdvance: 0,
+    salaryToPay: 4175,
+    deductions: [],
+  });
+  assert.ok(pdf.includes('Site Alpha'));
+  assert.ok(pdf.includes('Chennai'));
+  assert.ok(pdf.includes('5,675'));
+  assert.ok(pdf.includes('1,500'));
+  assert.ok(pdf.includes('4,175'));
+
+  const csv = calc.buildWeeklySalaryReportCsvRows({
+    siteName: 'Site Alpha',
+    siteLocation: 'Chennai',
+    weekLabel: 'Week 2',
+    fromDate: '2026-12-14',
+    toDate: '2026-12-19',
+    workFilterLabel: 'All Works',
+    days,
+    totalWages: 5675,
+    advancesDeducted: 1500,
+    excessAdvance: 0,
+    salaryToPay: 4175,
+  });
+  const totalRow = csv.rows.find((r) => r[4] === 'TOTAL WAGES');
+  const advRow = csv.rows.find((r) => r[4] === 'ADVANCE GIVEN');
+  const payRow = csv.rows.find((r) => r[4] === 'SALARY TO PAY');
+  assert.equal(totalRow[10], 5675);
+  assert.equal(advRow[10], 1500);
+  assert.equal(payRow[10], 4175);
+});
+
+test('Weekly Salary Inline Integration: segmented control, no site selector or manual settlement controls, and no redundant Labour navigation', () => {
+  const weeklyViewSrc = fs.readFileSync(path.join(ROOT, 'src/components/sites/details/SiteWeeklySalaryView.tsx'), 'utf8');
+  const accountsTabSrc = fs.readFileSync(path.join(ROOT, 'src/components/sites/details/SiteAccountsTab.tsx'), 'utf8');
+  const labourTabSrc = fs.readFileSync(path.join(ROOT, 'src/components/sites/details/SiteLabourTab.tsx'), 'utf8');
+  const siteDetailSrc = fs.readFileSync(path.join(ROOT, 'src/app/(app)/sites/[id].tsx'), 'utf8');
+
+  // Inline Weekly Salary view checks
+  assert.equal(weeklyViewSrc.includes('SiteSelectorBar'), false);
+  assert.equal(weeklyViewSrc.includes('Record Salary'), false);
+  assert.equal(weeklyViewSrc.includes('Mark as Paid'), false);
+  assert.equal(weeklyViewSrc.includes('Recorded Settlements History'), false);
+  assert.ok(weeklyViewSrc.includes('Total Wages'));
+  assert.ok(weeklyViewSrc.includes('Advance Deducted'));
+  assert.ok(weeklyViewSrc.includes('Salary to Pay'));
+  assert.ok(weeklyViewSrc.includes('Weekly Salary Summary'));
+  assert.ok(weeklyViewSrc.includes('WeeklySalarySettingsSheet'));
+  assert.ok(weeklyViewSrc.includes('WeeklySalaryExportSheet'));
+
+  // Accounts tab segmented control & Site Detail bottom bar checks
+  assert.ok(accountsTabSrc.includes('All Entries'));
+  assert.ok(accountsTabSrc.includes('Weekly Salary'));
+  assert.ok(siteDetailSrc.includes('Export Weekly Report'));
+  assert.ok(siteDetailSrc.includes('Receive Money'));
+  assert.ok(siteDetailSrc.includes('Add Expense'));
+
+  // Redundant Weekly Salary navigation removed from Labour tab & standalone screen removed
+  assert.equal(labourTabSrc.includes('onOpenWeeklySalary'), false);
+  assert.equal(fs.existsSync(path.join(ROOT, 'src/app/(app)/labor/weekly.tsx')), false);
+});
+
+test('Weekly Salary Carry-Forward: prevents repeated advance deductions across unsettled weeks and isolates work groups', () => {
+  const calc = createCalcModule();
+  const weekConfig = calc.getPresetWeekConfig('date_based');
+  const week1 = calc.getWeeksForMonth(2026, 4, weekConfig)[0]; // May 1-7
+  const week2 = calc.getWeeksForMonth(2026, 4, weekConfig)[1]; // May 8-14
+  const week3 = calc.getWeeksForMonth(2026, 4, weekConfig)[2]; // May 15-21
+
+  const allRecords = [
+    // Week 1: Masonry = 10000, Painting = 2000
+    {
+      id: 'l-1',
+      site_id: 'site-1',
+      work_date: '2026-05-02',
+      mason_count: 5, mason_rate: 1200,
+      men_helper_count: 5, men_helper_rate: 800,
+      painter_count: 2, painter_rate: 1000,
+    },
+    // Week 2: Masonry = 3000, Painting = 2000
+    {
+      id: 'l-2',
+      site_id: 'site-1',
+      work_date: '2026-05-09',
+      mason_count: 2, mason_rate: 1500,
+      painter_count: 2, painter_rate: 1000,
+    },
+    // Week 3: Masonry = 5000
+    {
+      id: 'l-3',
+      site_id: 'site-1',
+      work_date: '2026-05-16',
+      mason_count: 5, mason_rate: 1000,
+    },
+  ];
+
+  // Masonry advance of 12,000 given in Week 1 (10,000 absorbed in Week 1, 2,000 carried to Week 2, 0 left for Week 3)
+  const expenses = [
+    {
+      id: 'adv-masonry-1',
+      site_id: 'site-1',
+      title: 'Masonry Advance',
+      vendor: 'Masonry',
+      category: 'Labour',
+      amount: 12000,
+      expense_date: '2026-05-02',
+      entry_kind: 'labour_advance',
+      notes: '[work_group:masonry]',
+      deleted_at: null,
+      created_at: '2026-05-02T10:00:00Z',
+    },
+  ];
+
+  const byDate = new Map(allRecords.map((r) => [r.work_date, r]));
+
+  const w1Breakdown = calc.computeWeeklyWorkBreakdown(week1.dates, byDate, 0);
+  const w1Ded = calc.computeWeeklyAdvanceDeductions({
+    siteId: 'site-1',
+    weekStart: week1.weekStartYmd,
+    weekEnd: week1.weekEndYmd,
+    expenses,
+    priorSettlements: [],
+    workGroups: w1Breakdown.workGroups,
+    allSiteRecords: allRecords,
+    weekConfig,
+  });
+  // Week 1: Masonry 10000 - 10000 = 0 (2000 carry-forward), Painting 2000 - 0 = 2000 (isolated!)
+  assert.equal(w1Ded.byWorkGroup.masonry.grossWages, 10000);
+  assert.equal(w1Ded.byWorkGroup.masonry.advancesDeducted, 10000);
+  assert.equal(w1Ded.byWorkGroup.masonry.netSalary, 0);
+  assert.equal(w1Ded.byWorkGroup.masonry.excessAdvance, 2000);
+  assert.equal(w1Ded.byWorkGroup.painting.grossWages, 2000);
+  assert.equal(w1Ded.byWorkGroup.painting.advancesDeducted, 0);
+  assert.equal(w1Ded.byWorkGroup.painting.netSalary, 2000);
+
+  const w2Breakdown = calc.computeWeeklyWorkBreakdown(week2.dates, byDate, 0);
+  const w2Ded = calc.computeWeeklyAdvanceDeductions({
+    siteId: 'site-1',
+    weekStart: week2.weekStartYmd,
+    weekEnd: week2.weekEndYmd,
+    expenses,
+    priorSettlements: [],
+    workGroups: w2Breakdown.workGroups,
+    allSiteRecords: allRecords,
+    weekConfig,
+  });
+  // Week 2: Masonry 3000 - 2000 (carried forward) = 1000; Painting 2000 - 0 = 2000
+  assert.equal(w2Ded.byWorkGroup.masonry.advancesDeducted, 2000);
+  assert.equal(w2Ded.byWorkGroup.masonry.netSalary, 1000);
+  assert.equal(w2Ded.byWorkGroup.masonry.excessAdvance, 0);
+  assert.equal(w2Ded.byWorkGroup.painting.netSalary, 2000);
+
+  const w3Breakdown = calc.computeWeeklyWorkBreakdown(week3.dates, byDate, 0);
+  const w3Ded = calc.computeWeeklyAdvanceDeductions({
+    siteId: 'site-1',
+    weekStart: week3.weekStartYmd,
+    weekEnd: week3.weekEndYmd,
+    expenses,
+    priorSettlements: [],
+    workGroups: w3Breakdown.workGroups,
+    allSiteRecords: allRecords,
+    weekConfig,
+  });
+  // Week 3: Advance is fully exhausted; 0 deducted in Week 3!
+  assert.equal(w3Ded.byWorkGroup.masonry.grossWages, 5000);
+  assert.equal(w3Ded.byWorkGroup.masonry.advancesDeducted, 0);
+  assert.equal(w3Ded.byWorkGroup.masonry.netSalary, 5000);
+});
+
+test('Weekly Salary UI Polish: sticky FlatList, local current-month badge, equal-width weeks, conditional 2/3-col summary, and structured daily breakdown', () => {
+  const weeklyViewSrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/sites/details/SiteWeeklySalaryView.tsx'),
+    'utf8',
+  );
+  const accountsTabSrc = fs.readFileSync(
+    path.join(ROOT, 'src/components/sites/details/SiteAccountsTab.tsx'),
+    'utf8',
+  );
+
+  // Sticky header uses FlatList with stickyHeaderIndices={[1]}, collapsable={false}, and removeClippedSubviews={false}
+  assert.ok(weeklyViewSrc.includes('<FlatList'));
+  assert.ok(weeklyViewSrc.includes('stickyHeaderIndices={[1]}'));
+  assert.ok(weeklyViewSrc.includes('removeClippedSubviews={false}'));
+  assert.ok(weeklyViewSrc.includes('collapsable={false}'));
+  assert.ok(accountsTabSrc.includes('collapsable={false}'));
+
+  // Current month badge uses local year/month, not !isCurrentWeek
+  assert.ok(weeklyViewSrc.includes('isCurrentMonth'));
+  assert.ok(weeklyViewSrc.includes('today.getFullYear()'));
+  assert.ok(weeklyViewSrc.includes('today.getMonth()'));
+  assert.equal(weeklyViewSrc.includes('!isCurrentWeek'), false);
+
+  // Equal-width two-line week selectors without horizontal ScrollView
+  assert.equal(weeklyViewSrc.includes('<ScrollView'), false);
+  assert.ok(weeklyViewSrc.includes('flex-1 min-w-0 min-h-touch-min'));
+  assert.ok(weeklyViewSrc.includes('{wk.weekNumber}'));
+
+  // Conditional 2/3-column SalarySummaryGrid shared across work groups & weekly summary
+  assert.ok(weeklyViewSrc.includes('function SalarySummaryGrid'));
+  assert.ok(weeklyViewSrc.includes('const hasAdvance = advancesDeducted > 0;'));
+  assert.equal((weeklyViewSrc.match(/<SalarySummaryGrid/g) || []).length, 1);
+
+  // Daily wage breakdown has padded sections, themed day header, two-line worker hierarchy, right-aligned amounts
+  assert.ok(weeklyViewSrc.includes('px-card py-smd gap-sm'));
+  assert.ok(weeklyViewSrc.includes('bg-primary-bg/50 px-smd py-xs border-b border-border-subtle'));
+  assert.ok(weeklyViewSrc.includes('text-right'));
+  assert.ok(weeklyViewSrc.includes("'Upcoming' : 'No attendance'"));
+});

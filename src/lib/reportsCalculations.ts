@@ -3,7 +3,6 @@ import { SiteLaborDailyRow } from '@/types/database';
 import { ExpenseWithSite } from '@/services/expenses';
 import {
   ALL_LABOR_TRADES,
-  calculateRecordLaborCost,
   calculateTradeCost,
 } from '@/lib/laborShifts';
 import { formatCurrency, fromPaise, toPaise } from '@/lib/finance';
@@ -99,7 +98,7 @@ export function aggregateSiteCostSummary(params: {
   materials: MaterialItem[];
   expenses: ExpenseWithSite[];
 }) {
-  const { sites, selectedSiteId, laborRows, materials, expenses } = params;
+  const { sites, selectedSiteId, expenses } = params;
   const map = new Map<
     string,
     { siteId: string; name: string; labor: number; material: number; expense: number; total: number }
@@ -111,33 +110,22 @@ export function aggregateSiteCostSummary(params: {
     }
   });
 
-  laborRows.forEach((r) => {
-    const entry = map.get(r.site_id);
-    if (entry) {
-      const c = calculateRecordLaborCost(r);
-      const cp = toPaise(c);
-      entry.labor = fromPaise(toPaise(entry.labor) + cp);
-      entry.total = fromPaise(toPaise(entry.total) + cp);
-    }
-  });
-
-  materials.forEach((m) => {
-    const entry = map.get(m.siteId);
-    if (entry) {
-      const mp = toPaise(m.totalCost);
-      entry.material = fromPaise(toPaise(entry.material) + mp);
-      entry.total = fromPaise(toPaise(entry.total) + mp);
-    }
-  });
-
   expenses.forEach((e) => {
     const entry = map.get(e.site_id);
     if (entry) {
       const ledgerItem = mapExpenseToLedgerItem(e);
-      if (ledgerItem.costImpact <= 0) return;
-      const ep = toPaise(ledgerItem.costImpact);
-      if (ledgerItem.entryKind === 'material_purchase') {
+      if (ledgerItem.cashImpact !== 'out' || ledgerItem.cashAmount <= 0) return;
+      const ep = toPaise(ledgerItem.cashAmount);
+      if (
+        ledgerItem.entryKind === 'material_purchase' ||
+        ledgerItem.entryKind === 'supplier_payment'
+      ) {
         entry.material = fromPaise(toPaise(entry.material) + ep);
+      } else if (
+        ledgerItem.entryKind === 'labour_advance' ||
+        ledgerItem.entryKind === 'labour_settlement'
+      ) {
+        entry.labor = fromPaise(toPaise(entry.labor) + ep);
       } else {
         entry.expense = fromPaise(toPaise(entry.expense) + ep);
       }

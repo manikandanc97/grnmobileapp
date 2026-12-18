@@ -1,8 +1,8 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, StyleProp, ViewStyle } from 'react-native';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { getTodayLocalDateStr, formatDateHuman } from '@/lib/dateUtils';
-import { Radius, Spacing, TouchTargets, Typography } from '@/constants/theme';
+import { IconSizes, Radius, Spacing, TouchTargets, Typography } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export interface DateSelectorBarProps {
@@ -42,7 +42,7 @@ export function DateSelectorBar({
         onPress={() => onChangeDate(-1)}
         style={({ pressed }) => [styles.dateArrow, pressed && styles.pressed]}
       >
-        <ChevronLeft size={18} color={theme.brand} strokeWidth={2} />
+        <AppIcon name="prev" size={IconSizes.md} tone="brand" />
       </Pressable>
 
       <Pressable
@@ -51,7 +51,7 @@ export function DateSelectorBar({
         onPress={onOpenDatePicker}
         style={({ pressed }) => [styles.dateCenter, pressed && styles.pressed]}
       >
-        <CalendarIcon size={16} color={theme.brand} strokeWidth={2} />
+        <AppIcon name="calendar" size={IconSizes.sm} tone="brand" />
         <Text style={[styles.dateText, { color: theme.text }]} numberOfLines={1}>
           {selectedDate === todayStr
             ? `Today • ${formatDateHuman(selectedDate)}`
@@ -70,10 +70,10 @@ export function DateSelectorBar({
           pressed && !isNextDisabled && styles.pressed,
         ]}
       >
-        <ChevronRight
-          size={18}
-          color={isNextDisabled ? theme.textMuted : theme.brand}
-          strokeWidth={2}
+        <AppIcon
+          name="next"
+          size={IconSizes.md}
+          tone={isNextDisabled ? 'muted' : 'brand'}
         />
       </Pressable>
     </View>

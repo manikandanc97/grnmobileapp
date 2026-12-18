@@ -233,10 +233,16 @@ export const Shadows = {
 } as const;
 
 export const IconSizes = {
+  xs: 12,
   sm: 16,
   md: 20,
   lg: 24,
   xl: 32,
+} as const;
+
+export const IconStrokeWidths = {
+  regular: 2,
+  emphasis: 2.25,
 } as const;
 
 export const TouchTargets = {
@@ -264,7 +270,7 @@ export const TabTokens = {
   paddingVertical: 12,
   indicatorHeight: 2,
   borderBottomWidth: 1,
-  iconSize: 15,
+  iconSize: 16,
   iconGap: 6,
 } as const;
 
@@ -307,7 +313,7 @@ export const HeaderTokens = {
   paddingVertical: Spacing.smd,
   actionButtonSize: TouchTargets.min,
   iconSize: IconSizes.md,
-  strokeWidth: 2,
+  strokeWidth: IconStrokeWidths.regular,
 } as const;
 
 export const LayoutTokens = {

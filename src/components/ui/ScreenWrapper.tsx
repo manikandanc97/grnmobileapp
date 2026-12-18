@@ -2,6 +2,7 @@ import React from 'react';
 import { View, StyleSheet, ViewProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '@/constants/theme';
+import { useOutsideTapDismiss } from '@/lib/inputFocusManager';
 
 interface ScreenWrapperProps extends ViewProps {
   children: React.ReactNode;
@@ -10,6 +11,7 @@ interface ScreenWrapperProps extends ViewProps {
 
 export function ScreenWrapper({ children, style, withBottomInset = false, ...props }: ScreenWrapperProps) {
   const insets = useSafeAreaInsets();
+  const outsideTapResponder = useOutsideTapDismiss(true);
 
   return (
     <View
@@ -21,6 +23,7 @@ export function ScreenWrapper({ children, style, withBottomInset = false, ...pro
         },
         style
       ]}
+      {...outsideTapResponder}
       {...props}
     >
       {children}

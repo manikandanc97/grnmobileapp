@@ -22,6 +22,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Spacing, Colors } from '@/constants/theme';
+import { useOutsideTapDismiss } from '@/lib/inputFocusManager';
 
 export interface FormContextValue {
   registerField: (id: string, ref: React.RefObject<any>) => void;
@@ -59,6 +60,7 @@ export function KeyboardAwareForm({
 }: KeyboardAwareFormProps) {
   const insets = useSafeAreaInsets();
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  const outsideTapResponder = useOutsideTapDismiss(true);
 
   const scrollContainerRef = useRef<ComponentRef<typeof View>>(null);
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -192,7 +194,12 @@ export function KeyboardAwareForm({
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + headerHeight : 0}
       >
-        <View ref={scrollContainerRef} style={styles.scrollView} collapsable={false}>
+        <View
+          ref={scrollContainerRef}
+          style={styles.scrollView}
+          collapsable={false}
+          {...outsideTapResponder}
+        >
           <ScrollView
             ref={scrollViewRef}
             style={styles.scrollView}
@@ -202,6 +209,7 @@ export function KeyboardAwareForm({
               { paddingBottom: dynamicBottomPadding },
             ]}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             nestedScrollEnabled
             scrollEventThrottle={16}
             onScroll={(e) => {

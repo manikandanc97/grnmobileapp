@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
 import { View, Pressable, FlatList } from 'react-native';
-import { Building2, ChevronDown, Check } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { SiteItem } from '@/types/dashboard';
 import { IconSizes } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
 
 interface SiteSelectorBarProps {
@@ -23,7 +22,6 @@ export function SiteSelectorBar({
   allowAll = false,
   allLabel = 'All Sites',
 }: SiteSelectorBarProps) {
-  const theme = useTheme();
   const [modalVisible, setModalVisible] = useState(false);
 
   const selectedSite = sites.find((s) => s.id === selectedSiteId);
@@ -48,7 +46,7 @@ export function SiteSelectorBar({
       >
         <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
           <View className="w-8 h-8 rounded-sm bg-brand-bg items-center justify-center">
-            <Building2 size={IconSizes.sm} color={theme.brand} />
+            <AppIcon name="site" size={IconSizes.sm} tone="brand" />
           </View>
           <View className="flex-1 min-w-0">
             <Text className="text-body font-semibold text-foreground" numberOfLines={1}>
@@ -61,7 +59,7 @@ export function SiteSelectorBar({
             ) : null}
           </View>
         </View>
-        <ChevronDown size={18} color={theme.brand} />
+        <AppIcon name="expand" size={IconSizes.md} tone="brand" />
       </Pressable>
 
       <BottomSheetModal
@@ -106,7 +104,7 @@ export function SiteSelectorBar({
                     </Text>
                   ) : null}
                 </View>
-                {active ? <Check size={18} color={theme.brand} /> : null}
+                {active ? <AppIcon name="check" size={IconSizes.md} tone="brand" /> : null}
               </Pressable>
             );
           }}

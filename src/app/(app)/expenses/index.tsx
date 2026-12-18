@@ -409,6 +409,8 @@ function SiteExpensesScreen({ initialSiteId, period, status }: { initialSiteId?:
             initialNumToRender={10}
             maxToRenderPerBatch={10}
             windowSize={7}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             removeClippedSubviews={Platform.OS === 'android'}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}

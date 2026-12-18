@@ -61,6 +61,30 @@ export const formatCurrency = (amount: number | null | undefined): string => {
   return inrFormatter.format(roundCurrency(amount));
 };
 
+export type FinancialSemanticKind =
+  | 'budget'
+  | 'received'
+  | 'expense'
+  | 'balance'
+  | 'remaining_advance';
+
+/**
+ * Resolves the centralized semantic text color class for financial summaries
+ * and balances (zero amounts always render in neutral foreground color).
+ */
+export function getFinancialToneClass(
+  kind: FinancialSemanticKind,
+  amount: number | null | undefined,
+): string {
+  const val = amount != null && Number.isFinite(amount) ? roundCurrency(amount) : 0;
+  if (kind === 'budget') return 'text-heading';
+  if (val === 0) return 'text-foreground';
+  if (kind === 'received') return val > 0 ? 'text-success' : 'text-error';
+  if (kind === 'expense') return val > 0 ? 'text-error' : 'text-foreground';
+  if (kind === 'remaining_advance') return val > 0 ? 'text-warning' : 'text-foreground';
+  return val > 0 ? 'text-primary' : 'text-error';
+}
+
 export interface BudgetSummary {
   totalBudget: number;
   totalSpent: number;

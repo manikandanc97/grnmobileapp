@@ -5,6 +5,7 @@ import { useFormContext } from '@/components/ui/KeyboardAwareForm';
 import { TextField, type TextFieldProps } from '@/components/ui/TextField';
 import { useTheme } from '@/hooks/use-theme';
 import type { RankedSuggestion } from '@/lib/expenseSuggestions';
+import { useModalFocusScopeActive } from '@/lib/inputFocusManager';
 import { cn } from '@/lib/utils';
 
 export interface AutocompleteFieldProps extends TextFieldProps {
@@ -12,6 +13,7 @@ export interface AutocompleteFieldProps extends TextFieldProps {
   loadingSuggestions?: boolean;
   isOffline?: boolean;
   onSelectSuggestion: (value: string) => void;
+  onDismissSuggestions?: () => void;
   emptyHint?: string;
 }
 
@@ -22,6 +24,7 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
       loadingSuggestions = false,
       isOffline = false,
       onSelectSuggestion,
+      onDismissSuggestions,
       emptyHint,
       onFocus,
       onBlur,
@@ -31,74 +34,81 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
       editable = true,
       ...textFieldProps
     },
-    ref
+    ref,
   ) {
     const theme = useTheme();
     const [isOpen, setIsOpen] = useState(false);
-    const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const [isFocused, setIsFocused] = useState(false);
+    const isFocusedRef = useRef(false);
     const selectingRef = useRef(false);
+    const mountedRef = useRef(true);
     const formContext = useFormContext();
+    const isScopeActive = useModalFocusScopeActive();
 
     useEffect(() => {
+      mountedRef.current = true;
       return () => {
-        if (blurTimerRef.current) {
-          clearTimeout(blurTimerRef.current);
-        }
+        mountedRef.current = false;
       };
     }, []);
 
-    const cancelPendingBlur = () => {
-      if (blurTimerRef.current) {
-        clearTimeout(blurTimerRef.current);
-        blurTimerRef.current = null;
+    useEffect(() => {
+      if (!isScopeActive || !editable) {
+        isFocusedRef.current = false;
+        selectingRef.current = false;
+        setIsFocused(false);
+        setIsOpen(false);
+        onDismissSuggestions?.();
       }
-    };
+    }, [isScopeActive, editable, onDismissSuggestions]);
 
     const handleFocus: TextFieldProps['onFocus'] = (e) => {
-      cancelPendingBlur();
-      if (editable) {
+      isFocusedRef.current = true;
+      selectingRef.current = false;
+      setIsFocused(true);
+      if (editable && isScopeActive) {
         setIsOpen(true);
       }
       onFocus?.(e);
     };
 
     const handleBlur: TextFieldProps['onBlur'] = (e) => {
-      cancelPendingBlur();
-      blurTimerRef.current = setTimeout(() => {
-        if (!selectingRef.current) {
-          setIsOpen(false);
-        }
-        selectingRef.current = false;
-      }, 220);
+      isFocusedRef.current = false;
+      setIsFocused(false);
+      if (!selectingRef.current) {
+        setIsOpen(false);
+        onDismissSuggestions?.();
+      }
       onBlur?.(e);
     };
 
     const handleChangeText: TextFieldProps['onChangeText'] = (text) => {
-      if (editable && !isOpen) {
+      if (editable && isFocusedRef.current && isScopeActive && !isOpen) {
         setIsOpen(true);
       }
       onChangeText?.(text);
     };
 
     const handleSubmitEditing: TextFieldProps['onSubmitEditing'] = (e) => {
-      cancelPendingBlur();
+      selectingRef.current = false;
       setIsOpen(false);
+      onDismissSuggestions?.();
       onSubmitEditing?.(e);
     };
 
     const handleSelect = (selectedValue: string) => {
-      cancelPendingBlur();
       selectingRef.current = false;
       setIsOpen(false);
+      onDismissSuggestions?.();
       onSelectSuggestion(selectedValue);
     };
 
     const trimmedQuery = (value ?? '').trim();
-    const showSuggestions = isOpen && editable && suggestions.length > 0;
-    const showLoading = isOpen && editable && suggestions.length === 0 && loadingSuggestions;
+    const canDisplayDropdown = isOpen && isFocused && editable && isScopeActive;
+    const showSuggestions = canDisplayDropdown && suggestions.length > 0;
+    const showLoading = canDisplayDropdown && suggestions.length === 0 && loadingSuggestions;
     const showEmpty =
-      isOpen &&
-      editable &&
+      canDisplayDropdown &&
       suggestions.length === 0 &&
       !loadingSuggestions &&
       trimmedQuery.length > 0;
@@ -144,12 +154,21 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
                   accessibilityLabel={`Select ${item.value}`}
                   onPressIn={() => {
                     selectingRef.current = true;
-                    cancelPendingBlur();
+                  }}
+                  onPressOut={() => {
+                    // If press was cancelled (dragged off) after blur, close cleanly
+                    Promise.resolve().then(() => {
+                      if (mountedRef.current && selectingRef.current && !isFocusedRef.current) {
+                        selectingRef.current = false;
+                        setIsOpen(false);
+                        onDismissSuggestions?.();
+                      }
+                    });
                   }}
                   onPress={() => handleSelect(item.value)}
                   className={cn(
                     'flex-row items-center justify-between gap-sm px-md py-smd min-h-11 bg-surface active:bg-selected',
-                    idx > 0 && 'border-t border-border-subtle'
+                    idx > 0 && 'border-t border-border-subtle',
                   )}
                 >
                   <Text variant="default" className="flex-1 text-foreground" numberOfLines={1}>
@@ -158,14 +177,14 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
                   <View
                     className={cn(
                       'px-sm py-0.5 rounded-sm',
-                      item.isCurrentSite ? 'bg-brand-bg' : 'bg-surface-muted'
+                      item.isCurrentSite ? 'bg-brand-bg' : 'bg-surface-muted',
                     )}
                   >
                     <Text
                       variant="muted"
                       className={cn(
                         'font-semibold',
-                        item.isCurrentSite ? 'text-brand' : 'text-muted'
+                        item.isCurrentSite ? 'text-brand' : 'text-muted',
                       )}
                     >
                       {badgeLabel}
@@ -202,5 +221,5 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
         ) : null}
       </View>
     );
-  }
+  },
 );

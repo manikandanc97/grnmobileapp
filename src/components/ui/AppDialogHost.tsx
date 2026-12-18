@@ -1,15 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
-import {
-  AlertCircle,
-  AlertTriangle,
-  CheckCircle2,
-  Info,
-} from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { AppButton } from '@/components/ui/Button';
 import { DialogModal } from '@/components/ui/DialogModal';
-import { useTheme } from '@/hooks/use-theme';
+import { IconSizes } from '@/constants/theme';
 import {
   appDialog,
   AppDialogButton,
@@ -18,33 +13,32 @@ import {
 } from '@/lib/appDialog';
 import { cn } from '@/lib/utils';
 
-function getToneVisuals(tone: AppDialogTone, theme: ReturnType<typeof useTheme>) {
+function getToneVisuals(tone: AppDialogTone) {
   switch (tone) {
     case 'error':
       return {
-        icon: <AlertCircle size={28} color={theme.error} strokeWidth={2.2} />,
+        icon: <AppIcon name="error" size={IconSizes.lg} tone="error" />,
         bgClass: 'bg-error-bg',
       };
     case 'warning':
       return {
-        icon: <AlertTriangle size={28} color={theme.warning} strokeWidth={2.2} />,
+        icon: <AppIcon name="warning" size={IconSizes.lg} tone="warning" />,
         bgClass: 'bg-warning-bg',
       };
     case 'success':
       return {
-        icon: <CheckCircle2 size={28} color={theme.success} strokeWidth={2.2} />,
+        icon: <AppIcon name="success" size={IconSizes.lg} tone="success" />,
         bgClass: 'bg-success-bg',
       };
     default:
       return {
-        icon: <Info size={28} color={theme.brand} strokeWidth={2.2} />,
+        icon: <AppIcon name="info" size={IconSizes.lg} tone="brand" />,
         bgClass: 'bg-brand-bg',
       };
   }
 }
 
 export function AppDialogHost() {
-  const theme = useTheme();
   const [dialog, setDialog] = useState<AppDialogOptions | null>(() =>
     appDialog.getActive()
   );
@@ -70,7 +64,7 @@ export function AppDialogHost() {
   if (!dialog) return null;
 
   const tone = dialog.tone || 'info';
-  const visuals = getToneVisuals(tone, theme);
+  const visuals = getToneVisuals(tone);
   const buttons =
     dialog.buttons && dialog.buttons.length > 0
       ? dialog.buttons

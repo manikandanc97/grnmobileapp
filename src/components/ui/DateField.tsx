@@ -1,14 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Keyboard, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import DateTimePicker from 'react-native-ui-datepicker';
 import dayjs from 'dayjs';
-import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { AppButton } from '@/components/ui/Button';
 import { datePickerStyles } from '@/constants/datePickerTheme';
 import { IconSizes } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { inputFocusManager } from '@/lib/inputFocusManager';
 import { cn } from '@/lib/utils';
 
 export interface DateFieldProps {
@@ -30,7 +30,6 @@ export function DateField({
   error,
   format = 'DD/MM/YYYY',
 }: DateFieldProps) {
-  const theme = useTheme();
   const [show, setShow] = useState(false);
 
   const parsedDate = useMemo(() => {
@@ -53,7 +52,7 @@ export function DateField({
   const hasError = Boolean(error);
 
   const handleOpen = () => {
-    Keyboard.dismiss();
+    inputFocusManager.dismissActiveInput();
     setShow(true);
   };
 
@@ -71,7 +70,7 @@ export function DateField({
         onPress={handleOpen}
       >
         <View className="mr-sm">
-          <Calendar size={IconSizes.md - 2} color={theme.textSecondary} />
+          <AppIcon name="calendar" size={IconSizes.md} tone="secondary" />
         </View>
         <Text
           variant="default"
@@ -98,8 +97,8 @@ export function DateField({
             maxDate={maxDate}
             styles={datePickerStyles}
             components={{
-              IconNext: <ChevronRight size={IconSizes.lg} color={theme.text} />,
-              IconPrev: <ChevronLeft size={IconSizes.lg} color={theme.text} />,
+              IconNext: <AppIcon name="next" size={IconSizes.lg} tone="default" />,
+              IconPrev: <AppIcon name="prev" size={IconSizes.lg} tone="default" />,
             }}
             onChange={(params: any) => {
               if (params.date) {

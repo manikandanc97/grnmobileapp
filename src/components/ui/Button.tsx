@@ -34,6 +34,7 @@ export interface AppButtonProps {
   variant?: AppButtonVariant;
   size?: AppButtonSize;
   icon?: React.ReactNode;
+  trailingIcon?: React.ReactNode;
   loading?: boolean;
   loadingText?: string;
   disabled?: boolean;
@@ -72,6 +73,7 @@ export function AppButton({
   variant = 'primary',
   size = 'standard',
   icon,
+  trailingIcon,
   loading = false,
   loadingText,
   disabled = false,
@@ -144,6 +146,9 @@ export function AppButton({
         >
           {displayTitle}
         </PrimitiveText>
+      ) : null}
+      {!loading && !isIconOnly && trailingIcon ? (
+        <View className="items-center justify-center">{trailingIcon}</View>
       ) : null}
     </PrimitiveButton>
   );

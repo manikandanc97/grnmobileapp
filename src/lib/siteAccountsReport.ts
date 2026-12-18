@@ -5,9 +5,11 @@ import { formatCurrency, roundCurrency } from '@/lib/finance';
 import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
 import {
   computeFilteredLedgerSummary,
+  formatLedgerEntryTitle,
   getLedgerDateRangeLabel,
   getLedgerEntryPresentation,
   getLedgerTransactionTypeLabel,
+  getWeeklySalaryDisplayMetadata,
   type FilteredLedgerSummary,
   type SiteAccountLedgerFilters,
 } from '@/lib/siteAccountsLedger';
@@ -146,16 +148,24 @@ export function buildSiteAccountsReportCsv(data: SiteAccountsReportData): {
     const presentation = getLedgerEntryPresentation(item);
     const hasQuantity = item.quantity !== null && Number.isFinite(item.quantity);
     const hasRate = item.rate !== null && Number.isFinite(item.rate);
-    const desc =
-      item.entryKind === 'labour_wages' && item.labourMeta && item.labourMeta.workersCount > 0
-        ? `${item.description || ''} (${item.labourMeta.workersCount} worker${item.labourMeta.workersCount === 1 ? '' : 's'})`
-        : item.description || '';
+    const salaryDisplay =
+      item.entryKind === 'labour_settlement'
+        ? getWeeklySalaryDisplayMetadata(item)
+        : null;
+    const desc = salaryDisplay
+      ? salaryDisplay.title
+      : item.entryKind === 'labour_wages' && item.labourMeta && item.labourMeta.workersCount > 0
+        ? `${formatLedgerEntryTitle(item)} (${item.labourMeta.workersCount} worker${item.labourMeta.workersCount === 1 ? '' : 's'})`
+        : formatLedgerEntryTitle(item);
+    const supplier = salaryDisplay
+      ? [salaryDisplay.workGroupsLabel, salaryDisplay.salaryPeriodLabel].filter(Boolean).join(' · ')
+      : item.supplierName ?? '';
 
     rows.push([
       item.date || '',
       presentation.typeLabel,
       desc,
-      item.supplierName ?? '',
+      supplier,
       hasQuantity ? item.quantity : '',
       item.unit ?? '',
       hasRate ? roundCurrency(item.rate as number) : '',
@@ -208,15 +218,21 @@ export function buildSiteAccountsReportPdfHtml(data: SiteAccountsReportData): st
               item.rate !== null && Number.isFinite(item.rate)
                 ? formatCurrency(item.rate)
                 : '—';
-            const supplierText =
-              item.supplierName && item.supplierName.trim()
+            const salaryDisplay =
+              item.entryKind === 'labour_settlement'
+                ? getWeeklySalaryDisplayMetadata(item)
+                : null;
+            const supplierText = salaryDisplay
+              ? [salaryDisplay.workGroupsLabel, salaryDisplay.salaryPeriodLabel].filter(Boolean).join(' · ') || '—'
+              : item.supplierName && item.supplierName.trim()
                 ? item.supplierName.trim()
                 : '—';
 
-            const descText =
-              item.entryKind === 'labour_wages' && item.labourMeta && item.labourMeta.workersCount > 0
-                ? `${item.description || '—'} (${item.labourMeta.workersCount} worker${item.labourMeta.workersCount === 1 ? '' : 's'})`
-                : item.description || '—';
+            const descText = salaryDisplay
+              ? salaryDisplay.title
+              : item.entryKind === 'labour_wages' && item.labourMeta && item.labourMeta.workersCount > 0
+                ? `${formatLedgerEntryTitle(item) || '—'} (${item.labourMeta.workersCount} worker${item.labourMeta.workersCount === 1 ? '' : 's'})`
+                : formatLedgerEntryTitle(item) || '—';
 
             return `<tr>
               <td style="white-space:nowrap;">${escapeHtml(item.date || '—')}</td>

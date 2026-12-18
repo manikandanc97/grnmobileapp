@@ -17,7 +17,7 @@ export type ExpenseEntryKind =
 
 export type ExpenseEntryMode = 'lump_sum' | 'quantity_rate';
 
-export type SalaryWeekPreset = 'sunday_saturday' | 'monday_saturday' | 'custom';
+export type SalaryWeekPreset = 'sunday_saturday' | 'monday_saturday' | 'date_based' | 'custom';
 
 export type Database = {
   public: {

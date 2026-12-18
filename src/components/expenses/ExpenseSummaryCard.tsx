@@ -1,10 +1,10 @@
 import React from 'react';
 import { Pressable, View } from 'react-native';
-import { Building2, Calendar, Clock } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { IconSizes } from '@/constants/theme';
 import { Card } from '@/components/primitives/card';
 import { Text } from '@/components/primitives/text';
 import { Money } from '@/components/ui/Money';
-import { useTheme } from '@/hooks/use-theme';
 import { cn } from '@/lib/utils';
 
 interface ExpenseSummaryCardProps {
@@ -30,8 +30,6 @@ export function ExpenseSummaryCard({
   onPressPending,
   onPressTotal,
 }: ExpenseSummaryCardProps) {
-  const theme = useTheme();
-
   return (
     <Card className="p-mdl mb-lg shadow-md gap-0">
       <View className="flex-row justify-between items-start mb-md">
@@ -48,7 +46,7 @@ export function ExpenseSummaryCard({
           />
         </Pressable>
         <View className="flex-row items-center gap-xs bg-brand-bg px-2.5 py-1 rounded-full">
-          <Building2 size={12} color={theme.brand} />
+          <AppIcon name="site" size={IconSizes.xs} tone="brand" />
           <Text className="text-caption font-bold text-brand">{activeSites} Sites</Text>
         </View>
       </View>
@@ -62,9 +60,10 @@ export function ExpenseSummaryCard({
           onPress={onPressThisMonth}
         >
           <View className="flex-row items-center mb-xs gap-1.5">
-            <Calendar
-              size={12}
-              color={isThisMonthSelected ? theme.brand : theme.textSecondary}
+            <AppIcon
+              name="calendar"
+              size={IconSizes.xs}
+              tone={isThisMonthSelected ? 'brand' : 'secondary'}
             />
             <Text
               className={cn(
@@ -97,9 +96,10 @@ export function ExpenseSummaryCard({
           onPress={onPressPending}
         >
           <View className="flex-row items-center mb-xs gap-1.5">
-            <Clock
-              size={12}
-              color={isPendingSelected ? theme.error : theme.textSecondary}
+            <AppIcon
+              name="pending"
+              size={IconSizes.xs}
+              tone={isPendingSelected ? 'error' : 'secondary'}
             />
             <Text
               className={cn(

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, TextInput } from 'react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { Input } from '@/components/primitives/input';
 import { LumpSumEntry } from '@/lib/laborShifts';
 import { parseWholeInt } from '@/hooks/useLabourAttendanceForm';
 import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
@@ -66,7 +67,8 @@ export function LabourLumpSumCard({ tradeLabel, entry, onUpdate }: LabourLumpSum
       <View style={styles.lumpFieldRow}>
         <View style={styles.lumpField}>
           <Text style={styles.lumpLabel}>Persons</Text>
-          <TextInput
+          <Input
+            unstyled
             style={styles.lumpInput}
             keyboardType="number-pad"
             value={String(entry.persons || '')}
@@ -76,7 +78,8 @@ export function LabourLumpSumCard({ tradeLabel, entry, onUpdate }: LabourLumpSum
         </View>
         <View style={styles.lumpField}>
           <Text style={styles.lumpLabel}>Shift Details</Text>
-          <TextInput
+          <Input
+            unstyled
             style={styles.lumpInput}
             value={entry.shift}
             placeholder="e.g. 1"
@@ -88,7 +91,8 @@ export function LabourLumpSumCard({ tradeLabel, entry, onUpdate }: LabourLumpSum
       <View style={styles.lumpFieldRow}>
         <View style={styles.lumpField}>
           <Text style={styles.lumpLabel}>Labour Days</Text>
-          <TextInput
+          <Input
+            unstyled
             style={styles.lumpInput}
             keyboardType="decimal-pad"
             value={labourDaysText}
@@ -112,7 +116,8 @@ export function LabourLumpSumCard({ tradeLabel, entry, onUpdate }: LabourLumpSum
         </View>
         <View style={styles.lumpField}>
           <Text style={styles.lumpLabel}>Amount (₹)</Text>
-          <TextInput
+          <Input
+            unstyled
             style={styles.lumpInput}
             keyboardType="decimal-pad"
             value={amountText}

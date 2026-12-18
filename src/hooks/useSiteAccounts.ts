@@ -5,6 +5,8 @@ import {
   type SiteAccountSummary,
   type UnifiedLedgerItem,
 } from '@/services/siteAccounts';
+import { deleteSiteLabor, getSiteLaborByDate } from '@/services/siteLabor';
+import type { WeeklyLabourSettlementRow } from '@/types/database';
 import {
   computeFilteredLedgerSummary,
   DEFAULT_SITE_ACCOUNT_LEDGER_FILTERS,
@@ -27,6 +29,8 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
   const { userId } = useAuth();
   const [allEntries, setAllEntries] = useState<UnifiedLedgerItem[]>([]);
   const [summary, setSummary] = useState<SiteAccountSummary | null>(null);
+  const [settlements, setSettlements] = useState<WeeklyLabourSettlementRow[]>([]);
+  const [allocatedAdvanceIdList, setAllocatedAdvanceIdList] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +90,8 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
         if (mountedRef.current) {
           setAllEntries([]);
           setSummary(null);
+          setSettlements([]);
+          setAllocatedAdvanceIdList([]);
           setLoading(false);
           setRefreshing(false);
           setError(null);
@@ -111,6 +117,8 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
 
         setAllEntries(filterAccountsLedgerEntries(result.entries));
         setSummary(result.summary);
+        setSettlements(result.settlements);
+        setAllocatedAdvanceIdList(result.allocatedAdvanceIds);
         setIsCached(result.isCached);
         setCachedAt(result.cachedAt);
         setError(null);
@@ -140,6 +148,8 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
         if (!active || !mountedRef.current) return;
         setAllEntries([]);
         setSummary(null);
+        setSettlements([]);
+        setAllocatedAdvanceIdList([]);
         setLoading(false);
         setError(null);
       });
@@ -158,6 +168,8 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
         }
         setAllEntries(filterAccountsLedgerEntries(result.entries));
         setSummary(result.summary);
+        setSettlements(result.settlements);
+        setAllocatedAdvanceIdList(result.allocatedAdvanceIds);
         setIsCached(result.isCached);
         setCachedAt(result.cachedAt);
         setError(null);
@@ -252,11 +264,39 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
 
   const deleteEntry = useCallback(
     async (item: UnifiedLedgerItem) => {
+      if (item.source === 'site_labor_daily') {
+        const record = await getSiteLaborByDate(
+          item.siteId,
+          item.date,
+          userId ?? undefined,
+        );
+        if (!record) {
+          throw new Error('Original daily attendance record could not be found.');
+        }
+        await deleteSiteLabor(
+          record.id,
+          item.siteId,
+          record.work_date,
+          userId ?? undefined,
+        );
+        toast.success(
+          'Attendance Deleted',
+          `Removed daily labour attendance for ${item.date}.`,
+        );
+        await runFetch({ forceRefresh: true });
+        return;
+      }
+
       await deleteSiteAccountEntry(item, userId ?? undefined);
       toast.success('Deleted', `"${item.description}" removed from accounts.`);
       await runFetch({ forceRefresh: true });
     },
     [userId, runFetch],
+  );
+
+  const allocatedAdvanceIds = useMemo(
+    () => new Set(allocatedAdvanceIdList),
+    [allocatedAdvanceIdList],
   );
 
   return {
@@ -267,6 +307,8 @@ export function useSiteAccounts(siteId?: string, pageSize: number = ACCOUNTS_PAG
     allEntriesCount: allEntries.length,
     hasMore: paginated.hasMore,
     summary,
+    settlements,
+    allocatedAdvanceIds,
     filteredSummary,
     hasActiveFilters,
     searchQuery,

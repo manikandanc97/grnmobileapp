@@ -1,10 +1,9 @@
 import { useCallback } from 'react';
-import { BackHandler, Pressable, StyleProp, View, ViewStyle, useWindowDimensions } from 'react-native';
-import { ArrowLeft, Search } from 'lucide-react-native';
 import { useFocusEffect, useNavigation, usePathname, useRouter } from 'expo-router';
+import { BackHandler, Pressable, StyleProp, View, ViewStyle, useWindowDimensions } from 'react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { HeaderTokens } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { navigateBack, safePush, type StackNavigationLike } from '@/lib/navigationHistory';
 import { cn } from '@/lib/utils';
 
@@ -33,7 +32,6 @@ export function ScreenHeader({
   style,
   className,
 }: Props) {
-  const theme = useTheme();
   const router = useRouter();
   const pathname = usePathname();
   const navigation = useNavigation();
@@ -80,9 +78,10 @@ export function ScreenHeader({
             onPress={handleBackPress}
             className="w-touch-min h-touch-min rounded-md bg-surface border border-border items-center justify-center active:opacity-60"
           >
-            <ArrowLeft
+            <AppIcon
+              name="back"
               size={HeaderTokens.iconSize}
-              color={theme.brand}
+              tone="brand"
               strokeWidth={HeaderTokens.strokeWidth}
             />
           </Pressable>
@@ -110,9 +109,10 @@ export function ScreenHeader({
             onPress={() => safePush(router, '/(app)/(tabs)/reports')}
             className="w-touch-min h-touch-min rounded-md bg-surface border border-border items-center justify-center active:opacity-60"
           >
-            <Search
+            <AppIcon
+              name="search"
               size={HeaderTokens.iconSize}
-              color={theme.brand}
+              tone="brand"
               strokeWidth={HeaderTokens.strokeWidth}
             />
           </Pressable>

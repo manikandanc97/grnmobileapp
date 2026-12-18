@@ -1,8 +1,8 @@
 import React from 'react';
 import { Pressable, StyleProp, ViewStyle } from 'react-native';
-import { ChevronRight } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
-import { useTheme } from '@/hooks/use-theme';
+import { ButtonTokens } from '@/constants/theme';
 import { cn } from '@/lib/utils';
 
 export interface SectionActionProps {
@@ -25,8 +25,6 @@ export function SectionAction({
   style,
   className,
 }: SectionActionProps) {
-  const theme = useTheme();
-
   return (
     <Pressable
       accessibilityRole="button"
@@ -39,7 +37,9 @@ export function SectionAction({
       )}
     >
       <Text className="text-caption font-bold text-brand">{label}</Text>
-      {showChevron ? <ChevronRight size={14} color={theme.brand} /> : null}
+      {showChevron ? (
+        <AppIcon name="viewAll" size={ButtonTokens.compactIconSize} tone="brand" />
+      ) : null}
     </Pressable>
   );
 }

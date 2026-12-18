@@ -174,7 +174,7 @@ export function SiteDetailsDialogs({
       <ConfirmDeleteDialog
         visible={Boolean(expenseToDelete)}
         title="Delete Expense?"
-        message={`Are you sure you want to delete "${expenseToDelete?.title || 'this expense'}"${expenseToDelete?.amount ? ` (₹${expenseToDelete.amount.toLocaleString('en-IN')})` : ''}?`}
+        message={`Are you sure you want to delete "${expenseToDelete?.title || 'this expense'}"${expenseToDelete?.amount ? ` (${formatCurrency(expenseToDelete.amount)})` : ''}?`}
         confirmText="Delete Expense"
         loading={isDeletingExpense}
         onConfirm={onConfirmDeleteExpense}
@@ -184,13 +184,23 @@ export function SiteDetailsDialogs({
       {onConfirmDeleteAccountEntry && onCancelDeleteAccountEntry && (
         <ConfirmDeleteDialog
           visible={Boolean(accountEntryToDelete)}
-          title="Delete Account Entry?"
+          title={
+            accountEntryToDelete?.source === 'site_labor_daily'
+              ? "Delete Day's Attendance?"
+              : 'Delete Account Entry?'
+          }
           message={
             accountEntryToDelete
-              ? `Are you sure you want to delete "${accountEntryToDelete.description}" (${formatCurrency(accountEntryToDelete.amount)})?`
+              ? accountEntryToDelete.source === 'site_labor_daily'
+                ? `Are you sure you want to delete the entire day's labour attendance for ${formatDateDisplay(accountEntryToDelete.date)} (${formatCurrency(accountEntryToDelete.amount)})? This will permanently remove all worker counts and wages recorded for this date.`
+                : `Are you sure you want to delete "${accountEntryToDelete.description}" (${formatCurrency(accountEntryToDelete.amount)})?`
               : ''
           }
-          confirmText="Delete Entry"
+          confirmText={
+            accountEntryToDelete?.source === 'site_labor_daily'
+              ? 'Delete Attendance'
+              : 'Delete Entry'
+          }
           loading={isDeletingAccountEntry}
           onConfirm={onConfirmDeleteAccountEntry}
           onCancel={onCancelDeleteAccountEntry}

@@ -8,8 +8,9 @@ import {
   type UnifiedLedgerSource,
   validateSiteAccountEntryInput,
 } from '@/lib/siteAccounts';
-import type { MaterialRow } from '@/types/database';
+import type { MaterialRow, WeeklyLabourSettlementRow } from '@/types/database';
 import type { MaterialItem } from '@/types/dashboard';
+import { getSettledAdvanceDeductionsMap } from '@/lib/weeklySalaryCalculations';
 import {
   createExpense,
   getExpenseById,
@@ -23,6 +24,7 @@ import {
 import { getMaterialsWithCache } from './materials';
 import { getSiteLaborHistory } from './siteLabor';
 import { getCashTransactionsWithCache } from './cashBook';
+import { getWeeklyLabourSettlements } from './weeklySalary';
 import { generateUUID } from './offlineQueue';
 
 const LEGACY_READ_ONLY_PREFIXES = [
@@ -43,6 +45,8 @@ export interface SiteAccountLedgerResult {
   siteId: string;
   entries: UnifiedLedgerItem[];
   summary: SiteAccountSummary;
+  settlements: WeeklyLabourSettlementRow[];
+  allocatedAdvanceIds: string[];
   isCached: boolean;
   cachedAt: string | null;
 }
@@ -90,6 +94,28 @@ export function assertEditableSiteAccountTarget(
     throw new Error('A valid Site Account entry ID is required.');
   }
   return target.sourceId;
+}
+
+async function assertExpenseNotProtected(
+  existing: ExpenseWithSite,
+  userId?: string,
+): Promise<void> {
+  if (existing.entry_kind === 'labour_settlement') {
+    throw new Error(
+      'Weekly salary settlement records are protected and cannot be modified or deleted.',
+    );
+  }
+  if (existing.entry_kind === 'labour_advance') {
+    const settlements = await getWeeklyLabourSettlements(existing.site_id, userId).catch(
+      () => [] as WeeklyLabourSettlementRow[],
+    );
+    const deductedMap = getSettledAdvanceDeductionsMap(settlements, existing.site_id);
+    if ((deductedMap.get(existing.id) ?? 0) > 0) {
+      throw new Error(
+        'This labour advance has already been allocated to a weekly salary settlement and cannot be modified or deleted.',
+      );
+    }
+  }
 }
 
 async function validateExplicitLinks(params: {
@@ -273,6 +299,7 @@ export async function updateSiteAccountEntry(
   if (!existing) {
     throw new Error('Site account entry not found.');
   }
+  await assertExpenseNotProtected(existing, userId);
 
   if (input.siteId && input.siteId !== existing.site_id) {
     throw new Error('Cannot move an account entry to a different site.');
@@ -380,6 +407,10 @@ export async function deleteSiteAccountEntry(
   userId?: string,
 ): Promise<void> {
   const id = assertEditableSiteAccountTarget(target);
+  const existing = await getExpenseById(id, userId);
+  if (existing) {
+    await assertExpenseNotProtected(existing, userId);
+  }
   await softDeleteExpense(id, userId);
 }
 
@@ -449,12 +480,23 @@ export async function getSiteAccountLedger(params: {
     throw new Error('siteId is required to fetch site account ledger.');
   }
 
-  const [expensesRes, materialsRes, laborRows, cashRes] = await Promise.all([
+  const [expensesRes, materialsRes, laborRows, cashRes, settlements] = await Promise.all([
     getExpensesWithCache(siteId, params.userId, params.forceRefresh),
     getMaterialsWithCache(siteId, params.userId, params.forceRefresh),
     getSiteLaborHistory(siteId, undefined, undefined, params.userId),
     getCashTransactionsWithCache(siteId, undefined, params.userId, params.forceRefresh),
+    getWeeklyLabourSettlements(siteId, params.userId).catch(
+      () => [] as WeeklyLabourSettlementRow[],
+    ),
   ]);
+
+  const deductedAdvanceMap = getSettledAdvanceDeductionsMap(settlements, siteId);
+  const allocatedAdvanceIds: string[] = [];
+  for (const [expenseId, deductedPaise] of deductedAdvanceMap.entries()) {
+    if (deductedPaise > 0) {
+      allocatedAdvanceIds.push(expenseId);
+    }
+  }
 
   const resolvedOwnerId =
     expensesRes.data[0]?.owner_id ??
@@ -493,6 +535,8 @@ export async function getSiteAccountLedger(params: {
     siteId,
     entries,
     summary,
+    settlements,
+    allocatedAdvanceIds,
     isCached: Boolean(expensesRes.isCached || materialsRes.isCached || cashRes.isCached),
     cachedAt: cachedTimestamps[0] ?? null,
   };

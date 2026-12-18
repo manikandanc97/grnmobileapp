@@ -52,6 +52,11 @@ export function AppTabs<T extends string = string>({
   const containerWidthRef = useRef<number>(0);
   const equalTabXs = useSharedValue<number[]>([]);
   const equalTabWidths = useSharedValue<number[]>([]);
+  const tabCountShared = useSharedValue(tabs.length);
+
+  useEffect(() => {
+    tabCountShared.value = tabs.length;
+  }, [tabs.length, tabCountShared]);
 
   const isScrollable = variant === 'scrollable' || variant === 'adaptive';
   const hasSlidingIndicator = !isScrollable && Boolean(scrollProgress);
@@ -94,18 +99,19 @@ export function AppTabs<T extends string = string>({
     if (!scrollProgress) {
       return { opacity: 0 };
     }
+    const count = tabCountShared.value;
     const xs = equalTabXs.value;
     const widths = equalTabWidths.value;
-    if (xs.length !== tabs.length || widths.length !== tabs.length || tabs.length === 0) {
+    if (xs.length !== count || widths.length !== count || count === 0) {
       return { opacity: 0 };
     }
     const firstWidth = widths[0] ?? 0;
     if (firstWidth <= 0) {
       return { opacity: 0 };
     }
-    const progress = Math.max(0, Math.min(tabs.length - 1, scrollProgress.value));
+    const progress = Math.max(0, Math.min(count - 1, scrollProgress.value));
     const lower = Math.floor(progress);
-    const upper = Math.min(tabs.length - 1, lower + 1);
+    const upper = Math.min(count - 1, lower + 1);
     const frac = progress - lower;
     const x = xs[lower] + (xs[upper] - xs[lower]) * frac;
     const width = widths[lower] + (widths[upper] - widths[lower]) * frac;
@@ -115,7 +121,7 @@ export function AppTabs<T extends string = string>({
       transform: [{ translateX: x }],
       width,
     };
-  }, [scrollProgress, tabs.length]);
+  });
 
   const renderTab = (tab: AppTabItem<T>, index: number) => {
     const isActive = tab.key === activeKey;

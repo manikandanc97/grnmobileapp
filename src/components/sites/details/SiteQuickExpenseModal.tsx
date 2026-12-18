@@ -15,17 +15,10 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import {
-  Check,
-  Hash,
-  IndianRupee,
-  Store,
-  Tag,
-} from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 
 import { Text } from '@/components/primitives/text';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { IconSizes, Spacing } from '@/constants/theme';
 import { cn } from '@/lib/utils';
 import { appDialog } from '@/lib/appDialog';
 import { parseSafeDate } from '@/lib/dateUtils';
@@ -111,7 +104,6 @@ function SiteQuickExpenseModalContent({
   onClose,
   onSaved,
 }: SiteQuickExpenseModalProps) {
-  const theme = useTheme();
   const isEdit = mode === 'edit';
   const effectiveSiteId = (siteId ?? '').trim();
   const { isOffline } = useNetworkStatus();
@@ -149,6 +141,7 @@ function SiteQuickExpenseModalContent({
   const savingRef = useRef(false);
   const pendingCreateIdRef = useRef<string | null>(null);
   const submittedCreateRef = useRef(false);
+  const loadedRawEntryKindRef = useRef<string | null>(null);
 
   // Modal-scoped keyboard/scroll tracking so AutocompleteField keeps suggestions visible above keyboard
   const scrollContainerRef = useRef<ComponentRef<typeof View>>(null);
@@ -306,6 +299,13 @@ function SiteQuickExpenseModalContent({
           setNotFound(true);
           return;
         }
+        if (data.entry_kind === 'labour_settlement') {
+          setErrorKind('load');
+          setErrorDialogMessage('Weekly salary settlement records are protected and cannot be edited.');
+          setNotFound(true);
+          return;
+        }
+        loadedRawEntryKindRef.current = data.entry_kind ?? null;
 
         const loadedKind: QuickExpenseEntryKind =
           data.entry_kind === 'labour_advance' ? 'labour_advance' : 'expense';
@@ -390,6 +390,7 @@ function SiteQuickExpenseModalContent({
     searchingField,
     getSuggestions,
     scheduleRemoteSearch,
+    cancelPendingSearch,
     recordSavedEntry,
   } = useExpenseSuggestions(effectiveSiteId);
 
@@ -540,7 +541,14 @@ function SiteQuickExpenseModalContent({
         if (!entryId) {
           throw new Error('Expense ID is missing for update.');
         }
-        result = await updateSiteAccountEntry(entryId, payload);
+        const preservedKind =
+          payload.entryKind === 'expense' && loadedRawEntryKindRef.current === 'material_purchase'
+            ? 'material_purchase'
+            : payload.entryKind;
+        result = await updateSiteAccountEntry(entryId, {
+          ...payload,
+          entryKind: preservedKind,
+        });
       } else {
         if (!pendingCreateIdRef.current) {
           pendingCreateIdRef.current = generateUUID();
@@ -595,7 +603,9 @@ function SiteQuickExpenseModalContent({
       subtitle={siteName || 'Selected Site'}
       onClose={handleCancel}
       closeAccessibilityLabel="Close expense modal"
+      dismissible={!saving}
       dismissOnBackdropPress={!saving}
+      confirmOnDismiss={hasUnsavedChanges}
       maxHeight="90%"
     >
       {isLoadingInitial ? (
@@ -617,7 +627,8 @@ function SiteQuickExpenseModalContent({
             <ScrollView
               ref={scrollViewRef}
               showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="always"
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               nestedScrollEnabled
               scrollEventThrottle={16}
               onScroll={(e) => {
@@ -746,6 +757,7 @@ function SiteQuickExpenseModalContent({
                     setDescription(selected);
                     if (errors.description) setErrors((prev) => ({ ...prev, description: '' }));
                   }}
+                  onDismissSuggestions={cancelPendingSearch}
                   returnKeyType="next"
                   nextFieldRef={
                     isLabourAdvance || entryMode === 'lump_sum'
@@ -833,7 +845,7 @@ function SiteQuickExpenseModalContent({
                         setErrors((prev) => ({ ...prev, directAmount: '' }));
                       }
                     }}
-                    leftIcon={<IndianRupee size={18} color={theme.textMuted} />}
+                    leftIcon={<AppIcon name="currency" size={IconSizes.sm} tone="muted" />}
                     error={errors.directAmount}
                     editable={!saving}
                     returnKeyType="next"
@@ -860,7 +872,7 @@ function SiteQuickExpenseModalContent({
                           setQuantity(v);
                           if (errors.quantity) setErrors((prev) => ({ ...prev, quantity: '' }));
                         }}
-                        leftIcon={<Hash size={17} color={theme.textMuted} />}
+                        leftIcon={<AppIcon name="quantity" size={IconSizes.sm} tone="muted" />}
                         error={errors.quantity}
                         editable={!saving}
                         returnKeyType="next"
@@ -884,7 +896,7 @@ function SiteQuickExpenseModalContent({
                           setUnit(v);
                           if (errors.unit) setErrors((prev) => ({ ...prev, unit: '' }));
                         }}
-                        leftIcon={<Tag size={17} color={theme.textMuted} />}
+                        leftIcon={<AppIcon name="unit" size={IconSizes.sm} tone="muted" />}
                         error={errors.unit}
                         editable={!saving}
                         returnKeyType="next"
@@ -944,7 +956,7 @@ function SiteQuickExpenseModalContent({
                         setRate(v);
                         if (errors.rate) setErrors((prev) => ({ ...prev, rate: '' }));
                       }}
-                      leftIcon={<IndianRupee size={18} color={theme.textMuted} />}
+                      leftIcon={<AppIcon name="currency" size={IconSizes.sm} tone="muted" />}
                       error={errors.rate}
                       editable={!saving}
                       returnKeyType="next"
@@ -962,7 +974,7 @@ function SiteQuickExpenseModalContent({
                       : 'Total Amount'}
                   </Text>
                   <Text variant="default" className="text-financial-large text-brand">
-                    {computedAmount !== null ? formatCurrency(computedAmount) : '₹0'}
+                    {formatCurrency(computedAmount ?? 0)}
                   </Text>
                 </View>
                 {!isLabourAdvance && entryMode === 'quantity_rate' ? (
@@ -1006,7 +1018,8 @@ function SiteQuickExpenseModalContent({
                   onSelectSuggestion={(selected) => {
                     setSupplierName(selected);
                   }}
-                  leftIcon={<Store size={18} color={theme.textMuted} />}
+                  onDismissSuggestions={cancelPendingSearch}
+                  leftIcon={<AppIcon name="supplier" size={IconSizes.sm} tone="muted" />}
                   editable={!saving}
                 />
               </FormField>
@@ -1042,7 +1055,7 @@ function SiteQuickExpenseModalContent({
         />
         <Button
           title={saving ? 'Saving...' : isEdit ? 'Save Changes' : 'Save Expense'}
-          icon={<Check size={16} color={theme.onPrimary} />}
+          icon={<AppIcon name="save" size={IconSizes.sm} tone="onPrimary" />}
           onPress={handleSave}
           className="flex-1"
           loading={saving}

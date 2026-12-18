@@ -1,10 +1,7 @@
 import React, { useMemo } from 'react';
 import { View } from 'react-native';
-import {
-  Wallet,
-  ReceiptIndianRupee,
-  PiggyBank,
-} from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { IconSizes } from '@/constants/theme';
 import { Card } from '@/components/primitives/card';
 import { Text } from '@/components/primitives/text';
 import { SectionAction } from '@/components/ui/SectionAction';
@@ -177,7 +174,7 @@ export function OverviewSection({
       <Card className="gap-sm border-l-4 border-l-brand">
         <View className="flex-row items-center gap-sm">
           <View className="w-7 h-7 rounded-sm bg-brand-bg items-center justify-center">
-            <Wallet size={16} color={theme.brand} />
+            <AppIcon name="budget" size={IconSizes.sm} tone="brand" />
           </View>
           <View className="flex-1 min-w-0">
             <Text className="text-secondary font-bold text-foreground shrink">Total Project Budget</Text>
@@ -222,7 +219,7 @@ export function OverviewSection({
         <Card className="flex-1 min-w-0 gap-1.5 border-l-4 border-l-accent">
           <View className="flex-row items-center gap-sm">
             <View className="w-7 h-7 rounded-sm bg-accent-bg items-center justify-center">
-              <ReceiptIndianRupee size={16} color={theme.accentInk} />
+              <AppIcon name="received" size={IconSizes.sm} tone="accentInk" />
             </View>
             <Text className="text-secondary font-bold text-foreground shrink" numberOfLines={1}>
               Total Expense
@@ -254,9 +251,10 @@ export function OverviewSection({
                 remainingDisplay.isError ? 'bg-error-bg' : 'bg-success-bg'
               )}
             >
-              <PiggyBank
-                size={16}
-                color={remainingDisplay.isError ? theme.error : theme.success}
+              <AppIcon
+                name="balance"
+                size={IconSizes.sm}
+                tone={remainingDisplay.isError ? 'error' : 'success'}
               />
             </View>
             <Text className="text-secondary font-bold text-foreground shrink" numberOfLines={1}>

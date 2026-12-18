@@ -17,6 +17,7 @@ export {
   Colors,
   HeaderTokens,
   IconSizes,
+  IconStrokeWidths,
   InputTokens,
   LayoutTokens,
   MaxContentWidth,

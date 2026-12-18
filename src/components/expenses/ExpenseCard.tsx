@@ -1,11 +1,11 @@
 import { EntityActionMenu } from '@/components/actions/EntityActionMenu';
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { MapPin, Calendar, FolderOpen } from 'lucide-react-native';
+import { AppIcons } from '@/constants/icons';
 import { ExpenseItem } from '@/types/dashboard';
 import { Money } from '@/components/ui/Money';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { Colors, Radius, Shadows } from '@/constants/theme';
+import { Colors, IconSizes, IconStrokeWidths, Radius, Shadows } from '@/constants/theme';
 
 export interface ExpenseCardProps {
   expense: ExpenseItem;
@@ -28,7 +28,7 @@ export const ExpenseCard = React.memo(function ExpenseCard({ expense, onPress, o
     >
       <View style={styles.header}>
         <View style={styles.categoryBadge}>
-          <FolderOpen size={11} color={Colors.light.textSecondary} />
+          <AppIcons.folder size={IconSizes.xs} color={Colors.light.textSecondary} strokeWidth={IconStrokeWidths.regular} />
           <Text style={styles.categoryText}>{expense.category}</Text>
         </View>
         <StatusBadge status={expense.paymentStatus} />
@@ -38,12 +38,12 @@ export const ExpenseCard = React.memo(function ExpenseCard({ expense, onPress, o
 
       <View style={styles.subtextRow}>
         <View style={styles.detailItem}>
-          <MapPin size={12} color={Colors.light.textSecondary} />
+          <AppIcons.location size={IconSizes.xs} color={Colors.light.textSecondary} strokeWidth={IconStrokeWidths.regular} />
           <Text style={styles.detailText} numberOfLines={1}>{expense.siteName}</Text>
         </View>
         <Text style={styles.bulletSeparator}>•</Text>
         <View style={styles.detailItem}>
-          <Calendar size={12} color={Colors.light.textSecondary} />
+          <AppIcons.calendar size={IconSizes.xs} color={Colors.light.textSecondary} strokeWidth={IconStrokeWidths.regular} />
           <Text style={styles.detailText}>{formattedDate}</Text>
         </View>
       </View>

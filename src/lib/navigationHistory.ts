@@ -115,7 +115,7 @@ function getAllowedParamsForRoute(normalizedPath: string): readonly string[] | n
   if (normalizedPath === '/(app)/cash-book/add') return ['id', 'siteId', 'siteName'];
   if (normalizedPath === '/(app)/cash-book/edit') return ['id', 'siteId'];
 
-  if (normalizedPath === '/(app)/labor' || normalizedPath === '/(app)/labor/weekly') {
+  if (normalizedPath === '/(app)/labor') {
     return ['siteId', 'date'];
   }
 

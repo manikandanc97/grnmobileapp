@@ -8,7 +8,7 @@ import { createNotification } from './notifications';
 import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
 import { networkStatus } from './networkStatus';
-import { fromPaise, toPaise } from '@/lib/finance';
+import { formatCurrency, fromPaise, toPaise } from '@/lib/finance';
 import { buildPostgrestIlikeOrFilter } from '@/lib/searchFilter';
 
 async function resolveUserId(userId?: string): Promise<string> {
@@ -748,7 +748,7 @@ export async function createCashTransaction(
 
     createNotification({
       title: params.transaction_type === 'INWARD' ? 'Cash Inward Received' : 'Cash Outward Payment',
-      message: `₹${Number(data.amount || 0).toLocaleString('en-IN')} - ${data.particulars || 'Transaction'}`,
+      message: `${formatCurrency(Number(data.amount || 0))} - ${data.particulars || 'Transaction'}`,
       type: 'expense',
       site_id: data.site_id,
     }).catch(() => {});

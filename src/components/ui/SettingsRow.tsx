@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { ChevronRight } from 'lucide-react-native';
-import { Spacing, Typography, Radius, Shadows, IconSizes, TouchTargets } from '@/constants/theme';
+import { AppIcons } from '@/constants/icons';
+import { Spacing, Typography, Radius, Shadows, IconSizes, IconStrokeWidths, TouchTargets } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 interface SettingsRowProps {
@@ -62,7 +62,12 @@ export function SettingsRow({
             : value
           : null}
         {showChevron && onPress ? (
-          <ChevronRight size={IconSizes.sm} color={theme.textMuted} style={styles.chevron} />
+          <AppIcons.next
+            size={IconSizes.sm}
+            color={theme.textMuted}
+            strokeWidth={IconStrokeWidths.regular}
+            style={styles.chevron}
+          />
         ) : null}
       </View>
     </>

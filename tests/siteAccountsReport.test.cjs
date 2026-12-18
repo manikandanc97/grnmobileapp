@@ -43,15 +43,23 @@ function loadReportModules() {
     '@/lib/laborShifts': laborShifts,
     '@/lib/dateUtils': dateUtils,
   });
-  const siteAccountsLedger = loadTs('src/lib/siteAccountsLedger.ts', {
-    '@/lib/dateUtils': dateUtils,
-    '@/lib/finance': finance,
-    '@/lib/siteAccounts': siteAccounts,
-  });
   const exportUtils = loadTs('src/lib/exportUtils.ts', {
     'react-native': { Platform: { OS: 'web' } },
   });
   const logoDataUri = loadTs('src/constants/logoDataUri.ts');
+  const weeklySalaryCalculations = loadTs('src/lib/weeklySalaryCalculations.ts', {
+    '@/constants/logoDataUri': logoDataUri,
+    '@/lib/dateUtils': dateUtils,
+    '@/lib/exportUtils': exportUtils,
+    '@/lib/finance': finance,
+    '@/lib/laborShifts': laborShifts,
+  });
+  const siteAccountsLedger = loadTs('src/lib/siteAccountsLedger.ts', {
+    '@/lib/dateUtils': dateUtils,
+    '@/lib/finance': finance,
+    '@/lib/siteAccounts': siteAccounts,
+    '@/lib/weeklySalaryCalculations': weeklySalaryCalculations,
+  });
   const siteAccountsReport = loadTs('src/lib/siteAccountsReport.ts', {
     '@/constants/logoDataUri': logoDataUri,
     '@/lib/dateUtils': dateUtils,
@@ -333,6 +341,7 @@ test('Hook and UI wiring pass unpaginated allEntries and filteredEntries to Site
   assert.match(screenSrc, /filteredEntries=\{siteAccounts\.filteredEntries\}/);
   assert.match(tabSrc, /const fullExportEntries = allEntries \?\? entries;/);
   assert.match(tabSrc, /const filteredExportEntries = filteredEntries \?\? entries;/);
-  assert.match(tabSrc, /exportHtmlAsPdf/);
-  assert.match(tabSrc, /exportRowsAsCsv/);
+  assert.match(tabSrc, /createSiteAccountsReportSnapshot/);
+  assert.match(tabSrc, /registerReportSnapshot/);
+  assert.match(tabSrc, /\/reports\/preview/);
 });

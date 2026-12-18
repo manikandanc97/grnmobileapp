@@ -1,8 +1,8 @@
 import { UiStyles } from '@/constants/uiStyles';
 import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { WifiOff } from 'lucide-react-native';
-import { Colors, Typography, Spacing, Radius } from '@/constants/theme';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { Colors, IconSizes, Typography, Spacing, Radius } from '@/constants/theme';
 import { Button } from '@/components/ui/Button';
 
 export interface NoInternetScreenProps {
@@ -36,7 +36,7 @@ export function NoInternetScreen({
     <View style={[styles.container, fullScreen && styles.fullScreen]}>
       <View style={styles.card}>
         <View style={styles.iconCircle}>
-          <WifiOff size={32} color={Colors.light.brand} strokeWidth={2.2} />
+          <AppIcon name="offline" size={IconSizes.xl} tone="brand" />
         </View>
 
         <Text style={styles.title}>{title}</Text>
@@ -50,6 +50,7 @@ export function NoInternetScreen({
               loading={retrying}
               disabled={retrying}
               variant="primary"
+              icon={<AppIcon name="refresh" size={IconSizes.sm} tone="onPrimary" />}
             />
           </View>
         )}

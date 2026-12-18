@@ -64,7 +64,7 @@ module.exports = ({ config }) => {
     },
     plugins: [
       ...filteredPlugins,
-      'expo-secure-store',
+      ['expo-secure-store', { configureAndroidBackup: false }],
       [
         'expo-build-properties',
         {

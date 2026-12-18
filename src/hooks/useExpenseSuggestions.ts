@@ -72,6 +72,15 @@ export function useExpenseSuggestions(currentSiteId?: string) {
   const effectiveIndex = userId ? index : EMPTY_INDEX;
   const effectiveLoading = Boolean(userId) && loading;
 
+  const cancelPendingSearch = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    activeSearchTokenRef.current += 1;
+    setSearchingField(null);
+  }, []);
+
   const scheduleRemoteSearch = useCallback(
     (field: SuggestionField, query: string) => {
       if (debounceTimerRef.current) {
@@ -151,6 +160,7 @@ export function useExpenseSuggestions(currentSiteId?: string) {
     isOffline,
     getSuggestions,
     scheduleRemoteSearch,
+    cancelPendingSearch,
     recordSavedEntry,
   };
 }

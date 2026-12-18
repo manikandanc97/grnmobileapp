@@ -7,7 +7,7 @@ import { recordRouteVisit, clearNavigationHistory } from '@/lib/navigationHistor
 import { resetExitAttempt } from '@/lib/doubleBackExit';
 
 export const unstable_settings = {
-  initialRouteName: '(tabs)',
+  anchor: '(tabs)',
 };
 
 export default function AppLayout() {
@@ -59,6 +59,8 @@ export default function AppLayout() {
       <Stack.Screen name="materials" options={{ headerShown: false }} />
       <Stack.Screen name="labor" options={{ headerShown: false }} />
       <Stack.Screen name="expenses" options={{ headerShown: false }} />
+
+      <Stack.Screen name="reports/preview" options={{ presentation: 'card' }} />
 
       <Stack.Screen name="more/notifications" options={{ presentation: 'card', gestureEnabled: false }} />
     </Stack>

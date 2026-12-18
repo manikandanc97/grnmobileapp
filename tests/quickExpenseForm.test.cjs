@@ -43,18 +43,18 @@ function loadQuickExpenseHelpers() {
     '@/lib/laborShifts': laborShifts,
     '@/lib/dateUtils': dateUtils,
   });
-  const sitePaymentFormProxy = {};
+  const workGroupNotes = loadTs('src/lib/workGroupNotes.ts');
   const quickExpenseForm = loadTs('src/lib/quickExpenseForm.ts', {
     '@/lib/siteAccounts': siteAccounts,
     '@/lib/finance': finance,
-    '@/lib/sitePaymentForm': sitePaymentFormProxy,
+    '@/lib/workGroupNotes': workGroupNotes,
   });
   const sitePaymentForm = loadTs('src/lib/sitePaymentForm.ts', {
     '@/lib/siteAccounts': siteAccounts,
     '@/lib/quickExpenseForm': quickExpenseForm,
     '@/lib/finance': finance,
+    '@/lib/workGroupNotes': workGroupNotes,
   });
-  Object.assign(sitePaymentFormProxy, sitePaymentForm);
   return { quickExpenseForm, siteAccounts };
 }
 

@@ -5,7 +5,7 @@ import {
   validateSiteAccountEntryInput,
 } from '@/lib/siteAccounts';
 import { formatCurrency, roundCurrency } from '@/lib/finance';
-import { formatNotesWithWorkGroup } from '@/lib/sitePaymentForm';
+import { formatNotesWithWorkGroup } from '@/lib/workGroupNotes';
 import type { ExpenseEntryMode } from '@/types/database';
 
 export type QuickExpenseEntryKind = 'expense' | 'labour_advance';

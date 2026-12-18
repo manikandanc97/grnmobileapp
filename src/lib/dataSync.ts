@@ -1,6 +1,6 @@
 import { SiteRow, NotificationRow } from '@/types/database';
 import { MaterialItem } from '@/types/dashboard';
-import { ExpenseWithSite } from '@/services/expenses';
+import type { ExpenseWithSite } from '@/services/expenses';
 import { invalidateRequestCache, clearAllRequestCaches } from '@/lib/requestCache';
 import { offlineStorage } from '@/services/offlineStorage';
 
@@ -53,10 +53,10 @@ export type SyncEvent<E extends SyncEntity = SyncEntity> =
 export type SyncListener<E extends SyncEntity = SyncEntity> = (event: SyncEvent<E>) => void;
 
 const ENTITY_CACHE_PREFIXES: Record<SyncEntity, string[]> = {
-  sites: ['sites_list', 'site_', 'dashboard_', 'expenses_', 'materials_'],
-  materials: ['materials_', 'material_movements_', 'dashboard_'],
-  expenses: ['expenses_', 'dashboard_'],
-  site_labor: ['labor_', 'site_labor_', 'dashboard_'],
+  sites: ['sites_list', 'site_', 'dashboard_', 'expenses_', 'materials_', 'report_'],
+  materials: ['materials_', 'material_movements_', 'dashboard_', 'report_'],
+  expenses: ['expenses_', 'dashboard_', 'report_'],
+  site_labor: ['labor_', 'site_labor_', 'dashboard_', 'report_'],
   site_budget: ['site_budget_'],
   site_cash: ['cash_tx_', 'cash_summary_'],
   dashboard: ['dashboard_'],

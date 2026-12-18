@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleProp, View, ViewStyle } from 'react-native';
-import { ChevronRight, MoreVertical, Pencil, Trash2 } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { IconSizes } from '@/constants/theme';
@@ -18,13 +18,17 @@ export interface ActionMenuItem {
 export interface EntityActionMenuProps {
   title?: string;
   subtitle?: string;
+  onViewDetails?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  viewDetailsLabel?: string;
   editLabel?: string;
   deleteLabel?: string;
+  readOnlyReason?: string | null;
   customActions?: ActionMenuItem[];
   triggerIconColor?: string;
   triggerStyle?: StyleProp<ViewStyle>;
+  compactTrigger?: boolean;
   accessibilityLabel?: string;
   testID?: string;
 }
@@ -32,13 +36,17 @@ export interface EntityActionMenuProps {
 export function EntityActionMenu({
   title,
   subtitle,
+  onViewDetails,
   onEdit,
   onDelete,
+  viewDetailsLabel = 'View Details',
   editLabel = 'Edit',
   deleteLabel = 'Delete',
+  readOnlyReason,
   customActions = [],
   triggerIconColor,
   triggerStyle,
+  compactTrigger = false,
   accessibilityLabel = 'More options',
   testID = 'entity-action-menu',
 }: EntityActionMenuProps) {
@@ -63,7 +71,10 @@ export function EntityActionMenu({
     <>
       <Pressable
         testID={`${testID}-trigger`}
-        className="min-w-touch-min min-h-touch-min items-center justify-center rounded-sm active:bg-surface-muted active:opacity-pressed"
+        className={cn(
+          'items-center justify-center rounded-sm active:bg-surface-muted active:opacity-pressed',
+          compactTrigger ? 'w-8 h-8' : 'min-w-touch-min min-h-touch-min',
+        )}
         style={triggerStyle}
         onPress={(event) => {
           event.stopPropagation?.();
@@ -74,104 +85,143 @@ export function EntityActionMenu({
         accessibilityHint="Opens action menu with options"
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       >
-        <MoreVertical
-          size={IconSizes.md}
+        <AppIcon
+          name="menu"
+          size={compactTrigger ? IconSizes.sm : IconSizes.md}
           color={triggerIconColor || theme.textSecondary}
-          strokeWidth={2.2}
         />
       </Pressable>
 
-      <BottomSheetModal
-        visible={visible}
-        title={displayTitle}
-        subtitle={subtitle}
-        onClose={() => closeMenu()}
-        closeAccessibilityLabel="Close actions"
-        keyboardAware={false}
-        testID={testID}
-      >
-        <View className="gap-sm pt-xs pb-sm" accessibilityRole="menu">
-          {onEdit ? (
-            <Pressable
-              testID={`${testID}-edit`}
-              className="flex-row items-center min-h-touch-min p-smd rounded-md bg-background active:bg-selected gap-smd"
-              onPress={() => closeMenu(onEdit)}
-              accessibilityRole="menuitem"
-              accessibilityLabel={editLabel}
-            >
-              <View className="w-10 h-10 rounded-sm bg-brand-bg items-center justify-center">
-                <Pencil size={18} color={theme.brand} strokeWidth={2.2} />
-              </View>
-              <View className="flex-1 min-w-0">
-                <Text variant="large" className="text-heading">
-                  {editLabel}
-                </Text>
-                <Text variant="muted" className="text-foreground-secondary">
-                  Modify details, counts, or rates
-                </Text>
-              </View>
-              <ChevronRight size={18} color={theme.textMuted} />
-            </Pressable>
-          ) : null}
-
-          {customActions.map((action) => (
-            <Pressable
-              key={action.key}
-              className={cn(
-                'flex-row items-center min-h-touch-min p-smd rounded-md bg-background gap-smd',
-                action.destructive ? 'active:bg-error-bg' : 'active:bg-selected'
-              )}
-              onPress={() => closeMenu(action.onPress)}
-              accessibilityRole="menuitem"
-              accessibilityLabel={action.label}
-            >
-              <View
-                className={cn(
-                  'w-10 h-10 rounded-sm items-center justify-center',
-                  action.destructive ? 'bg-error-bg' : 'bg-brand-bg'
-                )}
-              >
-                {action.icon}
-              </View>
-              <View className="flex-1 min-w-0">
-                <Text
-                  variant="large"
-                  className={action.destructive ? 'text-error' : 'text-heading'}
+      {visible ? (
+        <BottomSheetModal
+          visible={visible}
+          title={displayTitle}
+          subtitle={subtitle}
+          onClose={() => closeMenu()}
+          closeAccessibilityLabel="Close actions"
+          keyboardAware={false}
+          testID={testID}
+        >
+          <View className="gap-sm pt-xs pb-sm" accessibilityRole="menu">
+            <View className="rounded-card bg-surface border border-border overflow-hidden">
+              {onViewDetails ? (
+                <Pressable
+                  testID={`${testID}-view-details`}
+                  className={cn(
+                    'flex-row items-center min-h-touch-min px-md py-smd active:bg-surface-muted gap-smd',
+                    (onEdit || customActions.length > 0 || onDelete) &&
+                      'border-b border-border-subtle',
+                  )}
+                  onPress={() => closeMenu(onViewDetails)}
+                  accessibilityRole="menuitem"
+                  accessibilityLabel={viewDetailsLabel}
                 >
-                  {action.label}
-                </Text>
-              </View>
-              <ChevronRight
-                size={18}
-                color={action.destructive ? theme.error : theme.textMuted}
-              />
-            </Pressable>
-          ))}
+                  <View className="w-8 h-8 rounded-sm bg-surface-muted items-center justify-center shrink-0">
+                    <AppIcon name="viewDetails" size={IconSizes.sm} tone="secondary" />
+                  </View>
+                  <Text className="flex-1 text-body font-semibold text-heading">
+                    {viewDetailsLabel}
+                  </Text>
+                  <AppIcon name="next" size={IconSizes.sm} tone="muted" />
+                </Pressable>
+              ) : null}
 
-          {onDelete ? (
-            <Pressable
-              testID={`${testID}-delete`}
-              className="flex-row items-center min-h-touch-min p-smd rounded-md bg-background active:bg-error-bg gap-smd"
-              onPress={() => closeMenu(onDelete)}
-              accessibilityRole="menuitem"
-              accessibilityLabel={deleteLabel}
-            >
-              <View className="w-10 h-10 rounded-sm bg-error-bg items-center justify-center">
-                <Trash2 size={18} color={theme.error} strokeWidth={2.2} />
+              {onEdit ? (
+                <Pressable
+                  testID={`${testID}-edit`}
+                  className={cn(
+                    'flex-row items-center min-h-touch-min px-md py-smd active:bg-surface-muted gap-smd',
+                    (customActions.length > 0 || onDelete) &&
+                      'border-b border-border-subtle',
+                  )}
+                  onPress={() => closeMenu(onEdit)}
+                  accessibilityRole="menuitem"
+                  accessibilityLabel={editLabel}
+                >
+                  <View className="w-8 h-8 rounded-sm bg-brand-bg items-center justify-center shrink-0">
+                    <AppIcon name="edit" size={IconSizes.sm} tone="brand" />
+                  </View>
+                  <Text className="flex-1 text-body font-semibold text-heading">
+                    {editLabel}
+                  </Text>
+                  <AppIcon name="next" size={IconSizes.sm} tone="muted" />
+                </Pressable>
+              ) : null}
+
+              {customActions.map((action, index) => (
+                <Pressable
+                  key={action.key}
+                  className={cn(
+                    'flex-row items-center min-h-touch-min px-md py-smd gap-smd',
+                    action.destructive ? 'active:bg-error-bg' : 'active:bg-surface-muted',
+                    (index < customActions.length - 1 || onDelete) &&
+                      'border-b border-border-subtle',
+                  )}
+                  onPress={() => closeMenu(action.onPress)}
+                  accessibilityRole="menuitem"
+                  accessibilityLabel={action.label}
+                >
+                  <View
+                    className={cn(
+                      'w-8 h-8 rounded-sm items-center justify-center shrink-0',
+                      action.destructive ? 'bg-error-bg' : 'bg-brand-bg',
+                    )}
+                  >
+                    {action.icon}
+                  </View>
+                  <Text
+                    className={cn(
+                      'flex-1 text-body font-semibold',
+                      action.destructive ? 'text-error' : 'text-heading',
+                    )}
+                  >
+                    {action.label}
+                  </Text>
+                  <AppIcon
+                    name="next"
+                    size={IconSizes.sm}
+                    tone={action.destructive ? 'error' : 'muted'}
+                  />
+                </Pressable>
+              ))}
+
+              {onDelete ? (
+                <Pressable
+                  testID={`${testID}-delete`}
+                  className="flex-row items-center min-h-touch-min px-md py-smd active:bg-error-bg gap-smd"
+                  onPress={() => closeMenu(onDelete)}
+                  accessibilityRole="menuitem"
+                  accessibilityLabel={deleteLabel}
+                >
+                  <View className="w-8 h-8 rounded-sm bg-error-bg items-center justify-center shrink-0">
+                    <AppIcon name="delete" size={IconSizes.sm} tone="error" />
+                  </View>
+                  <Text className="flex-1 text-body font-semibold text-error">
+                    {deleteLabel}
+                  </Text>
+                  <AppIcon name="next" size={IconSizes.sm} tone="error" />
+                </Pressable>
+              ) : null}
+            </View>
+
+            {readOnlyReason ? (
+              <View className="flex-row items-start gap-sm rounded-md bg-surface-muted border border-border px-smd py-sm mt-xs">
+                <View className="w-8 h-8 rounded-xs bg-warning-bg items-center justify-center shrink-0 mt-0.5">
+                  <AppIcon name="lock" size={IconSizes.sm} tone="warning" />
+                </View>
+                <View className="flex-1 min-w-0 gap-0.5">
+                  <Text className="text-caption font-semibold text-foreground">
+                    Read-Only Entry
+                  </Text>
+                  <Text className="text-caption text-foreground-secondary">
+                    {readOnlyReason}
+                  </Text>
+                </View>
               </View>
-              <View className="flex-1 min-w-0">
-                <Text variant="large" className="text-error">
-                  {deleteLabel}
-                </Text>
-                <Text variant="muted" className="text-foreground-secondary">
-                  Permanently remove this item
-                </Text>
-              </View>
-              <ChevronRight size={18} color={theme.error} />
-            </Pressable>
-          ) : null}
-        </View>
-      </BottomSheetModal>
+            ) : null}
+          </View>
+        </BottomSheetModal>
+      ) : null}
     </>
   );
 }

@@ -2,18 +2,10 @@ import React from 'react';
 import { View, Pressable, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
 import { safePush } from '@/lib/navigationHistory';
-import {
-  Building2,
-  Camera,
-  MapPin,
-  Calendar,
-  Calendar as CalendarIcon,
-  CheckCircle2,
-  RotateCcw,
-  ArrowRight,
-} from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { ButtonTokens, IconSizes } from '@/constants/theme';
 import { SiteItem } from '@/types/dashboard';
-import { BudgetSummary } from '@/lib/finance';
+import { BudgetSummary, getFinancialToneClass } from '@/lib/finance';
 import { SiteCoverImage } from '@/components/sites/SiteCoverImage';
 import { SiteSpendingChart } from '@/components/sites/SiteSpendingChart';
 import { Card } from '@/components/primitives/card';
@@ -82,7 +74,7 @@ export function SiteOverviewTab({
         <View className="flex-row items-center justify-between bg-success-bg rounded-card p-card mb-md border border-success-bg gap-sm">
           <View className="flex-row items-center gap-sm flex-1">
             <View className="w-9 h-9 rounded-lg bg-success-bg items-center justify-center">
-              <CheckCircle2 size={20} color={theme.success} />
+              <AppIcon name="success" size={IconSizes.md} tone="success" />
             </View>
             <View className="flex-1">
               <Text className="text-body font-bold text-success">Project Completed</Text>
@@ -96,7 +88,7 @@ export function SiteOverviewTab({
             onPress={onReopenSite}
             disabled={isUpdatingStatus}
           >
-            <RotateCcw size={13} color={theme.success} />
+            <AppIcon name="reopen" size={ButtonTokens.compactIconSize} tone="success" />
             <Text className="text-caption font-semibold text-success">Reopen</Text>
           </Pressable>
         </View>
@@ -125,14 +117,14 @@ export function SiteOverviewTab({
               className="absolute top-sm right-sm w-9 h-9 rounded-full bg-primary/85 items-center justify-center border border-on-primary/40"
               hitSlop={8}
             >
-              <Camera size={16} color={theme.onPrimary} />
+              <AppIcon name="camera" size={IconSizes.sm} tone="onPrimary" />
             </Pressable>
           </Pressable>
         ) : (
           <View className="flex-row py-smd px-md bg-brand-bg items-center justify-between gap-sm">
             <View className="flex-row items-center gap-sm">
               <View className="w-10 h-10 rounded-md bg-surface items-center justify-center border border-border">
-                <Building2 size={20} color={theme.brand} strokeWidth={1.8} />
+                <AppIcon name="site" size={IconSizes.md} tone="brand" />
               </View>
               <Text className="text-secondary font-bold text-brand">Site Photo</Text>
             </View>
@@ -142,7 +134,7 @@ export function SiteOverviewTab({
               onPress={onOpenPhotoSheet}
               className="flex-row items-center gap-xs px-smd py-xs rounded-full bg-primary active:opacity-pressed"
             >
-              <Camera size={14} color={theme.onPrimary} />
+              <AppIcon name="camera" size={ButtonTokens.compactIconSize} tone="onPrimary" />
               <Text className="text-caption font-bold text-on-primary">Add Photo</Text>
             </Pressable>
           </View>
@@ -156,25 +148,25 @@ export function SiteOverviewTab({
       </View>
 
       <Card className="px-md py-xs mb-sm gap-0">
-        <InfoRow icon={<MapPin size={15} color={theme.brand} />} label="Location">
+        <InfoRow icon={<AppIcon name="location" size={IconSizes.sm} tone="brand" />} label="Location">
           <Text className="text-secondary font-bold text-foreground" numberOfLines={1}>
             {site.location || 'N/A'}
           </Text>
         </InfoRow>
 
-        <InfoRow icon={<Calendar size={15} color={theme.brand} />} label="Start Date">
+        <InfoRow icon={<AppIcon name="calendar" size={IconSizes.sm} tone="brand" />} label="Start Date">
           <Text className="text-secondary font-bold text-foreground">
             {site.startDate || 'Not set'}
           </Text>
         </InfoRow>
 
-        <InfoRow icon={<CalendarIcon size={15} color={theme.brand} />} label="Expected End">
+        <InfoRow icon={<AppIcon name="calendar" size={IconSizes.sm} tone="brand" />} label="Expected End">
           <Text className="text-secondary font-bold text-foreground">
             {site.expectedCompletion || 'Not set'}
           </Text>
         </InfoRow>
 
-        <InfoRow icon={<CheckCircle2 size={15} color={theme.brand} />} label="Status" isLast>
+        <InfoRow icon={<AppIcon name="success" size={IconSizes.sm} tone="brand" />} label="Status" isLast>
           <StatusBadge status={site.status} />
         </InfoRow>
       </Card>
@@ -206,7 +198,7 @@ export function SiteOverviewTab({
                 ) : (
                   <Money
                     amount={budgetSummary.remainingBudget}
-                    className="text-section-title font-bold text-success"
+                    className={`text-section-title font-bold ${getFinancialToneClass('balance', budgetSummary.remainingBudget)}`}
                   />
                 )}
               </View>
@@ -231,7 +223,7 @@ export function SiteOverviewTab({
           onPress={() =>
             safePush(router, { pathname: '/(app)/(tabs)/reports', params: { siteId: site.id } })
           }
-          icon={<ArrowRight size={16} color={theme.onPrimary} />}
+          trailingIcon={<AppIcon name="navigateForward" size={IconSizes.sm} tone="onPrimary" />}
         />
       </View>
     </>

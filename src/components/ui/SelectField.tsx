@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { FlatList, Keyboard, Pressable, View } from 'react-native';
-import { ChevronDown, Plus, Trash2 } from 'lucide-react-native';
+import { FlatList, Pressable, View } from 'react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { IconSizes } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { inputFocusManager } from '@/lib/inputFocusManager';
 import { cn } from '@/lib/utils';
 
 export interface SelectOption {
@@ -36,14 +36,13 @@ export function SelectField({
   onDeleteOption,
   manageLabel,
 }: SelectFieldProps) {
-  const theme = useTheme();
   const [modalVisible, setModalVisible] = useState(false);
 
   const selectedOption = options.find((o) => o.value === value);
   const hasError = Boolean(error);
 
   const handleOpen = () => {
-    Keyboard.dismiss();
+    inputFocusManager.dismissActiveInput();
     setModalVisible(true);
   };
 
@@ -71,7 +70,7 @@ export function SelectField({
             {selectedOption ? selectedOption.label : placeholder}
           </Text>
         </View>
-        <ChevronDown size={IconSizes.md} color={theme.textMuted} />
+        <AppIcon name="expand" size={IconSizes.md} tone="muted" />
       </Pressable>
 
       <BottomSheetModal
@@ -124,7 +123,7 @@ export function SelectField({
                     onPress={() => onDeleteOption(item.value)}
                     className="p-sm min-h-touch-min min-w-touch-min items-center justify-center"
                   >
-                    <Trash2 size={IconSizes.md} color={theme.error} />
+                    <AppIcon name="delete" size={IconSizes.md} tone="error" />
                   </Pressable>
                 ) : null}
               </Pressable>
@@ -147,7 +146,7 @@ export function SelectField({
               onAddOption();
             }}
           >
-            <Plus size={IconSizes.md} color={theme.primary} />
+            <AppIcon name="add" size={IconSizes.md} tone="primary" />
             <Text variant="default" className="text-button text-primary">
               {manageLabel || 'Add New'}
             </Text>

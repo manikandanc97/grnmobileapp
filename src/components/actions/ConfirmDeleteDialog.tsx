@@ -1,11 +1,10 @@
 import React from 'react';
 import { View } from 'react-native';
-import { Trash2 } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { AppButton } from '@/components/ui/Button';
 import { DialogModal } from '@/components/ui/DialogModal';
 import { IconSizes } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 
 export interface ConfirmDeleteDialogProps {
   visible: boolean;
@@ -30,8 +29,6 @@ export function ConfirmDeleteDialog({
   onCancel,
   testID = 'confirm-delete-dialog',
 }: ConfirmDeleteDialogProps) {
-  const theme = useTheme();
-
   return (
     <DialogModal
       visible={visible}
@@ -40,7 +37,7 @@ export function ConfirmDeleteDialog({
       testID={testID}
     >
       <View className="w-15 h-15 rounded-full bg-error-bg items-center justify-center self-center mb-md">
-        <Trash2 size={IconSizes.xl} color={theme.error} strokeWidth={2.2} />
+        <AppIcon name="delete" size={IconSizes.xl} tone="error" />
       </View>
 
       <Text

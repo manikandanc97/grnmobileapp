@@ -3,6 +3,7 @@ import { View, Pressable } from 'react-native';
 import Svg, { Circle, G } from 'react-native-svg';
 import { Text } from '@/components/primitives/text';
 import { useTheme } from '@/hooks/use-theme';
+import { formatCurrency } from '@/lib/finance';
 
 export interface DonutChartSlice {
   label: string;
@@ -23,6 +24,7 @@ interface DonutChartProps {
   showLegend?: boolean;
   showPercentage?: boolean;
   compactLegend?: boolean;
+  segmentGap?: number;
   onSlicePress?: (slice: DonutChartSlice) => void;
 }
 
@@ -37,6 +39,7 @@ export function DonutChart({
   showLegend = true,
   showPercentage = true,
   compactLegend = false,
+  segmentGap,
   onSlicePress,
 }: DonutChartProps) {
   const theme = useTheme();
@@ -61,7 +64,7 @@ export function DonutChart({
 
   // Calculate slice layouts purely and immutably
   const slicesWithLayout = useMemo(() => {
-    const gap = positiveSlices.length > 1 ? 3 : 0;
+    const gap = segmentGap ?? (positiveSlices.length > 1 ? 3 : 0);
 
     return positiveSlices.map((slice, index) => {
       const fraction = computedTotal > 0 ? slice.value / computedTotal : 0;
@@ -79,10 +82,10 @@ export function DonutChart({
         offset,
       };
     });
-  }, [positiveSlices, computedTotal, circumference]);
+  }, [positiveSlices, computedTotal, circumference, segmentGap]);
 
   return (
-    <View className="flex-row items-center justify-between">
+    <View className={showLegend ? 'flex-row items-center justify-between' : 'items-center justify-center'}>
       {/* Donut Graphic */}
       <View className="relative justify-center items-center" style={{ width: size, height: size }}>
         <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
@@ -171,7 +174,7 @@ export function DonutChart({
                 </View>
                 <View className="items-end ml-1.5">
                   <Text className="text-secondary font-bold text-foreground tabular-nums">
-                    {item.formattedValue ?? `₹${(item.value || 0).toLocaleString('en-IN')}`}
+                    {item.formattedValue ?? formatCurrency(item.value)}
                   </Text>
                   {showPercentage ? (
                     <Text className="text-label font-medium text-foreground-secondary tabular-nums">

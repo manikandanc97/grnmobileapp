@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { ChevronDown, ChevronUp } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { IconSizes } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 
 /** Keeps secondary fields available without making every entry a long form. */
 export function OptionalDetails({
@@ -15,9 +14,7 @@ export function OptionalDetails({
   initiallyOpen?: boolean;
   title?: string;
 }) {
-  const theme = useTheme();
   const [open, setOpen] = useState(initiallyOpen);
-  const Icon = open ? ChevronUp : ChevronDown;
 
   return (
     <View className="mb-md border-t border-border">
@@ -30,7 +27,7 @@ export function OptionalDetails({
         <Text variant="default" className="flex-1 text-button text-brand">
           {title}
         </Text>
-        <Icon size={IconSizes.md} color={theme.brand} />
+        <AppIcon name={open ? 'collapse' : 'expand'} size={IconSizes.md} tone="brand" />
       </Pressable>
       {open ? <View className="pt-sm">{children}</View> : null}
     </View>

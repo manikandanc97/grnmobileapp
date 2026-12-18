@@ -2,14 +2,14 @@ import React, { ComponentRef, useCallback, useEffect, useMemo, useRef, useState 
 import { Keyboard, Pressable, TextInput, View } from 'react-native';
 import { router, useNavigation, usePathname } from 'expo-router';
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
   Building2,
   Check,
   HardHat,
   IndianRupee,
   User,
 } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { IconSizes } from '@/constants/theme';
 
 import { Text } from '@/components/primitives/text';
 import { useTheme } from '@/hooks/use-theme';
@@ -128,6 +128,7 @@ export function SitePaymentForm({
     searchingField,
     getSuggestions,
     scheduleRemoteSearch,
+    cancelPendingSearch,
     recordSavedEntry,
   } = useExpenseSuggestions(effectiveSiteId);
 
@@ -442,11 +443,11 @@ export function SitePaymentForm({
           )}
         >
           {isPaymentIn ? (
-            <ArrowDownLeft size={18} color={theme.success} strokeWidth={2.2} />
+            <AppIcon name="cashIn" size={IconSizes.sm} tone="success" />
           ) : isLabourAdvance ? (
             <HardHat size={18} color={theme.error} strokeWidth={2.2} />
           ) : (
-            <ArrowUpRight size={18} color={theme.error} strokeWidth={2.2} />
+            <AppIcon name="cashOut" size={IconSizes.sm} tone="error" />
           )}
         </View>
         <View className="flex-1 gap-0.5">
@@ -586,6 +587,7 @@ export function SitePaymentForm({
               setDescription(selected);
               if (errors.description) setErrors((prev) => ({ ...prev, description: '' }));
             }}
+            onDismissSuggestions={cancelPendingSearch}
             returnKeyType="next"
             nextFieldRef={amountInputRef}
             error={errors.description}
@@ -652,6 +654,7 @@ export function SitePaymentForm({
             onSelectSuggestion={(selected) => {
               setPartyName(selected);
             }}
+            onDismissSuggestions={cancelPendingSearch}
             leftIcon={<User size={18} color={theme.textMuted} />}
             editable={!saving}
           />

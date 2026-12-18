@@ -1,8 +1,9 @@
-import React, { ComponentRef, forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import React, { ComponentRef, forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { StyleProp, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 import { Input } from '@/components/primitives/input';
 import { useFormContext } from '@/components/ui/KeyboardAwareForm';
 import { useTheme } from '@/hooks/use-theme';
+import { useModalFocusScopeActive } from '@/lib/inputFocusManager';
 import { cn } from '@/lib/utils';
 
 export interface TextFieldProps extends TextInputProps {
@@ -44,6 +45,26 @@ export const TextField = forwardRef<ComponentRef<typeof TextInput>, TextFieldPro
 
   const [isFocused, setIsFocused] = useState(false);
   const formContext = useFormContext();
+  const isScopeActive = useModalFocusScopeActive();
+
+  useEffect(() => {
+    if (!isScopeActive && isFocused) {
+      setIsFocused(false);
+      if (id && formContext) {
+        formContext.onFieldBlur(id);
+      }
+    }
+  }, [isScopeActive, isFocused, id, formContext]);
+
+  useEffect(() => {
+    if (props.editable === false && isFocused) {
+      inputRef.current?.blur?.();
+      setIsFocused(false);
+      if (id && formContext) {
+        formContext.onFieldBlur(id);
+      }
+    }
+  }, [props.editable, isFocused, id, formContext]);
 
   const handleFocus: TextInputProps['onFocus'] = (e) => {
     setIsFocused(true);

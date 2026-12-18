@@ -9,6 +9,7 @@ import { offlineStorage } from './offlineStorage';
 import { offlineQueue, generateUUID } from './offlineQueue';
 import { networkStatus } from './networkStatus';
 import { normalizeExpenseCategory, toLegacyExpenseCategory } from '@/lib/constants/expenses';
+import { formatCurrency } from '@/lib/finance';
 
 function buildIlikeOr(columns: string[], rawQuery: string): string | null {
   const safe = rawQuery.trim().replace(/[%_,()]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -479,7 +480,7 @@ export async function createExpense(expense: ExpenseInsert, userId?: string): Pr
     const siteName = getExpenseSiteName(created);
     createNotification({
       title: 'New Expense Added',
-      message: `₹${Number(created.amount || 0).toLocaleString('en-IN')} added for ${created.category || 'project'} (${siteName})`,
+      message: `${formatCurrency(Number(created.amount || 0))} added for ${created.category || 'project'} (${siteName})`,
       type: 'expense',
       site_id: created.site_id,
     }).catch(() => {});

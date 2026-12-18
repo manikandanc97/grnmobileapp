@@ -1,11 +1,10 @@
 import React from 'react';
 import { View } from 'react-native';
-import { AlertCircle } from 'lucide-react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { AppButton } from '@/components/ui/Button';
 import { DialogModal } from '@/components/ui/DialogModal';
 import { IconSizes } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 
 export interface ErrorDialogProps {
   visible: boolean;
@@ -28,8 +27,6 @@ export function ErrorDialog({
   onRetry,
   testID = 'error-dialog',
 }: ErrorDialogProps) {
-  const theme = useTheme();
-
   const handleRetry = () => {
     onClose();
     onRetry?.();
@@ -38,7 +35,7 @@ export function ErrorDialog({
   return (
     <DialogModal visible={visible} onDismiss={onClose} testID={testID}>
       <View className="w-15 h-15 rounded-full bg-error-bg items-center justify-center self-center mb-md">
-        <AlertCircle size={IconSizes.xl} color={theme.error} strokeWidth={2.2} />
+        <AppIcon name="error" size={IconSizes.xl} tone="error" />
       </View>
 
       <Text

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Animated,
   Easing,
-  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -11,6 +10,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Spacing } from '@/constants/theme';
+import {
+  inputFocusManager,
+  ModalFocusScopeContext,
+  useOutsideTapDismiss,
+} from '@/lib/inputFocusManager';
 import { cn } from '@/lib/utils';
 
 export interface DialogModalProps {
@@ -37,6 +41,7 @@ export function DialogModal({
   const [backdropAnim] = useState(() => new Animated.Value(isWeb ? 1 : 0));
   const [cardScaleAnim] = useState(() => new Animated.Value(1));
   const [cardFadeAnim] = useState(() => new Animated.Value(isWeb ? 1 : 0));
+  const outsideTapResponder = useOutsideTapDismiss(visible);
 
   const startEnterAnimation = useCallback(() => {
     if (isWeb) return;
@@ -67,8 +72,8 @@ export function DialogModal({
   }, [isWeb, backdropAnim, cardFadeAnim, cardScaleAnim]);
 
   useEffect(() => {
+    inputFocusManager.dismissActiveInput();
     if (visible) {
-      Keyboard.dismiss();
       startEnterAnimation();
     }
   }, [visible, startEnterAnimation]);
@@ -81,7 +86,8 @@ export function DialogModal({
   if (!visible) return null;
 
   return (
-    <Modal
+    <ModalFocusScopeContext.Provider value={visible}>
+      <Modal
       transparent
       visible={visible}
       animationType="none"
@@ -123,6 +129,7 @@ export function DialogModal({
         </Animated.View>
 
         <Animated.View
+          {...outsideTapResponder}
           className={cn(
             'w-full max-w-dialog bg-surface rounded-dialog p-lg border border-border-subtle shadow-lg',
             cardClassName
@@ -136,5 +143,6 @@ export function DialogModal({
         </Animated.View>
       </View>
     </Modal>
+    </ModalFocusScopeContext.Provider>
   );
 }

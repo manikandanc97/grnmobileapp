@@ -1,9 +1,10 @@
-import React from 'react';
-import { Pressable, StyleProp, View, ViewStyle } from 'react-native';
-import { Search, X } from 'lucide-react-native';
+import React, { ComponentRef, forwardRef, useEffect, useState } from 'react';
+import { Pressable, StyleProp, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
 import { Input } from '@/components/primitives/input';
-import { IconSizes } from '@/constants/theme';
+import { ButtonTokens, IconSizes } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useModalFocusScopeActive } from '@/lib/inputFocusManager';
 import { cn } from '@/lib/utils';
 
 export interface SearchBarProps {
@@ -11,55 +12,88 @@ export interface SearchBarProps {
   onChangeText: (text: string) => void;
   placeholder?: string;
   onClear?: () => void;
+  onFocus?: TextInputProps['onFocus'];
+  onBlur?: TextInputProps['onBlur'];
+  autoFocus?: boolean;
+  editable?: boolean;
   style?: StyleProp<ViewStyle>;
   className?: string;
 }
 
-export function SearchBar({
-  value,
-  onChangeText,
-  placeholder = 'Search...',
-  onClear,
-  style,
-  className,
-}: SearchBarProps) {
-  const theme = useTheme();
-  const handleClear = onClear ?? (() => onChangeText(''));
-  const showClear = value.length > 0;
+export const SearchBar = forwardRef<ComponentRef<typeof TextInput>, SearchBarProps>(
+  function SearchBar(
+    {
+      value,
+      onChangeText,
+      placeholder = 'Search...',
+      onClear,
+      onFocus,
+      onBlur,
+      autoFocus,
+      editable = true,
+      style,
+      className,
+    },
+    ref,
+  ) {
+    const theme = useTheme();
+    const [isFocused, setIsFocused] = useState(false);
+    const isScopeActive = useModalFocusScopeActive();
+    const handleClear = onClear ?? (() => onChangeText(''));
+    const showClear = value.length > 0;
 
-  return (
-    <View
-      style={style}
-      className={cn(
-        'flex-row items-center bg-surface-muted border border-border rounded-input px-input-px min-h-input-height',
-        className
-      )}
-    >
-      <View className="mr-sm">
-        <Search size={IconSizes.md} color={theme.textSecondary} />
+    useEffect(() => {
+      if (!isScopeActive && isFocused) {
+        setIsFocused(false);
+      }
+    }, [isScopeActive, isFocused]);
+
+    return (
+      <View
+        style={style}
+        className={cn(
+          'flex-row items-center bg-surface-muted border rounded-input px-input-px min-h-input-height',
+          isFocused ? 'border-primary bg-surface' : 'border-border',
+          className,
+        )}
+      >
+        <View className="mr-sm">
+          <AppIcon name="search" size={IconSizes.md} tone={isFocused ? 'primary' : 'secondary'} />
+        </View>
+        <Input
+          ref={ref}
+          className="flex-1 border-0 bg-transparent shadow-none px-0 h-auto min-h-input-height"
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={theme.textMuted}
+          accessibilityLabel={placeholder}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          autoFocus={autoFocus}
+          editable={editable}
+          onFocus={(e) => {
+            setIsFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setIsFocused(false);
+            onBlur?.(e);
+          }}
+        />
+        {showClear ? (
+          <Pressable
+            onPress={handleClear}
+            className="w-7 h-7 rounded-full bg-border items-center justify-center ml-xs active:opacity-pressed"
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+          >
+            <AppIcon name="close" size={ButtonTokens.compactIconSize} tone="secondary" />
+          </Pressable>
+        ) : null}
       </View>
-      <Input
-        className="flex-1 border-0 bg-transparent shadow-none px-0 h-auto min-h-input-height"
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={theme.textMuted}
-        accessibilityLabel={placeholder}
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType="search"
-      />
-      {showClear ? (
-        <Pressable
-          onPress={handleClear}
-          className="w-7 h-7 rounded-full bg-border items-center justify-center ml-xs active:opacity-pressed"
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Clear search"
-        >
-          <X size={14} color={theme.textSecondary} strokeWidth={2.2} />
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
+    );
+  },
+);

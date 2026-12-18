@@ -1,6 +1,8 @@
 import React from 'react';
-import { View, Pressable } from 'react-native';
-import { Users, Pencil, Trash2 } from 'lucide-react-native';
+import { Pressable, View } from 'react-native';
+import { AppIcon } from '@/components/ui/AppIcon';
+import { getWorkGroupIcon } from '@/constants/icons';
+import { ButtonTokens, IconSizes } from '@/constants/theme';
 import {
   WORKER_ROLES,
   getRecordRoleCount,
@@ -11,6 +13,7 @@ import {
 } from '@/services/siteLabor';
 import { getRecordRoleShifts, getLaborShiftSummary } from '@/lib/laborShifts';
 import { formatDateHuman } from '@/lib/dateUtils';
+import { formatCurrency } from '@/lib/finance';
 import { SiteLaborDailyRow } from '@/types/database';
 import { Card } from '@/components/primitives/card';
 import { Text } from '@/components/primitives/text';
@@ -19,7 +22,6 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Money } from '@/components/ui/Money';
 import { LabourIllustration } from '@/components/labor/LabourIllustration';
 import { SiteLabourTabSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
-import { useTheme } from '@/hooks/use-theme';
 
 interface SiteLabourTabProps {
   selectedDate: string;
@@ -86,7 +88,6 @@ export function SiteLabourTab({
   onOpenAddModal,
   onRequestDeleteLabor,
 }: SiteLabourTabProps) {
-  const theme = useTheme();
   const customEntries = readCustomWorkEntries(labor).filter((cw) => cw.count > 0);
 
   return (
@@ -102,7 +103,7 @@ export function SiteLabourTab({
       ) : todayWorkersCount === 0 ? (
         <Card className="p-0 gap-0">
           <EmptyState
-            icon={<Users size={34} color={theme.textMuted} strokeWidth={2} />}
+            icon={<AppIcon name="labour" size={IconSizes.xl} tone="muted" />}
             title="No attendance recorded"
             description={`No labour attendance recorded for ${formatDateHuman(selectedDate)}.`}
           />
@@ -125,7 +126,7 @@ export function SiteLabourTab({
                 key={role.key}
                 icon={<LabourIllustration categoryKey={role.key} size={24} />}
                 title={role.label}
-                subtitle={`${getLaborShiftSummary(labor, role.key)} • ₹${rate}/day`}
+                subtitle={`${getLaborShiftSummary(labor, role.key)} • ${formatCurrency(rate)}/day`}
                 count={count}
                 amount={amt}
               />
@@ -137,9 +138,9 @@ export function SiteLabourTab({
             return (
               <LabourRow
                 key={cw.key}
-                icon={<Users size={16} color={theme.brand} />}
+                icon={<AppIcon icon={getWorkGroupIcon(cw.name)} size="sm" tone="brand" />}
                 title={cw.name}
-                subtitle={`${getCustomWorkShiftSummary(cw)} • ₹${cw.rate}/day`}
+                subtitle={`${getCustomWorkShiftSummary(cw)} • ${formatCurrency(cw.rate)}/day`}
                 count={cw.count}
                 amount={amt}
               />
@@ -165,7 +166,7 @@ export function SiteLabourTab({
                   onPress={onOpenAddModal}
                   hitSlop={6}
                 >
-                  <Pencil size={13} color={theme.brand} />
+                  <AppIcon name="edit" size={ButtonTokens.compactIconSize} tone="brand" />
                   <Text className="text-caption font-bold text-brand">Edit Day</Text>
                 </Pressable>
               )}
@@ -175,7 +176,7 @@ export function SiteLabourTab({
                   onPress={() => onRequestDeleteLabor(labor)}
                   hitSlop={6}
                 >
-                  <Trash2 size={13} color={theme.error} />
+                  <AppIcon name="delete" size={ButtonTokens.compactIconSize} tone="error" />
                   <Text className="text-caption font-bold text-error">Delete</Text>
                 </Pressable>
               )}
