@@ -1,58 +1,60 @@
 {
-  "expo": {
-    "name": "GRN",
-    "slug": "grnmobileapp",
-    "version": "1.0.0",
-    "orientation": "portrait",
-    "icon": "./assets/images/grn-icon.png",
-    "scheme": "grnconstruction",
-    "ios": {
-      "bundleIdentifier": "com.grnconstruction.app",
-      "icon": "./assets/images/grn-icon.png"
-    },
-    "android": {
-      "package": "com.grnconstruction.app",
-      "adaptiveIcon": {
-        "backgroundColor": "#CB863F",
-        "foregroundImage": "./assets/images/grn-adaptive-foreground.png"
-      },
-      "predictiveBackGestureEnabled": false
-    },
-    "web": {
-      "output": "single",
-      "favicon": "./assets/images/favicon.png"
-    },
-    "plugins": [
-      "expo-router",
-      [
-        "expo-splash-screen",
-        {
-          "backgroundColor": "#CB863F",
-          "image": "./assets/images/logo.jpg",
-          "imageWidth": 200
-        }
-      ],
-      "@react-native-google-signin/google-signin",
-      "expo-sharing",
-      "react-native-blob-util",
-      "@config-plugins/react-native-pdf",
-      [
-        "expo-image-picker",
-        {
-          "microphonePermission": false
-        }
-      ]
-    ],
-    "experiments": {
-      "typedRoutes": true,
-      "reactCompiler": true
-    },
-    "extra": {
-      "router": {},
-      "eas": {
-        "projectId": "c846f7f6-5101-4e25-b4b0-c4fb3b4bb4fe"
-      }
-    },
-    "owner": "grnconstruction"
-  }
+    "expo":  {
+                 "name":  "GRN",
+                 "slug":  "grnmobileapp",
+                 "version":  "1.0.0",
+                 "orientation":  "portrait",
+                 "icon":  "./assets/images/grn-icon.png",
+                 "scheme":  "grnconstruction",
+                 "ios":  {
+                             "bundleIdentifier":  "com.grnconstruction.app",
+                             "icon":  "./assets/images/grn-icon.png"
+                         },
+                 "android":  {
+                                 "package":  "com.grnconstruction.app",
+                                 "adaptiveIcon":  {
+                                                      "backgroundColor":  "#CB863F",
+                                                      "foregroundImage":  "./assets/images/grn-adaptive-foreground.png"
+                                                  },
+                                 "predictiveBackGestureEnabled":  false
+                             },
+                 "web":  {
+                             "output":  "single",
+                             "favicon":  "./assets/images/favicon.png"
+                         },
+                 "plugins":  [
+                                 "expo-router",
+                                 [
+                                     "expo-splash-screen",
+                                     {
+                                         "backgroundColor":  "#CB863F",
+                                         "image":  "./assets/images/logo.jpg",
+                                         "imageWidth":  200
+                                     }
+                                 ],
+                                 "@react-native-google-signin/google-signin",
+                                 "expo-sharing",
+                                 "react-native-blob-util",
+                                 "@config-plugins/react-native-pdf",
+                                 [
+                                     "expo-image-picker",
+                                     {
+                                         "microphonePermission":  false
+                                     }
+                                 ]
+                             ],
+                 "experiments":  {
+                                     "typedRoutes":  true,
+                                     "reactCompiler":  true
+                                 },
+                 "extra":  {
+                               "router":  {
+
+                                          },
+                               "eas":  {
+                                           "projectId":  "24051f2b-33a5-4c77-a32e-282c7b582546"
+                                       }
+                           },
+                 "owner":  "grnconstructions-team"
+             }
 }
