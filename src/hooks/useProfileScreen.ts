@@ -68,7 +68,7 @@ export function useProfileScreen() {
   );
 
   const user = session?.user;
-  const { displayName, email, initials, avatarUrl } = getUserDisplayProfile(user);
+  const { displayName, configuredDisplayName, email, initials, avatarUrl } = getUserDisplayProfile(user);
   const rawProvider = user?.app_metadata?.provider || 'email';
   const signInMethod =
     rawProvider === 'google' ? 'Google' : rawProvider === 'email' ? 'Email' : rawProvider;
@@ -236,6 +236,7 @@ export function useProfileScreen() {
     syncStatus,
     failedOperations,
     displayName,
+    configuredDisplayName,
     email,
     initials,
     avatarUrl,

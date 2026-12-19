@@ -97,7 +97,7 @@ export default function ProfileScreen() {
                 icon={<AppIcon name="profile" size={IconSizes.sm} tone="brand" />}
                 iconBgColor={theme.brandBg}
                 title="Edit Profile"
-                subtitle="Update your display name"
+                subtitle={profile.configuredDisplayName || 'Name not set'}
                 onPress={profile.openEditProfile}
               />
               <SettingsRow

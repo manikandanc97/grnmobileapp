@@ -215,7 +215,11 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
     hasSummarySV.set(summary ? 1 : 0);
   }, [summary, hasSummarySV]);
 
+  const prevSiteIdRef = useRef<string | undefined>(siteId);
+
   useEffect(() => {
+    if (prevSiteIdRef.current === siteId) return;
+    prevSiteIdRef.current = siteId;
     scrollOffsetsRef.current = { all: 0, weekly: 0 };
     contentHeightsRef.current = { all: 0, weekly: 0 };
     summaryHeightsRef.current = { all: 0, weekly: 0 };
@@ -327,7 +331,7 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
   );
 
   const stickyHeaderStyle = useAnimatedStyle(() => ({
-    opacity: hasSummarySV.value === 1 && activeSummaryHeightSV.value <= 0 ? 0 : 1,
+    opacity: 1,
     transform: [
       { translateY: Math.max(0, activeSummaryHeightSV.value - activeScrollYSV.value) },
     ],

@@ -609,27 +609,6 @@ export function ProfileAboutView({ appVersion }: { appVersion: string }) {
           title="App Version"
           value={`v${installed.appVersion}`}
           showChevron={false}
-        />
-        <SettingsRow
-          icon={<AppIcon name="quantity" size={IconSizes.sm} tone="secondary" />}
-          iconBgColor={theme.surfaceMuted}
-          title="Build Number"
-          value={installed.nativeBuildVersion ?? 'Unavailable'}
-          showChevron={false}
-        />
-        <SettingsRow
-          icon={<AppIcon name="sync" size={IconSizes.sm} tone="secondary" />}
-          iconBgColor={theme.surfaceMuted}
-          title="Update Channel"
-          value={installed.updateChannel ?? 'Not embedded'}
-          showChevron={false}
-        />
-        <SettingsRow
-          icon={<AppIcon name="security" size={IconSizes.sm} tone="secondary" />}
-          iconBgColor={theme.surfaceMuted}
-          title="Runtime Version"
-          value={installed.runtimeVersion ?? 'Not embedded'}
-          showChevron={false}
           hideDivider
         />
       </SettingsGroup>
