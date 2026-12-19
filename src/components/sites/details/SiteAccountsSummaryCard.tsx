@@ -63,12 +63,12 @@ export function SiteAccountsSummaryCard({
           ];
 
   return (
-    <View className="gap-smd">
+    <View pointerEvents="box-none" className="gap-smd">
       {isCached && cachedAt ? (
         <OfflineIndicator lastUpdated={cachedAt} onRetry={onRetry} />
       ) : null}
 
-      <Card className="p-0 gap-0 overflow-hidden shadow-none">
+      <Card pointerEvents="box-none" className="p-0 gap-0 overflow-hidden shadow-none">
         {showOverallHeader && filteredSummary ? (
           <View className="flex-row items-center justify-between px-md py-xs bg-surface-muted border-b border-border-subtle">
             <Text className="text-label font-bold text-foreground-secondary uppercase tracking-wider">

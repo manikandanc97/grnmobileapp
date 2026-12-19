@@ -1,13 +1,12 @@
-import React, { useCallback, useMemo } from 'react';
-import { router } from 'expo-router';
+import React, { useCallback, useMemo, type ComponentRef } from 'react';
 import {
-  FlatList,
   RefreshControl,
   View,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { safePush } from '@/lib/navigationHistory';
+import Animated from 'react-native-reanimated';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { IconSizes } from '@/constants/theme';
 import { Card } from '@/components/primitives/card';
@@ -27,6 +26,10 @@ import { WeeklySalaryPeriodControls } from './WeeklySalaryPeriodControls';
 import { WeeklySalaryWorkGroupCard } from './WeeklySalaryWorkGroupCard';
 import { WeeklySalarySummaryCard } from './WeeklySalarySummaryCard';
 
+export type WeeklyListRow =
+  | { id: '__sticky_controls__'; type: 'sticky-controls' }
+  | { id: '__weekly_body__'; type: 'weekly-body' };
+
 interface SiteWeeklySalaryViewProps {
   siteId: string;
   siteName: string;
@@ -38,14 +41,17 @@ interface SiteWeeklySalaryViewProps {
   exportSheetVisible: boolean;
   onCloseExportSheet: () => void;
   onExportAvailabilityChange?: (canExport: boolean) => void;
+  onRequestAddAttendance?: (targetDate: string | null) => void;
   summaryHeaderComponent?: React.ReactNode;
   stickyHeaderComponent?: React.ReactNode;
   onScrollOffsetChange?: (offsetY: number) => void;
+  contentPaddingTop?: number;
+  listRef?: React.RefObject<ComponentRef<typeof Animated.FlatList<WeeklyListRow>> | null>;
+  onScroll?: ReturnType<typeof import('react-native-reanimated').useAnimatedScrollHandler>;
+  onContentSizeChange?: (width: number, height: number) => void;
+  onListLayout?: (event: LayoutChangeEvent) => void;
+  refreshProgressViewOffset?: number;
 }
-
-type WeeklyListRow =
-  | { id: '__sticky_controls__'; type: 'sticky-controls' }
-  | { id: '__weekly_body__'; type: 'weekly-body' };
 
 const WEEKLY_LIST_ROWS_WITH_STICKY: readonly WeeklyListRow[] = [
   { id: '__sticky_controls__', type: 'sticky-controls' },
@@ -56,7 +62,7 @@ const WEEKLY_LIST_ROWS_BODY_ONLY: readonly WeeklyListRow[] = [
   { id: '__weekly_body__', type: 'weekly-body' },
 ];
 
-export function SiteWeeklySalaryView({
+export const SiteWeeklySalaryView = React.memo(function SiteWeeklySalaryView({
   siteId,
   siteName,
   siteLocation,
@@ -67,9 +73,16 @@ export function SiteWeeklySalaryView({
   exportSheetVisible,
   onCloseExportSheet,
   onExportAvailabilityChange,
+  onRequestAddAttendance,
   summaryHeaderComponent,
   stickyHeaderComponent,
   onScrollOffsetChange,
+  contentPaddingTop = 0,
+  listRef,
+  onScroll,
+  onContentSizeChange,
+  onListLayout,
+  refreshProgressViewOffset,
 }: SiteWeeklySalaryViewProps) {
   const theme = useTheme();
   const {
@@ -140,15 +153,13 @@ export function SiteWeeklySalaryView({
     visibleWorkGroups.length === 0 &&
     advanceSummary.grossWages === 0 &&
     advanceSummary.previouslyPaid === 0 &&
-    Boolean(targetAttendanceDate);
+    Boolean(targetAttendanceDate) &&
+    Boolean(onRequestAddAttendance);
 
-  const handleRecordAttendance = useCallback(() => {
-    if (!targetAttendanceDate) return;
-    safePush(router, {
-      pathname: '/(app)/labor',
-      params: { siteId, date: targetAttendanceDate },
-    });
-  }, [siteId, targetAttendanceDate]);
+  const handleAddAttendance = useCallback(() => {
+    if (!targetAttendanceDate || !onRequestAddAttendance) return;
+    onRequestAddAttendance(targetAttendanceDate);
+  }, [targetAttendanceDate, onRequestAddAttendance]);
 
   const hasStickyControls = Boolean(stickyHeaderComponent);
   const listRows = useMemo(
@@ -217,8 +228,8 @@ export function SiteWeeklySalaryView({
                 icon={<AppIcon name="calendar" size={IconSizes.xl} tone="muted" />}
                 title="No weekly labour recorded"
                 description="No attendance or advances found for the selected week."
-                actionLabel={canRecordAttendanceForWeek ? 'Record Attendance' : undefined}
-                onAction={canRecordAttendanceForWeek ? handleRecordAttendance : undefined}
+                actionLabel={canRecordAttendanceForWeek ? 'Add Attendance' : undefined}
+                onAction={canRecordAttendanceForWeek ? handleAddAttendance : undefined}
               />
             </Card>
           ) : (
@@ -245,35 +256,55 @@ export function SiteWeeklySalaryView({
     </View>
   );
 
+  const weeklyKeyExtractor = useCallback((row: WeeklyListRow) => row.id, []);
+
+  const renderWeeklyItem = useCallback(
+    ({ item }: { item: WeeklyListRow }) => {
+      if (item.type === 'sticky-controls') {
+        return (
+          <View collapsable={false} className="bg-background z-10">
+            {stickyHeaderComponent}
+          </View>
+        );
+      }
+      return renderWeeklyBody();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [stickyHeaderComponent, loading, refreshing, hasLoadedOnce, error, selectedYear, selectedMonth, isCurrentMonth, monthWeeks, selectedWeek, fromDate, toDate, weekDates, advanceSummary, payableTotal, salaryButtonState, visibleWorkGroups, expandedGroups, recordByDate, todayYmd, canRecordAttendanceForWeek],
+  );
+
+  const contentContainerStyle = useMemo(
+    () => ({
+      paddingTop: contentPaddingTop,
+      paddingBottom: 48,
+    }),
+    [contentPaddingTop],
+  );
+
   return (
     <View className="flex-1">
-      <FlatList
+      <Animated.FlatList
+        ref={listRef}
         data={listRows}
-        keyExtractor={(row) => row.id}
-        renderItem={({ item }) => {
-          if (item.type === 'sticky-controls') {
-            return (
-              <View collapsable={false} className="bg-background z-10">
-                {stickyHeaderComponent}
-              </View>
-            );
-          }
-          return renderWeeklyBody();
-        }}
+        keyExtractor={weeklyKeyExtractor}
+        renderItem={renderWeeklyItem}
         ListHeaderComponent={summaryHeaderComponent ? renderListHeader : undefined}
         stickyHeaderIndices={hasStickyControls ? [summaryHeaderComponent ? 1 : 0] : undefined}
-        onScroll={onScrollOffsetChange ? handleListScroll : undefined}
+        onScroll={onScroll ?? (onScrollOffsetChange ? handleListScroll : undefined)}
+        onContentSizeChange={onContentSizeChange}
+        onLayout={onListLayout}
         scrollEventThrottle={16}
         removeClippedSubviews={false}
         nestedScrollEnabled
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="none"
         showsVerticalScrollIndicator={false}
-        contentContainerClassName="pb-2xl"
+        contentContainerStyle={contentContainerStyle}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
+            progressViewOffset={refreshProgressViewOffset}
             tintColor={theme.brand}
             colors={[theme.brand]}
           />
@@ -323,4 +354,4 @@ export function SiteWeeklySalaryView({
       />
     </View>
   );
-}
+});

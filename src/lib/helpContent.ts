@@ -174,7 +174,7 @@ export const HELP_CONTENT_REGISTRY: Record<HelpId, HelpContentEntry> = {
     },
     workflowTitle: 'From Attendance to Payment',
     workflowSteps: [
-      { label: 'Record Attendance', detail: 'Sets workers, shifts & daily rates for the date.', icon: 'tabLabour' },
+      { label: 'Add Attendance', detail: 'Sets workers, shifts & daily rates for the date.', icon: 'tabLabour' },
       { label: 'Weekly Wages', detail: 'Daily wages for the week are summed per work group.', icon: 'segmentWeeklySalary' },
       { label: 'Pay Salary', detail: 'Only paying salary in Accounts creates a cash outflow.', icon: 'salary' },
     ],

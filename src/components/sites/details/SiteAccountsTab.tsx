@@ -1,11 +1,17 @@
-import React, { useMemo, useCallback, useState } from 'react';
+import React, { useMemo, useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   View,
-  FlatList,
   RefreshControl,
   Pressable,
   Keyboard,
+  type LayoutChangeEvent,
 } from 'react-native';
+import Animated, {
+  runOnJS,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { Text } from '@/components/primitives/text';
 import { useTheme } from '@/hooks/use-theme';
 import type { SiteAccountSummary, UnifiedLedgerItem } from '@/lib/siteAccounts';
@@ -29,7 +35,10 @@ import { SiteAccountLedgerRow } from './SiteAccountLedgerRow';
 import { SiteAccountEntryDetailsSheet } from './SiteAccountEntryDetailsSheet';
 import { SiteAccountsFilterSheet } from './SiteAccountsFilterSheet';
 import { SiteAccountsExportSheet } from './SiteAccountsExportSheet';
-import { SiteWeeklySalaryView } from './SiteWeeklySalaryView';
+import {
+  SiteWeeklySalaryView,
+  type WeeklyListRow,
+} from './SiteWeeklySalaryView';
 import {
   SiteAccountsStickyControls,
   type AccountsSubTab,
@@ -48,7 +57,6 @@ import { cn } from '@/lib/utils';
 export type { AccountsSubTab };
 
 type AccountsListRow =
-  | { type: 'sticky-controls'; id: '__sticky_controls__' }
   | { type: 'filtered-summary'; id: '__filtered_summary__' }
   | { type: 'ledger-heading'; id: '__ledger_heading__' }
   | { type: 'empty'; id: '__empty__' }
@@ -97,6 +105,7 @@ interface SiteAccountsTabProps {
   onLoadMore: () => void;
   onRetry: () => void;
   onAddExpense?: () => void;
+  onRequestAddAttendance?: (targetDate: string | null) => void;
   onEditEntry: (item: UnifiedLedgerItem) => void;
   onRequestDeleteEntry: (item: UnifiedLedgerItem) => void;
   onReverseSettlement?: (settlement: WeeklyLabourSettlementRow) => void;
@@ -141,6 +150,7 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
   onRefresh,
   onLoadMore,
   onRetry,
+  onRequestAddAttendance,
   onEditEntry,
   onRequestDeleteEntry,
   onReverseSettlement,
@@ -150,6 +160,160 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
   const activeSubTab = subTab ?? internalSubTab;
   const [hasVisitedWeekly, setHasVisitedWeekly] = useState(activeSubTab === 'weekly');
 
+  const [summaryHeight, setSummaryHeight] = useState(0);
+  const [stickyHeights, setStickyHeights] = useState<{ all: number; weekly: number }>({
+    all: 0,
+    weekly: 0,
+  });
+
+  const summaryHeightRef = useRef(0);
+  const summaryHeightSV = useSharedValue(0);
+  const collapseSV = useSharedValue(0);
+  const activeTabSV = useSharedValue<AccountsSubTab>(activeSubTab);
+
+  const allListRef = useRef<ComponentRef<typeof Animated.FlatList<AccountsListRow>> | null>(null);
+  const weeklyListRef = useRef<ComponentRef<typeof Animated.FlatList<WeeklyListRow>> | null>(null);
+  const scrollOffsetsRef = useRef<{ all: number; weekly: number }>({ all: 0, weekly: 0 });
+  const contentHeightsRef = useRef<{ all: number; weekly: number }>({ all: 0, weekly: 0 });
+  const viewportHeightsRef = useRef<{ all: number; weekly: number }>({ all: 0, weekly: 0 });
+  const pendingWeeklySyncCollapseRef = useRef<number | null>(null);
+
+  const recordAllScroll = useCallback((y: number) => {
+    scrollOffsetsRef.current.all = y;
+  }, []);
+
+  const recordWeeklyScroll = useCallback((y: number) => {
+    scrollOffsetsRef.current.weekly = y;
+  }, []);
+
+  const allScrollHandler = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      'worklet';
+      const y = Math.max(0, event.contentOffset.y);
+      if (activeTabSV.value === 'all') {
+        const maxCollapse = summaryHeightSV.value;
+        collapseSV.value = maxCollapse > 0 ? Math.min(maxCollapse, y) : 0;
+      }
+      runOnJS(recordAllScroll)(y);
+    },
+  });
+
+  const weeklyScrollHandler = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      'worklet';
+      const y = Math.max(0, event.contentOffset.y);
+      if (activeTabSV.value === 'weekly') {
+        const maxCollapse = summaryHeightSV.value;
+        collapseSV.value = maxCollapse > 0 ? Math.min(maxCollapse, y) : 0;
+      }
+      runOnJS(recordWeeklyScroll)(y);
+    },
+  });
+
+  useEffect(() => {
+    activeTabSV.set(activeSubTab);
+  }, [activeSubTab, activeTabSV]);
+
+  useEffect(() => {
+    scrollOffsetsRef.current = { all: 0, weekly: 0 };
+    contentHeightsRef.current = { all: 0, weekly: 0 };
+    pendingWeeklySyncCollapseRef.current = null;
+    collapseSV.set(0);
+    summaryHeightSV.set(0);
+    summaryHeightRef.current = 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siteId]);
+
+  const handleSummaryLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const nextHeight = event.nativeEvent.layout.height;
+      if (nextHeight > 0 && Math.abs(nextHeight - summaryHeightRef.current) > 0.5) {
+        summaryHeightRef.current = nextHeight;
+        summaryHeightSV.set(nextHeight);
+        setSummaryHeight(nextHeight);
+        const activeOffset = scrollOffsetsRef.current[activeTabSV.get()];
+        collapseSV.set(Math.min(nextHeight, Math.max(0, activeOffset)));
+      }
+    },
+    [summaryHeightSV, collapseSV, activeTabSV],
+  );
+
+  const handleStickyLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const nextHeight = event.nativeEvent.layout.height;
+      if (nextHeight <= 0) return;
+      const tab = activeTabSV.get();
+      setStickyHeights((prev) =>
+        Math.abs(prev[tab] - nextHeight) > 0.5 ? { ...prev, [tab]: nextHeight } : prev,
+      );
+    },
+    [activeTabSV],
+  );
+
+  const applyPendingWeeklySync = useCallback(() => {
+    const pendingCollapse = pendingWeeklySyncCollapseRef.current;
+    if (pendingCollapse === null) return;
+    const vh = viewportHeightsRef.current.weekly;
+    const ch = contentHeightsRef.current.weekly;
+    if (vh <= 0 || ch <= 0) return;
+
+    pendingWeeklySyncCollapseRef.current = null;
+    const maxScroll = Math.max(0, ch - vh);
+    const targetOffset = Math.min(pendingCollapse, maxScroll);
+    if (targetOffset > 0.5) {
+      weeklyListRef.current?.scrollToOffset({ offset: targetOffset, animated: false });
+      scrollOffsetsRef.current.weekly = targetOffset;
+    }
+    const maxCollapse = summaryHeightRef.current;
+    collapseSV.set(maxCollapse > 0 ? Math.min(maxCollapse, targetOffset) : 0);
+  }, [collapseSV]);
+
+  const handleAllContentSizeChange = useCallback((_w: number, h: number) => {
+    contentHeightsRef.current.all = h;
+    const vh = viewportHeightsRef.current.all;
+    if (vh > 0 && activeTabSV.get() === 'all') {
+      const maxScroll = Math.max(0, h - vh);
+      if (scrollOffsetsRef.current.all > maxScroll + 0.5) {
+        scrollOffsetsRef.current.all = maxScroll;
+        const maxCollapse = summaryHeightRef.current;
+        collapseSV.set(maxCollapse > 0 ? Math.min(maxCollapse, maxScroll) : 0);
+      }
+    }
+  }, [activeTabSV, collapseSV]);
+
+  const handleAllListLayout = useCallback((e: LayoutChangeEvent) => {
+    viewportHeightsRef.current.all = e.nativeEvent.layout.height;
+  }, []);
+
+  const handleWeeklyContentSizeChange = useCallback(
+    (_w: number, h: number) => {
+      contentHeightsRef.current.weekly = h;
+      applyPendingWeeklySync();
+      const vh = viewportHeightsRef.current.weekly;
+      if (vh > 0 && activeTabSV.get() === 'weekly') {
+        const maxScroll = Math.max(0, h - vh);
+        if (scrollOffsetsRef.current.weekly > maxScroll + 0.5) {
+          scrollOffsetsRef.current.weekly = maxScroll;
+          const maxCollapse = summaryHeightRef.current;
+          collapseSV.set(maxCollapse > 0 ? Math.min(maxCollapse, maxScroll) : 0);
+        }
+      }
+    },
+    [applyPendingWeeklySync, activeTabSV, collapseSV],
+  );
+
+  const handleWeeklyListLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      viewportHeightsRef.current.weekly = e.nativeEvent.layout.height;
+      applyPendingWeeklySync();
+    },
+    [applyPendingWeeklySync],
+  );
+
+  const headerTranslateStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -collapseSV.value }],
+  }));
+
   const memoizedSettlements = useMemo(
     () => (settlements ? [...settlements] : undefined),
     [settlements],
@@ -157,16 +321,53 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
   const handleSelectSubTab = useCallback(
     (next: AccountsSubTab) => {
       Keyboard.dismiss();
-      if (next === 'weekly') {
+      if (next === activeSubTab) return;
+
+      const maxCollapse = summaryHeightRef.current;
+      const currentOffset = scrollOffsetsRef.current[activeSubTab];
+      const currentCollapse =
+        maxCollapse > 0 ? Math.min(maxCollapse, Math.max(0, currentOffset)) : 0;
+
+      if (next === 'weekly' && !hasVisitedWeekly) {
         setHasVisitedWeekly(true);
+        pendingWeeklySyncCollapseRef.current = currentCollapse;
+        collapseSV.set(currentCollapse);
+      } else {
+        const currentTargetScroll = scrollOffsetsRef.current[next];
+        const desiredOffset =
+          currentCollapse < maxCollapse
+            ? currentCollapse
+            : currentTargetScroll >= maxCollapse
+              ? currentTargetScroll
+              : maxCollapse;
+
+        const vh = viewportHeightsRef.current[next];
+        const ch = contentHeightsRef.current[next];
+        const hasMetrics = vh > 0 && ch > 0;
+        const clampedOffset = hasMetrics
+          ? Math.min(desiredOffset, Math.max(0, ch - vh))
+          : desiredOffset;
+
+        if (Math.abs(clampedOffset - currentTargetScroll) > 0.5) {
+          if (next === 'all') {
+            allListRef.current?.scrollToOffset({ offset: clampedOffset, animated: false });
+          } else {
+            weeklyListRef.current?.scrollToOffset({ offset: clampedOffset, animated: false });
+          }
+          scrollOffsetsRef.current[next] = clampedOffset;
+        }
+
+        collapseSV.set(maxCollapse > 0 ? Math.min(maxCollapse, clampedOffset) : 0);
       }
+
+      activeTabSV.set(next);
       if (onSubTabChange) {
         onSubTabChange(next);
       } else {
         setInternalSubTab(next);
       }
     },
-    [onSubTabChange],
+    [activeSubTab, hasVisitedWeekly, collapseSV, activeTabSV, onSubTabChange],
   );
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const [exportSheetVisible, setExportSheetVisible] = useState(false);
@@ -265,7 +466,7 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
     ],
   );
 
-  const allSummaryHeaderNode = useMemo(() => {
+  const sharedSummaryHeaderNode = useMemo(() => {
     if (!summary) return null;
     return (
       <SiteAccountsSummaryCard
@@ -274,40 +475,16 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
         isCached={isCached}
         cachedAt={cachedAt}
         onRetry={onRetry}
-        showOverallHeader
-        filteredSummary={filteredSummary}
+        showOverallHeader={activeSubTab === 'all'}
+        filteredSummary={activeSubTab === 'all' ? filteredSummary : null}
       />
     );
-  }, [summary, budgetSummary, isCached, cachedAt, onRetry, filteredSummary]);
+  }, [summary, budgetSummary, isCached, cachedAt, onRetry, activeSubTab, filteredSummary]);
 
-  const weeklySummaryHeaderNode = useMemo(() => {
-    if (!summary) return null;
-    return (
-      <SiteAccountsSummaryCard
-        summary={summary}
-        budgetSummary={budgetSummary}
-        isCached={isCached}
-        cachedAt={cachedAt}
-        onRetry={onRetry}
-        showOverallHeader={false}
-        filteredSummary={null}
-      />
-    );
-  }, [summary, budgetSummary, isCached, cachedAt, onRetry]);
-
-  const renderAllSummaryHeader = useCallback(() => {
-    if (!allSummaryHeaderNode) return null;
-    return (
-      <View collapsable={false} className="px-screen-x pt-smd pb-0">
-        {allSummaryHeaderNode}
-      </View>
-    );
-  }, [allSummaryHeaderNode]);
-
-  const allStickyControlsNode = useMemo(
+  const sharedStickyControlsNode = useMemo(
     () => (
       <SiteAccountsStickyControls
-        activeSubTab="all"
+        activeSubTab={activeSubTab}
         onSelectSubTab={handleSelectSubTab}
         searchQuery={searchQuery}
         onSearchQueryChange={onSearchQueryChange}
@@ -318,30 +495,7 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
       />
     ),
     [
-      handleSelectSubTab,
-      searchQuery,
-      onSearchQueryChange,
-      activeFacetCount,
-      fullExportEntries.length,
-      handleOpenFilters,
-      handleOpenExport,
-    ],
-  );
-
-  const weeklyStickyControlsNode = useMemo(
-    () => (
-      <SiteAccountsStickyControls
-        activeSubTab="weekly"
-        onSelectSubTab={handleSelectSubTab}
-        searchQuery={searchQuery}
-        onSearchQueryChange={onSearchQueryChange}
-        activeFacetCount={activeFacetCount}
-        canExport={fullExportEntries.length > 0}
-        onOpenFilters={handleOpenFilters}
-        onOpenExport={handleOpenExport}
-      />
-    ),
-    [
+      activeSubTab,
       handleSelectSubTab,
       searchQuery,
       onSearchQueryChange,
@@ -353,9 +507,7 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
   );
 
   const listData = useMemo<AccountsListRow[]>(() => {
-    const items: AccountsListRow[] = [
-      { type: 'sticky-controls', id: '__sticky_controls__' },
-    ];
+    const items: AccountsListRow[] = [];
 
     if (filteredSummary) {
       items.push({ type: 'filtered-summary', id: '__filtered_summary__' });
@@ -373,14 +525,6 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
 
   const renderItem = useCallback(
     ({ item }: { item: AccountsListRow }) => {
-      if (item.type === 'sticky-controls') {
-        return (
-          <View collapsable={false} className="bg-background z-10">
-            {allStickyControlsNode}
-          </View>
-        );
-      }
-
       if (item.type === 'filtered-summary' && filteredSummary) {
         return (
           <SiteAccountsFilteredSummary
@@ -458,7 +602,6 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
       );
     },
     [
-      allStickyControlsNode,
       filteredSummary,
       activeFilterChips,
       onResetFilters,
@@ -475,6 +618,8 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
       onReverseSettlement,
     ],
   );
+
+  const keyExtractor = useCallback((row: AccountsListRow) => row.id, []);
 
   const renderFooter = useCallback(() => {
     if (!hasMore) {
@@ -497,6 +642,17 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
     );
   }, [hasMore, onLoadMore, entries.length, totalEntriesCount]);
 
+  const allPaddingTop = summaryHeight + stickyHeights.all;
+  const weeklyPaddingTop = summaryHeight + (stickyHeights.weekly || stickyHeights.all);
+
+  const allContentContainerStyle = useMemo(
+    () => ({
+      paddingTop: allPaddingTop,
+      paddingBottom: 48,
+    }),
+    [allPaddingTop],
+  );
+
   if (loading && !summary && entries.length === 0) {
     return (
       <View className="flex-1 px-screen-x pt-md">
@@ -506,11 +662,12 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
   }
 
   return (
-    <View className="flex-1 relative">
+    <View className="flex-1 relative bg-background">
       <View
         pointerEvents={activeSubTab === 'all' ? 'auto' : 'none'}
         accessibilityElementsHidden={activeSubTab !== 'all'}
         importantForAccessibility={activeSubTab === 'all' ? 'yes' : 'no-hide-descendants'}
+        className="bg-background"
         style={{
           position: 'absolute',
           top: 0,
@@ -521,12 +678,15 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
           zIndex: activeSubTab === 'all' ? 1 : 0,
         }}
       >
-        <FlatList
+        <Animated.FlatList
+          ref={allListRef}
           data={listData}
-          keyExtractor={(row) => row.id}
+          keyExtractor={keyExtractor}
           renderItem={renderItem}
-          ListHeaderComponent={allSummaryHeaderNode ? renderAllSummaryHeader : undefined}
-          stickyHeaderIndices={[allSummaryHeaderNode ? 1 : 0]}
+          onScroll={allScrollHandler}
+          onContentSizeChange={handleAllContentSizeChange}
+          onLayout={handleAllListLayout}
+          scrollEventThrottle={16}
           ListFooterComponent={renderFooter}
           onEndReached={hasMore ? onLoadMore : undefined}
           onEndReachedThreshold={0.35}
@@ -538,11 +698,12 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="none"
           showsVerticalScrollIndicator={false}
-          contentContainerClassName="pb-2xl"
+          contentContainerStyle={allContentContainerStyle}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
+              progressViewOffset={allPaddingTop}
               tintColor={theme.brand}
               colors={[theme.brand]}
             />
@@ -555,6 +716,7 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
           pointerEvents={activeSubTab === 'weekly' ? 'auto' : 'none'}
           accessibilityElementsHidden={activeSubTab !== 'weekly'}
           importantForAccessibility={activeSubTab === 'weekly' ? 'yes' : 'no-hide-descendants'}
+          className="bg-background"
           style={{
             position: 'absolute',
             top: 0,
@@ -577,11 +739,44 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
             exportSheetVisible={weeklyExportSheetVisible}
             onCloseExportSheet={onCloseWeeklyExportSheet ?? NOOP}
             onExportAvailabilityChange={onWeeklyExportAvailabilityChange}
-            summaryHeaderComponent={weeklySummaryHeaderNode}
-            stickyHeaderComponent={weeklyStickyControlsNode}
+            onRequestAddAttendance={onRequestAddAttendance}
+            contentPaddingTop={weeklyPaddingTop}
+            listRef={weeklyListRef}
+            onScroll={weeklyScrollHandler}
+            onContentSizeChange={handleWeeklyContentSizeChange}
+            onListLayout={handleWeeklyListLayout}
+            refreshProgressViewOffset={weeklyPaddingTop}
           />
         </View>
       ) : null}
+
+      <Animated.View
+        pointerEvents="box-none"
+        style={[
+          {
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            zIndex: 10,
+          },
+          headerTranslateStyle,
+        ]}
+      >
+        {sharedSummaryHeaderNode ? (
+          <View
+            pointerEvents="box-none"
+            collapsable={false}
+            onLayout={handleSummaryLayout}
+            className="px-screen-x pt-smd pb-0 bg-background"
+          >
+            {sharedSummaryHeaderNode}
+          </View>
+        ) : null}
+        <View collapsable={false} onLayout={handleStickyLayout}>
+          {sharedStickyControlsNode}
+        </View>
+      </Animated.View>
 
       {filterSheetVisible ? (
         <SiteAccountsFilterSheet

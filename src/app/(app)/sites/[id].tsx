@@ -44,9 +44,15 @@ const SITE_TABS = [
 ];
 
 export default function SiteDetailsScreen() {
-  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
+  const { id, from, tab, date } = useLocalSearchParams<{
+    id: string;
+    from?: string;
+    tab?: string;
+    date?: string;
+  }>();
   const theme = useTheme();
-  const s = useSiteDetailsScreen(id, from);
+  const initialTab = tab === 'accounts' || tab === 'labor' ? tab : 'overview';
+  const s = useSiteDetailsScreen(id, from, { initialTab, initialDate: date });
   const setShowDatePickerModal = s.setShowDatePickerModal;
   const handleOpenDatePicker = React.useCallback(
     () => setShowDatePickerModal(true),

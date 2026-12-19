@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { router, useNavigation, usePathname } from 'expo-router';
 import { useSiteDetails } from '@/hooks/useSites';
 import { useSiteLabor } from '@/hooks/useSiteLabor';
@@ -16,16 +16,26 @@ import type { AccountsSubTab } from '@/components/sites/details/SiteAccountsTab'
 
 export const SITE_TAB_KEYS: readonly SiteTab[] = ['overview', 'accounts', 'labor'];
 
-export function useSiteDetailsScreen(id: string | undefined, from?: string) {
+export function useSiteDetailsScreen(
+  id: string | undefined,
+  from?: string,
+  options?: { initialTab?: SiteTab; initialDate?: string },
+) {
   const pathname = usePathname();
   const navigation = useNavigation();
 
-  const [activeTab, setActiveTab] = useState<SiteTab>('overview');
+  const resolvedInitialTab = options?.initialTab ?? 'overview';
+  const resolvedInitialDate =
+    options?.initialDate && /^\d{4}-\d{2}-\d{2}$/.test(options.initialDate)
+      ? options.initialDate
+      : undefined;
+
+  const [activeTab, setActiveTab] = useState<SiteTab>(resolvedInitialTab);
   const [accountsSubTab, setAccountsSubTab] = useState<AccountsSubTab>('all');
   const [weeklyExportSheetVisible, setWeeklyExportSheetVisible] = useState(false);
   const [canExportWeekly, setCanExportWeekly] = useState(false);
-  const [hasVisitedAccountsTab, setHasVisitedAccountsTab] = useState(false);
-  const [hasVisitedLaborTab, setHasVisitedLaborTab] = useState(false);
+  const [hasVisitedAccountsTab, setHasVisitedAccountsTab] = useState(resolvedInitialTab === 'accounts');
+  const [hasVisitedLaborTab, setHasVisitedLaborTab] = useState(resolvedInitialTab === 'labor');
   const [hasRequestedLaborEdit, setHasRequestedLaborEdit] = useState(false);
   const [showDatePickerModal, setShowDatePickerModal] = useState(false);
 
@@ -46,9 +56,15 @@ export function useSiteDetailsScreen(id: string | undefined, from?: string) {
     getRecentRates,
     selectedDate,
     setSelectedDate,
-  } = useSiteLabor(id, undefined, {
+  } = useSiteLabor(id, resolvedInitialDate, {
     enabled: laborEnabled,
   });
+
+  useEffect(() => {
+    if (resolvedInitialDate) {
+      setSelectedDate(resolvedInitialDate);
+    }
+  }, [resolvedInitialDate, setSelectedDate]);
 
   const budgetSummary = useMemo(() => {
     if (!site || !siteAccounts.summary) return null;

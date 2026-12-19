@@ -131,6 +131,16 @@ export const SiteDetailsPager = React.memo(function SiteDetailsPager({
     handleOpenLabourModal();
   }, [handleOpenLabourModal]);
 
+  const handleRequestAddAttendanceFromWeekly = useCallback(
+    (targetDate: string | null) => {
+      if (targetDate) {
+        onSelectDate(targetDate);
+      }
+      handleSelectTab('labor');
+    },
+    [onSelectDate, handleSelectTab],
+  );
+
   const handleMomentumScrollEnd = useCallback(
     (e: { nativeEvent: { contentOffset: { x: number } } }) => {
       syncTabFromOffset(e.nativeEvent.contentOffset.x);
@@ -226,38 +236,40 @@ export const SiteDetailsPager = React.memo(function SiteDetailsPager({
               onLoadMore={siteAccounts.loadMore}
               onRetry={handleRetryAccounts}
               onAddExpense={handleOpenAddExpense}
+              onRequestAddAttendance={handleRequestAddAttendanceFromWeekly}
               onEditEntry={accountEntryActions.handleEditEntry}
               onRequestDeleteEntry={accountEntryActions.handleRequestDeleteEntry}
               onReverseSettlement={accountEntryActions.setSettlementToReverse}
             />
-            {accountsSubTab === 'all' && site.status !== 'Completed' && (
+            {(accountsSubTab === 'weekly' || site.status !== 'Completed') && (
               <BottomActionBar>
-                <Button
-                  title="Receive Money"
-                  variant="outline"
-                  onPress={handleOpenReceiveMoney}
-                  icon={<AppIcon name="cashIn" size={IconSizes.sm} tone="success" />}
-                  className="flex-1 bg-success-bg border-success"
-                  textClassName="text-success"
-                />
-                <Button
-                  title="Add Expense"
-                  variant="destructive"
-                  onPress={handleOpenAddExpense}
-                  icon={<AppIcon name="cashOut" size={IconSizes.sm} tone="onPrimary" />}
-                  className="flex-1"
-                />
-              </BottomActionBar>
-            )}
-            {accountsSubTab === 'weekly' && (
-              <BottomActionBar>
-                <Button
-                  title="Export Weekly Report"
-                  disabled={!canExportWeekly}
-                  onPress={handleOpenWeeklyExportSheet}
-                  icon={<AppIcon name="exportPdf" size={IconSizes.sm} tone="onPrimary" />}
-                  className="flex-1"
-                />
+                {accountsSubTab === 'all' ? (
+                  <>
+                    <Button
+                      title="Receive Money"
+                      variant="outline"
+                      onPress={handleOpenReceiveMoney}
+                      icon={<AppIcon name="cashIn" size={IconSizes.sm} tone="success" />}
+                      className="flex-1 bg-success-bg border-success"
+                      textClassName="text-success"
+                    />
+                    <Button
+                      title="Add Expense"
+                      variant="destructive"
+                      onPress={handleOpenAddExpense}
+                      icon={<AppIcon name="cashOut" size={IconSizes.sm} tone="onPrimary" />}
+                      className="flex-1"
+                    />
+                  </>
+                ) : (
+                  <Button
+                    title="Export Weekly Report"
+                    disabled={!canExportWeekly}
+                    onPress={handleOpenWeeklyExportSheet}
+                    icon={<AppIcon name="exportPdf" size={IconSizes.sm} tone="onPrimary" />}
+                    className="flex-1"
+                  />
+                )}
               </BottomActionBar>
             )}
           </>

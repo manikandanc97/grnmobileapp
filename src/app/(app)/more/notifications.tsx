@@ -119,7 +119,9 @@ export default function NotificationsScreen() {
       case 'attendance':
         safePush(
           router,
-          siteId ? { pathname: '/(app)/labor', params: { siteId } } : '/(app)/labor',
+          siteId
+            ? { pathname: '/(app)/sites/[id]', params: { id: siteId, tab: 'labor' } }
+            : '/(app)/(tabs)/sites',
         );
         break;
       case 'progress':

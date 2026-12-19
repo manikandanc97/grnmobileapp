@@ -33,7 +33,7 @@ import { markStartupContentReady } from '@/lib/startupReadiness';
 const QUICK_ACTION_SUBTITLES: Record<HomeQuickActionType, string> = {
   expense: 'Select a site for Add Expense',
   receipt: 'Select a site for Receive Money',
-  attendance: 'Select a site for Labour Attendance',
+  attendance: 'Select a site to Add Attendance',
 };
 
 export default function HomeDashboardScreen() {
@@ -75,8 +75,8 @@ export default function HomeDashboardScreen() {
 
       if (action === 'attendance') {
         safePush(router, {
-          pathname: '/(app)/labor',
-          params: { siteId: site.id, from: 'home' },
+          pathname: '/(app)/sites/[id]',
+          params: { id: site.id, tab: 'labor', from: 'home' },
         });
         return;
       }
