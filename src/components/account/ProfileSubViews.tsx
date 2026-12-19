@@ -5,6 +5,7 @@ import { Text } from '@/components/primitives/text';
 import { TextField } from '@/components/ui/TextField';
 import { Button } from '@/components/ui/Button';
 import { BrandMark } from '@/components/brand/BrandMark';
+import { normalizeCollapsedText } from '@/lib/formDirtyState';
 import { cn } from '@/lib/utils';
 import { IconSizes } from '@/constants/theme';
 
@@ -23,7 +24,9 @@ export function ProfileEditView({
   onCancel: () => void;
   onSave: () => void;
 }) {
-  const isSaveDisabled = !nameInput.trim() || nameInput.trim() === displayName;
+  const normalizedInput = normalizeCollapsedText(nameInput);
+  const normalizedDisplay = normalizeCollapsedText(displayName);
+  const isSaveDisabled = !normalizedInput || normalizedInput === normalizedDisplay || isSavingName;
   const showMutedDisabled = isSaveDisabled && !isSavingName;
 
   return (
@@ -41,7 +44,9 @@ export function ProfileEditView({
         autoFocus
         maxLength={60}
         editable={!isSavingName}
-        onSubmitEditing={onSave}
+        onSubmitEditing={() => {
+          if (!isSaveDisabled) onSave();
+        }}
       />
       <View className="flex-row gap-smd mt-xs">
         <Button

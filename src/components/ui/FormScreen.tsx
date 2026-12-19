@@ -24,7 +24,7 @@ export function FormScreen({
   headerRight,
   children,
   bottomBar,
-  hideBottomBarOnKeyboard = true,
+  hideBottomBarOnKeyboard = false,
   wrapperStyle,
   ...keyboardAwareFormProps
 }: FormScreenProps) {

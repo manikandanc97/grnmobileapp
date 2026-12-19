@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Animated,
   Easing,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -119,53 +120,58 @@ export function DialogModal({
       statusBarTranslucent
       testID={testID}
     >
-      <View
-        className="flex-1 justify-center items-center"
-        style={{
-          paddingTop: Math.max(insets.top, Spacing.md),
-          paddingBottom: Math.max(insets.bottom, Spacing.md),
-          paddingLeft: Math.max(insets.left, Spacing.mdl),
-          paddingRight: Math.max(insets.right, Spacing.mdl),
-        }}
-        accessibilityViewIsModal
-        aria-modal={true}
-        accessibilityRole="alert"
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        className="flex-1"
       >
-        <Animated.View
-          pointerEvents={dismissable ? 'auto' : 'none'}
-          className="bg-foreground"
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              opacity: backdropAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, backdropOpacity],
-              }),
-            },
-          ]}
-        >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={handleRequestClose}
-            accessible={false}
-            importantForAccessibility="no"
-          />
-        </Animated.View>
-
-        <Animated.View
-          {...outsideTapResponder}
-          className={cn(
-            'w-full max-w-dialog bg-surface rounded-dialog p-lg border border-border-subtle shadow-lg',
-            cardClassName
-          )}
+        <View
+          className="flex-1 justify-center items-center"
           style={{
-            opacity: cardFadeAnim,
-            transform: [{ scale: cardScaleAnim }],
+            paddingTop: Math.max(insets.top, Spacing.md),
+            paddingBottom: Math.max(insets.bottom, Spacing.md),
+            paddingLeft: Math.max(insets.left, Spacing.mdl),
+            paddingRight: Math.max(insets.right, Spacing.mdl),
           }}
+          accessibilityViewIsModal
+          aria-modal={true}
+          accessibilityRole="alert"
         >
-          {children}
-        </Animated.View>
-      </View>
+          <Animated.View
+            pointerEvents={dismissable ? 'auto' : 'none'}
+            className="bg-foreground"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                opacity: backdropAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0, backdropOpacity],
+                }),
+              },
+            ]}
+          >
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={handleRequestClose}
+              accessible={false}
+              importantForAccessibility="no"
+            />
+          </Animated.View>
+
+          <Animated.View
+            {...outsideTapResponder}
+            className={cn(
+              'w-full max-w-dialog bg-surface rounded-dialog p-lg border border-border-subtle shadow-lg',
+              cardClassName
+            )}
+            style={{
+              opacity: cardFadeAnim,
+              transform: [{ scale: cardScaleAnim }],
+            }}
+          >
+            {children}
+          </Animated.View>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
     </ModalFocusScopeContext.Provider>
   );

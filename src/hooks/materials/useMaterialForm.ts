@@ -15,6 +15,7 @@ import { useMasterData, mergeUniqueCategories } from '@/hooks/useMasterData';
 import { MaterialItem, MaterialCategory, MaterialUnit, MaterialStatus } from '@/types/dashboard';
 import { calculateMaterialCost } from '@/lib/finance';
 import { parseSafeDate } from '@/lib/dateUtils';
+import { normalizeFormText, normalizeNumericInput } from '@/lib/formDirtyState';
 import { appDialog } from '@/lib/appDialog';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { toast, createMutationAttemptId } from '@/lib/toast';
@@ -87,18 +88,21 @@ export function useMaterialForm({
     if (!isEdit || !initialData) return null;
     const initDate = initialData.purchaseDate ?? new Date();
     return {
-      name: (initialData.name ?? '').trim(),
+      name: normalizeFormText(initialData.name),
       category: (initialData.category as MaterialCategory) ?? '',
       siteId: initialData.site_id ?? '',
-      quantity: initialData.quantity !== undefined ? String(initialData.quantity).trim() : '',
+      quantity:
+        initialData.quantity !== undefined ? normalizeNumericInput(initialData.quantity) : '',
       unit: (initialData.unit as MaterialUnit) ?? '',
       status: initialData.status ?? ('Available' as MaterialStatus),
-      used: initialData.used !== undefined ? String(initialData.used).trim() : '0',
-      received: initialData.received !== undefined ? String(initialData.received).trim() : '',
-      unitPrice: initialData.unit_price !== undefined ? String(initialData.unit_price).trim() : '',
+      used: initialData.used !== undefined ? normalizeNumericInput(initialData.used) : '0',
+      received:
+        initialData.received !== undefined ? normalizeNumericInput(initialData.received) : '',
+      unitPrice:
+        initialData.unit_price !== undefined ? normalizeNumericInput(initialData.unit_price) : '',
       purchaseDate: formatLocalYmd(initDate),
-      supplier: (initialData.supplier ?? '').trim(),
-      notes: (initialData.notes ?? '').trim(),
+      supplier: normalizeFormText(initialData.supplier),
+      notes: normalizeFormText(initialData.notes),
     };
   });
 
@@ -170,18 +174,18 @@ export function useMaterialForm({
         if (data.supplier) setSupplier(data.supplier);
         if (data.remarks) setNotes(data.remarks);
         setInitialSnapshot({
-          name: data.name.trim(),
+          name: normalizeFormText(data.name),
           category: data.category,
           siteId: data.siteId,
-          quantity: loadedQty.trim(),
+          quantity: normalizeNumericInput(loadedQty),
           unit: data.unit,
           status: data.status,
-          used: loadedUsed.trim(),
-          received: loadedReceived.trim(),
-          unitPrice: loadedUnitPrice.trim(),
+          used: normalizeNumericInput(loadedUsed),
+          received: normalizeNumericInput(loadedReceived),
+          unitPrice: normalizeNumericInput(loadedUnitPrice),
           purchaseDate: formatLocalYmd(parsedDate ?? new Date()),
-          supplier: loadedSupplier.trim(),
-          notes: loadedNotes.trim(),
+          supplier: normalizeFormText(loadedSupplier),
+          notes: normalizeFormText(loadedNotes),
         });
       } catch (err) {
         console.error('[MaterialForm] Load error:', err);
@@ -231,8 +235,69 @@ export function useMaterialForm({
     return Object.keys(newErrors).length === 0;
   }, [name, category, unit, effectiveSiteId, quantity, isEdit, used, unitPrice]);
 
+  const qtyTrimmedForValidity = quantity.trim();
+  const qtyValForValidity = Number(qtyTrimmedForValidity);
+  const usedTrimmedForValidity = used.trim();
+  const usedValForValidity = Number(usedTrimmedForValidity);
+  const priceTrimmedForValidity = unitPrice.trim();
+  const priceValForValidity = Number(priceTrimmedForValidity);
+  const isFormValid =
+    name.trim().length > 0 &&
+    Boolean(category) &&
+    Boolean(unit) &&
+    Boolean(effectiveSiteId) &&
+    Boolean(qtyTrimmedForValidity) &&
+    /^\d+(\.\d+)?$/.test(qtyTrimmedForValidity) &&
+    Number.isFinite(qtyValForValidity) &&
+    qtyValForValidity > 0 &&
+    (!isEdit ||
+      !usedTrimmedForValidity ||
+      (/^\d+(\.\d+)?$/.test(usedTrimmedForValidity) &&
+        Number.isFinite(usedValForValidity) &&
+        usedValForValidity >= 0)) &&
+    (!priceTrimmedForValidity ||
+      (/^\d+(\.\d+)?$/.test(priceTrimmedForValidity) &&
+        Number.isFinite(priceValForValidity) &&
+        priceValForValidity >= 0));
+
+  const hasChanges = useMemo(() => {
+    if (!isEdit) return true;
+    if (!initialSnapshot) return false;
+    return (
+      normalizeFormText(name) !== initialSnapshot.name ||
+      category !== initialSnapshot.category ||
+      effectiveSiteId !== initialSnapshot.siteId ||
+      normalizeNumericInput(quantity) !== initialSnapshot.quantity ||
+      unit !== initialSnapshot.unit ||
+      status !== initialSnapshot.status ||
+      normalizeNumericInput(used) !== initialSnapshot.used ||
+      normalizeNumericInput(received) !== initialSnapshot.received ||
+      normalizeNumericInput(unitPrice) !== initialSnapshot.unitPrice ||
+      formatLocalYmd(purchaseDate) !== initialSnapshot.purchaseDate ||
+      normalizeFormText(supplier) !== initialSnapshot.supplier ||
+      normalizeFormText(notes) !== initialSnapshot.notes
+    );
+  }, [
+    isEdit,
+    initialSnapshot,
+    name,
+    category,
+    effectiveSiteId,
+    quantity,
+    unit,
+    status,
+    used,
+    received,
+    unitPrice,
+    purchaseDate,
+    supplier,
+    notes,
+  ]);
+
   const handleSave = useCallback(async () => {
-    if (savingRef.current || isSaving || (!isEdit && submittedCreateRef.current) || !validateForm()) return;
+    if (savingRef.current || isSaving || (!isEdit && submittedCreateRef.current)) return;
+    if (isEdit && !hasChanges) return;
+    if (!validateForm()) return;
 
     savingRef.current = true;
     setIsSaving(true);
@@ -297,6 +362,22 @@ export function useMaterialForm({
       if (!isMountedRef.current) return;
 
       Keyboard.dismiss();
+      if (isEdit) {
+        setInitialSnapshot({
+          name: materialName,
+          category,
+          siteId: effectiveSiteId,
+          quantity: normalizeNumericInput(qtyNum),
+          unit,
+          status,
+          used: normalizeNumericInput(usedNum),
+          received: normalizeNumericInput(receivedNum),
+          unitPrice: normalizeNumericInput(priceNum),
+          purchaseDate: formatLocalYmd(purchaseDate),
+          supplier: normalizeFormText(supplier),
+          notes: normalizeFormText(notes),
+        });
+      }
       savingRef.current = false;
       setIsSaving(false);
       setSavedLocally(offlineQueue.consumeEnqueuedOffline(result.id) || isOffline);
@@ -319,6 +400,7 @@ export function useMaterialForm({
   }, [
     isSaving,
     isEdit,
+    hasChanges,
     validateForm,
     name,
     quantity,
@@ -388,47 +470,6 @@ export function useMaterialForm({
     () => units.map((u) => ({ label: u, value: u })),
     [units],
   );
-
-  const isFormValid =
-    name.trim().length > 0 &&
-    Boolean(category) &&
-    Boolean(unit) &&
-    Boolean(effectiveSiteId) &&
-    Boolean(quantity);
-
-  const hasChanges = useMemo(() => {
-    if (!isEdit) return true;
-    if (!initialSnapshot) return false;
-    return (
-      name.trim() !== initialSnapshot.name ||
-      category !== initialSnapshot.category ||
-      effectiveSiteId !== initialSnapshot.siteId ||
-      quantity.trim() !== initialSnapshot.quantity ||
-      unit !== initialSnapshot.unit ||
-      status !== initialSnapshot.status ||
-      used.trim() !== initialSnapshot.used ||
-      received.trim() !== initialSnapshot.received ||
-      unitPrice.trim() !== initialSnapshot.unitPrice ||
-      formatLocalYmd(purchaseDate) !== initialSnapshot.purchaseDate ||
-      supplier.trim() !== initialSnapshot.supplier ||
-      notes.trim() !== initialSnapshot.notes
-    );
-  }, [
-    isEdit,
-    initialSnapshot,
-    name,
-    category,
-    effectiveSiteId,
-    quantity,
-    unit,
-    status,
-    used,
-    received,
-    unitPrice,
-    purchaseDate,
-    supplier,
-    notes,
-  ]);
 
   const hasUnsavedChanges = isEdit
     ? hasChanges

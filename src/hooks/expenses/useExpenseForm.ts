@@ -20,6 +20,7 @@ import {
   normalizeExpenseCategory,
 } from '@/lib/constants/expenses';
 import { parseSafeDate } from '@/lib/dateUtils';
+import { normalizeFormText, normalizeNumericInput } from '@/lib/formDirtyState';
 import type { SelectOption } from '@/components/ui/SelectField';
 
 function formatYmd(d: Date): string {
@@ -73,15 +74,18 @@ export function useExpenseForm({
       ? parseSafeDate(initialData.expense_date) ?? new Date()
       : new Date();
     return {
-      title: (initialData.title ?? '').trim(),
-      amount: initialData.amount !== undefined ? String(initialData.amount).trim() : '',
+      title: normalizeFormText(initialData.title),
+      amount:
+        initialData.amount !== undefined
+          ? normalizeNumericInput(initialData.amount)
+          : '',
       category: normalizeExpenseCategory(initialData.category),
       siteId: initialData.site_id ?? '',
-      vendor: (initialData.vendor ?? '').trim(),
+      vendor: normalizeFormText(initialData.vendor),
       paymentStatus: (initialData.payment_status as PaymentStatus) ?? 'Paid',
-      reference: (initialData.reference ?? '').trim(),
+      reference: normalizeFormText(initialData.reference),
       expenseDate: formatYmd(initDate),
-      notes: (initialData.notes ?? '').trim(),
+      notes: normalizeFormText(initialData.notes),
     };
   });
 
@@ -138,15 +142,15 @@ export function useExpenseForm({
         if (parsedDate) setExpenseDate(parsedDate);
         setNotes(loadedNotes);
         setInitialSnapshot({
-          title: data.title.trim(),
-          amount: loadedAmount.trim(),
+          title: normalizeFormText(data.title),
+          amount: normalizeNumericInput(loadedAmount),
           category: loadedCategory,
           siteId: data.site_id,
-          vendor: loadedVendor.trim(),
+          vendor: normalizeFormText(loadedVendor),
           paymentStatus: loadedPaymentStatus,
-          reference: loadedReference.trim(),
+          reference: normalizeFormText(loadedReference),
           expenseDate: formatYmd(parsedDate ?? new Date()),
-          notes: loadedNotes.trim(),
+          notes: normalizeFormText(loadedNotes),
         });
       } catch (err) {
         console.error('[ExpenseForm] Load error:', err);
@@ -184,8 +188,45 @@ export function useExpenseForm({
     return Object.keys(newErrors).length === 0;
   }, [title, amount, effectiveSiteId]);
 
+  const isFormValid =
+    title.trim().length > 0 &&
+    amount.trim().length > 0 &&
+    Boolean(effectiveSiteId) &&
+    Number.isFinite(Number(amount)) &&
+    Number(amount) > 0;
+
+  const hasChanges = useMemo(() => {
+    if (!isEdit) return true;
+    if (!initialSnapshot) return false;
+    return (
+      normalizeFormText(title) !== initialSnapshot.title ||
+      normalizeNumericInput(amount) !== initialSnapshot.amount ||
+      category !== initialSnapshot.category ||
+      effectiveSiteId !== initialSnapshot.siteId ||
+      normalizeFormText(vendor) !== initialSnapshot.vendor ||
+      paymentStatus !== initialSnapshot.paymentStatus ||
+      normalizeFormText(reference) !== initialSnapshot.reference ||
+      formatYmd(expenseDate) !== initialSnapshot.expenseDate ||
+      normalizeFormText(notes) !== initialSnapshot.notes
+    );
+  }, [
+    isEdit,
+    initialSnapshot,
+    title,
+    amount,
+    category,
+    effectiveSiteId,
+    vendor,
+    paymentStatus,
+    reference,
+    expenseDate,
+    notes,
+  ]);
+
   const handleSave = useCallback(async () => {
-    if (savingRef.current || saving || (!isEdit && submittedCreateRef.current) || !validate()) return;
+    if (savingRef.current || saving || (!isEdit && submittedCreateRef.current)) return;
+    if (isEdit && !hasChanges) return;
+    if (!validate()) return;
 
     savingRef.current = true;
     setSaving(true);
@@ -232,6 +273,19 @@ export function useExpenseForm({
       }
 
       Keyboard.dismiss();
+      if (isEdit) {
+        setInitialSnapshot({
+          title: expenseTitle,
+          amount: normalizeNumericInput(amount),
+          category,
+          siteId: effectiveSiteId,
+          vendor: normalizeFormText(vendor),
+          paymentStatus,
+          reference: normalizeFormText(reference),
+          expenseDate: dateStr,
+          notes: normalizeFormText(notes),
+        });
+      }
       savingRef.current = false;
       setSaving(false);
       setSavedLocally(offlineQueue.consumeEnqueuedOffline(result.id) || isOffline);
@@ -254,6 +308,7 @@ export function useExpenseForm({
     validate,
     saving,
     isEdit,
+    hasChanges,
     expenseId,
     title,
     amount,
@@ -266,41 +321,6 @@ export function useExpenseForm({
     expenseDate,
     isOffline,
     onSuccess,
-  ]);
-
-  const isFormValid =
-    title.trim().length > 0 &&
-    amount.trim().length > 0 &&
-    Boolean(effectiveSiteId) &&
-    Number.isFinite(Number(amount)) &&
-    Number(amount) > 0;
-
-  const hasChanges = useMemo(() => {
-    if (!isEdit) return true;
-    if (!initialSnapshot) return false;
-    return (
-      title.trim() !== initialSnapshot.title ||
-      amount.trim() !== initialSnapshot.amount ||
-      category !== initialSnapshot.category ||
-      effectiveSiteId !== initialSnapshot.siteId ||
-      vendor.trim() !== initialSnapshot.vendor ||
-      paymentStatus !== initialSnapshot.paymentStatus ||
-      reference.trim() !== initialSnapshot.reference ||
-      formatYmd(expenseDate) !== initialSnapshot.expenseDate ||
-      notes.trim() !== initialSnapshot.notes
-    );
-  }, [
-    isEdit,
-    initialSnapshot,
-    title,
-    amount,
-    category,
-    effectiveSiteId,
-    vendor,
-    paymentStatus,
-    reference,
-    expenseDate,
-    notes,
   ]);
 
   const hasUnsavedChanges = isEdit

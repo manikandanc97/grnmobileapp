@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { getUserDisplayProfile } from '@/lib/accountIdentity';
 import { appDialog } from '@/lib/appDialog';
 import { resetExitAttempt } from '@/lib/doubleBackExit';
+import { normalizeCollapsedText } from '@/lib/formDirtyState';
 import { createMutationAttemptId, toast } from '@/lib/toast';
 import type { QueuedOperation } from '@/services/offlineQueue';
 
@@ -75,7 +76,7 @@ export function useProfileScreen() {
 
   const handleBackToMenu = useCallback(() => {
     if (isSavingName || isDiscarding) return;
-    if (activeView === 'edit' && nameInput.trim() !== displayName) {
+    if (activeView === 'edit' && normalizeCollapsedText(nameInput) !== normalizeCollapsedText(displayName)) {
       appDialog.alert(
         'Discard Changes?',
         'You have unsaved changes. Are you sure you want to go back?',
@@ -102,11 +103,12 @@ export function useProfileScreen() {
 
   const handleSaveName = useCallback(async () => {
     if (savingNameRef.current || isSavingName) return;
-    const fullName = nameInput.trim().replace(/\s+/g, ' ');
+    const fullName = normalizeCollapsedText(nameInput);
     if (!fullName) {
       toast.error('Name required', 'Enter your full name to continue.', undefined, 'profile-name-required');
       return;
     }
+    if (fullName === normalizeCollapsedText(displayName)) return;
 
     savingNameRef.current = true;
     setIsSavingName(true);
@@ -136,7 +138,7 @@ export function useProfileScreen() {
       savingNameRef.current = false;
       if (mountedRef.current) setIsSavingName(false);
     }
-  }, [isSavingName, nameInput]);
+  }, [displayName, isSavingName, nameInput]);
 
   const runManualSync = useCallback(
     async (mode: 'retry' | 'sync') => {

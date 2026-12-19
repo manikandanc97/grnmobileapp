@@ -11,6 +11,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import {
   LaborShiftDraft,
   readLaborShiftDraft,
+  readLumpSumEntries,
   createLaborDraft,
   LABOR_TRADES,
   TradeKey,
@@ -29,6 +30,10 @@ import {
   buildCustomWorkDraftFromRecord,
   useCustomWorkState,
 } from '@/hooks/labor/useCustomWorkState';
+import {
+  buildAttendanceSnapshot,
+  isAttendanceRatesValid,
+} from '@/hooks/labor/attendanceFormValidation';
 import { useSiteWageRatesModal } from '@/hooks/labor/useSiteWageRatesModal';
 import { useSiteLabourMutations } from '@/hooks/labor/useSiteLabourMutations';
 
@@ -175,6 +180,38 @@ export function useSiteLabourState({
     setWorkerRates(nextRates);
   }, [labor, cachedRecentRates, selectedDate, showLabourModal, isEditingAttendance]);
 
+  const hasLabourChanges = useMemo(() => {
+    if (!showLabourModal || initialLabourSnapshot === null) return false;
+    return (
+      buildAttendanceSnapshot(
+        workerCounts,
+        workerRates,
+        workerShiftCounts,
+        readLumpSumEntries(labor),
+        customWorkPresets,
+        customWorkCounts,
+        customWorkRates,
+        customWorkShiftCounts,
+      ) !== initialLabourSnapshot
+    );
+  }, [
+    showLabourModal,
+    initialLabourSnapshot,
+    workerCounts,
+    workerRates,
+    workerShiftCounts,
+    labor,
+    customWorkPresets,
+    customWorkCounts,
+    customWorkRates,
+    customWorkShiftCounts,
+  ]);
+
+  const isLabourRatesValid = useMemo(
+    () => isAttendanceRatesValid(workerRates, customWorkRates),
+    [workerRates, customWorkRates],
+  );
+
   const mutations = useSiteLabourMutations({
     siteId,
     labor,
@@ -186,6 +223,8 @@ export function useSiteLabourState({
     customWorkCounts,
     customWorkRates,
     customWorkShiftCounts,
+    hasLabourChanges,
+    isLabourRatesValid,
     persistCustomWorkRates,
     setCachedRecentRates,
     setIsEditingAttendance,
@@ -238,14 +277,16 @@ export function useSiteLabourState({
     setWorkerShiftCounts(initialExtras);
     setWorkerRates(nextRates);
     setInitialLabourSnapshot(
-      JSON.stringify({
-        counts: nextCounts,
-        rates: nextRates,
-        extras: initialExtras,
-        customCounts: customDraft.counts,
-        customRates: customDraft.rates,
-        customExtras: customDraft.extras,
-      }),
+      buildAttendanceSnapshot(
+        nextCounts,
+        nextRates,
+        initialExtras,
+        readLumpSumEntries(labor),
+        customWorkPresets,
+        customDraft.counts,
+        customDraft.rates,
+        customDraft.extras,
+      ),
     );
     setRateEditorRoleKey(null);
     if (targetRoleKey === 'custom') {
@@ -259,29 +300,6 @@ export function useSiteLabourState({
     setModalShift('1');
     setShowLabourModal(true);
   };
-
-  const hasLabourChanges = useMemo(() => {
-    if (!showLabourModal || initialLabourSnapshot === null) return false;
-    return (
-      JSON.stringify({
-        counts: workerCounts,
-        rates: workerRates,
-        extras: workerShiftCounts,
-        customCounts: customWorkCounts,
-        customRates: customWorkRates,
-        customExtras: customWorkShiftCounts,
-      }) !== initialLabourSnapshot
-    );
-  }, [
-    showLabourModal,
-    initialLabourSnapshot,
-    workerCounts,
-    workerRates,
-    workerShiftCounts,
-    customWorkCounts,
-    customWorkRates,
-    customWorkShiftCounts,
-  ]);
 
   const handleCloseLabourModal = () => {
     if (mutations.isSavingAttendance) return;
@@ -404,6 +422,7 @@ export function useSiteLabourState({
     hasRatesChanges: ratesModal.hasRatesChanges,
     isRatesValid: ratesModal.isRatesValid,
     hasLabourChanges,
+    isLabourRatesValid,
     cachedRecentRates,
     showLabourModal,
     roleToDelete: mutations.roleToDelete,

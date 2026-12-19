@@ -4,6 +4,7 @@ import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 import { appDialog } from '@/lib/appDialog';
 import { formatIndianNumberInput, stripIndianNumberFormatting } from '@/lib/finance';
+import { normalizeFormText, normalizeNumericInput } from '@/lib/formDirtyState';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { SiteStatus, SiteType } from '@/types/dashboard';
 import { normalizeSiteStatus } from '@/lib/siteStatus';
@@ -109,7 +110,7 @@ export function useSiteForm({
             : '',
           budget:
             initialData.budget != null
-              ? stripIndianNumberFormatting(String(initialData.budget))
+              ? normalizeNumericInput(stripIndianNumberFormatting(String(initialData.budget)))
               : '',
         }
       : null,
@@ -160,13 +161,13 @@ export function useSiteForm({
           setBudget(loadedBudget);
           setExistingCoverPath(data.cover_image_path ?? null);
           setInitialSnapshot({
-            name: data.name.trim(),
-            location: data.location.trim(),
+            name: normalizeFormText(data.name),
+            location: normalizeFormText(data.location),
             projectType: data.type as SiteType,
             projectStatus: normalizeSiteStatus(data.status),
             startDate: loadedStart,
             expectedCompletion: loadedExpected,
-            budget: stripIndianNumberFormatting(loadedBudget),
+            budget: normalizeNumericInput(stripIndianNumberFormatting(loadedBudget)),
           });
         }
       } catch (err) {
@@ -214,8 +215,48 @@ export function useSiteForm({
     return Object.keys(newErrors).length === 0;
   }, [budget, name, location, isEdit, startDate]);
 
+  const rawBudgetForValidity = stripIndianNumberFormatting(budget);
+  const parsedBudgetForValidity = Number(rawBudgetForValidity);
+  const isFormValid =
+    name.trim().length > 0 &&
+    location.trim().length > 0 &&
+    rawBudgetForValidity.length > 0 &&
+    Number.isFinite(parsedBudgetForValidity) &&
+    parsedBudgetForValidity > 0 &&
+    (isEdit || startDate.trim().length > 0);
+
+  const hasChanges = useMemo(() => {
+    if (!isEdit) return true;
+    if (!initialSnapshot) return false;
+    return (
+      normalizeFormText(name) !== initialSnapshot.name ||
+      normalizeFormText(location) !== initialSnapshot.location ||
+      projectType !== initialSnapshot.projectType ||
+      projectStatus !== initialSnapshot.projectStatus ||
+      normalizeFormText(startDate) !== initialSnapshot.startDate ||
+      normalizeFormText(expectedCompletion) !== initialSnapshot.expectedCompletion ||
+      normalizeNumericInput(stripIndianNumberFormatting(budget)) !== initialSnapshot.budget ||
+      Boolean(pendingLocalUri) ||
+      removeRequested
+    );
+  }, [
+    isEdit,
+    initialSnapshot,
+    name,
+    location,
+    projectType,
+    projectStatus,
+    startDate,
+    expectedCompletion,
+    budget,
+    pendingLocalUri,
+    removeRequested,
+  ]);
+
   const handleSubmit = useCallback(async () => {
-    if (submittingRef.current || isSubmitting || (!isEdit && submittedCreateRef.current) || !validate()) return;
+    if (submittingRef.current || isSubmitting || (!isEdit && submittedCreateRef.current)) return;
+    if (isEdit && !hasChanges) return;
+    if (!validate()) return;
 
     submittingRef.current = true;
     setIsSubmitting(true);
@@ -325,6 +366,22 @@ export function useSiteForm({
 
       if (!isMountedRef.current) return;
       Keyboard.dismiss();
+      if (isEdit) {
+        setInitialSnapshot({
+          name: siteName,
+          location: location.trim(),
+          projectType,
+          projectStatus,
+          startDate: startDate.trim(),
+          expectedCompletion: expectedCompletion.trim(),
+          budget: normalizeNumericInput(rawBudget),
+        });
+        setPendingLocalUri(null);
+        setRemoveRequested(false);
+        if (result.cover_image_path !== undefined) {
+          setExistingCoverPath(result.cover_image_path ?? null);
+        }
+      }
       submittingRef.current = false;
       setIsSubmitting(false);
       setSavedLocally(offlineQueue.consumeEnqueuedOffline(result.id) || isOffline);
@@ -347,6 +404,7 @@ export function useSiteForm({
   }, [
     isSubmitting,
     isEdit,
+    hasChanges,
     validate,
     name,
     budget,
@@ -367,40 +425,6 @@ export function useSiteForm({
   useEffect(() => {
     handleSubmitRef.current = handleSubmit;
   }, [handleSubmit]);
-
-  const isFormValid =
-    name.trim().length > 0 &&
-    location.trim().length > 0 &&
-    stripIndianNumberFormatting(budget).length > 0 &&
-    (isEdit || startDate.trim().length > 0);
-
-  const hasChanges = useMemo(() => {
-    if (!isEdit) return true;
-    if (!initialSnapshot) return false;
-    return (
-      name.trim() !== initialSnapshot.name ||
-      location.trim() !== initialSnapshot.location ||
-      projectType !== initialSnapshot.projectType ||
-      projectStatus !== initialSnapshot.projectStatus ||
-      startDate !== initialSnapshot.startDate ||
-      expectedCompletion !== initialSnapshot.expectedCompletion ||
-      stripIndianNumberFormatting(budget) !== initialSnapshot.budget ||
-      Boolean(pendingLocalUri) ||
-      removeRequested
-    );
-  }, [
-    isEdit,
-    initialSnapshot,
-    name,
-    location,
-    projectType,
-    projectStatus,
-    startDate,
-    expectedCompletion,
-    budget,
-    pendingLocalUri,
-    removeRequested,
-  ]);
 
   const hasUnsavedChanges = isEdit
     ? hasChanges

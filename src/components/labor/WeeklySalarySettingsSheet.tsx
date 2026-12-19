@@ -5,6 +5,7 @@ import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/primitives/text';
 import { IconSizes } from '@/constants/theme';
+import { getWeeklySalarySettingsState } from '@/lib/formDirtyState';
 import { WEEKDAYS } from '@/lib/weeklySalaryCalculations';
 import type { SalaryWeekPreset } from '@/types/database';
 import { cn } from '@/lib/utils';
@@ -70,6 +71,17 @@ function SettingsSheetContent({
   const [startWeekday, setStartWeekday] = useState<number>(initialStartWeekday);
   const [endWeekday, setEndWeekday] = useState<number>(initialEndWeekday);
 
+  const { hasChanges, isSubmitDisabled } = getWeeklySalarySettingsState({
+    initialPreset,
+    initialStartWeekday,
+    initialEndWeekday,
+    preset,
+    startWeekday,
+    endWeekday,
+    saving,
+  });
+  const showMutedDisabled = isSubmitDisabled && !saving;
+
   const footer = (
     <View className="flex-row gap-smd">
       <Button
@@ -81,18 +93,30 @@ function SettingsSheetContent({
         className="flex-1"
       />
       <Button
-        title={saving ? 'Saving...' : 'Save Settings'}
+        title="Save Settings"
         loading={saving}
-        disabled={saving}
-        icon={<AppIcon name="save" size={IconSizes.sm} tone="onPrimary" />}
-        onPress={() =>
+        loadingText="Saving..."
+        disabled={isSubmitDisabled}
+        icon={
+          <AppIcon
+            name="save"
+            size={IconSizes.sm}
+            tone={showMutedDisabled ? 'muted' : 'onPrimary'}
+          />
+        }
+        onPress={() => {
+          if (isSubmitDisabled) return;
           onSave({
             weekPreset: preset,
             startWeekday,
             endWeekday,
-          })
-        }
-        className="flex-1"
+          });
+        }}
+        className={cn(
+          'flex-1',
+          showMutedDisabled && 'bg-surface-muted border border-border opacity-100',
+        )}
+        textClassName={showMutedDisabled ? 'text-muted' : undefined}
       />
     </View>
   );
@@ -107,6 +131,7 @@ function SettingsSheetContent({
       closeAccessibilityLabel="Close weekly salary settings"
       dismissible={!saving}
       dismissOnBackdropPress={!saving}
+      confirmOnDismiss={hasChanges}
       footer={footer}
       scrollable
       keyboardAware={false}

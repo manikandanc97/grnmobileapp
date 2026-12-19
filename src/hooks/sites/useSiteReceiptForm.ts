@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard } from 'react-native';
 import { appDialog } from '@/lib/appDialog';
 import { parseSafeDate } from '@/lib/dateUtils';
+import { normalizeFormText, normalizeNumericInput } from '@/lib/formDirtyState';
 import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
 import {
   buildSitePaymentInput,
@@ -57,8 +58,8 @@ export function useSiteReceiptForm({
   const [receivedFrom, setReceivedFrom] = useState('');
   const [notes, setNotes] = useState('');
 
-  const [initialSnapshot, setInitialSnapshot] = useState<SitePaymentFormState>(() =>
-    createDefaultSnapshot(effectiveSiteId),
+  const [initialSnapshot, setInitialSnapshot] = useState<SitePaymentFormState | null>(() =>
+    isEdit ? null : createDefaultSnapshot(effectiveSiteId),
   );
   const [isLoadingInitial, setIsLoadingInitial] = useState(isEdit);
   const [notFound, setNotFound] = useState(false);
@@ -93,10 +94,19 @@ export function useSiteReceiptForm({
     [effectiveSiteId, receiptDate, description, amount, receivedFrom, notes],
   );
 
-  const hasUnsavedChanges = useMemo(() => {
-    if (isLoadingInitial || notFound) return false;
-    return JSON.stringify(currentFormState) !== JSON.stringify(initialSnapshot);
+  const hasChangesFromSnapshot = useMemo(() => {
+    if (isLoadingInitial || notFound || !initialSnapshot) return false;
+    return (
+      currentFormState.date !== initialSnapshot.date ||
+      normalizeFormText(currentFormState.description) !== normalizeFormText(initialSnapshot.description) ||
+      normalizeNumericInput(currentFormState.amount) !== normalizeNumericInput(initialSnapshot.amount) ||
+      normalizeFormText(currentFormState.partyName) !== normalizeFormText(initialSnapshot.partyName) ||
+      normalizeFormText(currentFormState.notes) !== normalizeFormText(initialSnapshot.notes)
+    );
   }, [currentFormState, initialSnapshot, isLoadingInitial, notFound]);
+
+  const hasChanges = isEdit ? hasChangesFromSnapshot : true;
+  const hasUnsavedChanges = hasChangesFromSnapshot;
 
   const canSave = useMemo(
     () => validateSitePaymentForm(currentFormState).valid,
@@ -137,10 +147,10 @@ export function useSiteReceiptForm({
           siteId: existing.site_id,
           entryKind: 'payment_in',
           date: loadedDateStr,
-          description: existing.title,
-          amount: loadedAmount,
-          partyName: loadedParty,
-          notes: loadedNotes,
+          description: normalizeFormText(existing.title),
+          amount: normalizeNumericInput(loadedAmount),
+          partyName: normalizeFormText(loadedParty),
+          notes: normalizeFormText(loadedNotes),
         });
       } catch (err: unknown) {
         if (isCancelled?.()) return;
@@ -159,8 +169,12 @@ export function useSiteReceiptForm({
     pendingCreateIdRef.current = null;
     if (!isEdit || !entryId) return;
     let active = true;
-    getExpenseById(entryId)
-      .then((existing) => {
+    (async () => {
+      setIsLoadingInitial(true);
+      setNotFound(false);
+      setInitialSnapshot(null);
+      try {
+        const existing = await getExpenseById(entryId);
         if (!active) return;
         if (!existing || existing.entry_kind !== 'payment_in') {
           setNotFound(true);
@@ -185,22 +199,21 @@ export function useSiteReceiptForm({
           siteId: existing.site_id,
           entryKind: 'payment_in',
           date: loadedDateStr,
-          description: existing.title,
-          amount: loadedAmount,
-          partyName: loadedParty,
-          notes: loadedNotes,
+          description: normalizeFormText(existing.title),
+          amount: normalizeNumericInput(loadedAmount),
+          partyName: normalizeFormText(loadedParty),
+          notes: normalizeFormText(loadedNotes),
         });
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (!active) return;
         setErrorKind('load');
         setErrorDialogMessage(
           err instanceof Error ? err.message : 'Failed to load receipt details.',
         );
-      })
-      .finally(() => {
+      } finally {
         if (active) setIsLoadingInitial(false);
-      });
+      }
+    })();
     return () => {
       active = false;
     };
@@ -236,7 +249,8 @@ export function useSiteReceiptForm({
   }, [saving, hasUnsavedChanges, onClose]);
 
   const handleSave = useCallback(async () => {
-    if (savingRef.current) return;
+    if (savingRef.current || saving) return;
+    if (isEdit && !hasChanges) return;
 
     const validation = validateSitePaymentForm(currentFormState);
     if (!validation.valid || validation.computedAmount === null) {
@@ -256,6 +270,15 @@ export function useSiteReceiptForm({
       if (isEdit && entryId) {
         await assertEditableSiteAccountTarget(entryId);
         savedItem = await updateSiteAccountEntry(entryId, payload);
+        setInitialSnapshot({
+          siteId: currentFormState.siteId,
+          entryKind: 'payment_in',
+          date: currentFormState.date,
+          description: normalizeFormText(currentFormState.description),
+          amount: normalizeNumericInput(currentFormState.amount),
+          partyName: normalizeFormText(currentFormState.partyName),
+          notes: normalizeFormText(currentFormState.notes),
+        });
         toast.success('Receipt Updated', `${payload.description} has been updated.`);
       } else {
         const clientId = pendingCreateIdRef.current ?? generateUUID();
@@ -296,7 +319,7 @@ export function useSiteReceiptForm({
       savingRef.current = false;
       setSaving(false);
     }
-  }, [currentFormState, isEdit, entryId, isOffline, suggestions, onSaved, onClose]);
+  }, [currentFormState, saving, isEdit, hasChanges, entryId, isOffline, suggestions, onSaved, onClose]);
 
   return {
     isEdit,
@@ -321,7 +344,7 @@ export function useSiteReceiptForm({
     dismissErrorDialog: () => setErrorDialogMessage(null),
     hasUnsavedChanges,
     hasOptionalValues: Boolean(receivedFrom.trim() || notes.trim()),
-    isSubmitDisabled: !canSave || saving,
+    isSubmitDisabled: !canSave || !hasChanges || saving || isLoadingInitial || (isEdit && notFound),
     suggestionsLoading: suggestions.loading,
     searchingField: suggestions.searchingField,
     descriptionSuggestions,

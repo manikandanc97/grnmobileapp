@@ -139,12 +139,12 @@ function SiteQuickExpenseModalContent({
               ref={scrollViewRef}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
+              keyboardDismissMode="none"
               nestedScrollEnabled
               onScroll={(e) => {
                 scrollYRef.current = e.nativeEvent.contentOffset.y;
               }}
-              className="max-h-110 pt-xs"
+              className="flex-initial pt-xs"
               contentContainerStyle={{
                 gap: Spacing.smd,
                 paddingBottom: isKeyboardVisible ? Spacing.xl : Spacing.sm,

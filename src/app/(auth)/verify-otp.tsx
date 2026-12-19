@@ -69,7 +69,7 @@ export default function VerifyOtpScreen() {
       <ScreenWrapper className="flex-1">
         <KeyboardAvoidingView
           className="flex-1"
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <ScrollView
             contentContainerStyle={{
@@ -80,6 +80,7 @@ export default function VerifyOtpScreen() {
             }}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="none"
             automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           >
             <BrandMark size={56} />

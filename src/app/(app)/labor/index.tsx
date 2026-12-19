@@ -146,13 +146,14 @@ export default function LabourAttendanceScreen() {
       ) : (
         <KeyboardAvoidingView
           style={{ flex: 1 }}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <ScrollView
             style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
-            automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+            keyboardDismissMode="none"
+            automaticallyAdjustKeyboardInsets={false}
           >
           {form.currentTradeConfig.supportsLumpSum && (
             <LabourModeToggle
@@ -285,17 +286,16 @@ export default function LabourAttendanceScreen() {
             <Text style={styles.tradeSummaryValue}>{formatCurrency(form.currentTradeCost)}</Text>
           </View>
           </ScrollView>
+          <LabourDailyFooter
+            totalAllWorkers={form.totalAllWorkers}
+            totalAllCost={form.totalAllCost}
+            saving={form.saving}
+            disabled={!form.selectedSiteId || !form.hasChanges || !form.isValid}
+            onReset={form.handleReset}
+            onSave={form.handleSave}
+          />
         </KeyboardAvoidingView>
       )}
-
-      <LabourDailyFooter
-        totalAllWorkers={form.totalAllWorkers}
-        totalAllCost={form.totalAllCost}
-        saving={form.saving}
-        disabled={!form.selectedSiteId || !form.hasChanges}
-        onReset={form.handleReset}
-        onSave={form.handleSave}
-      />
 
       <LabourDatePickerModal
         visible={showDatePicker}

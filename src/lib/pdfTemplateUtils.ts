@@ -1,3 +1,5 @@
+import { BrandColors } from '@/constants/tokens';
+
 export function escapeHtml(str: string): string {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -98,6 +100,8 @@ export function buildSharedReportPdfHeaderHtml(options: SharedReportPdfHeaderOpt
     }
   }
 
+  const normalizedSubtitle = reportTitle.trim().replace(/^GRN\s+/i, '') || 'Reports';
+
   const logoHtml = logoSrc
     ? `<img class="logo" src="${escapeHtml(logoSrc)}" alt="GRN Construction" />`
     : '';
@@ -106,8 +110,8 @@ export function buildSharedReportPdfHeaderHtml(options: SharedReportPdfHeaderOpt
       <div class="brand-row">
         ${logoHtml}
         <div>
-          <div class="brand-name">GRN Construction</div>
-          <div class="report-subtitle">${escapeHtml(reportTitle)}</div>
+          <div class="brand-name"><span class="brand-primary">GRN</span> <span class="brand-secondary">Construction</span></div>
+          <div class="report-subtitle">${escapeHtml(normalizedSubtitle)}</div>
         </div>
       </div>
       <div class="meta-right">
@@ -122,18 +126,18 @@ export function buildSharedReportPdfHeaderHtml(options: SharedReportPdfHeaderOpt
  * primary teal table headers, dark teal headings, gold branding accent, and green/red amount text.
  */
 export const REPORT_PDF_THEME = {
-  pageBg: '#FFFFFF',
-  surfaceTeal: '#E7F0F2',
+  pageBg: BrandColors.surface,
+  surfaceTeal: BrandColors.primaryBg,
   rowStripeTeal: '#F4F8F9',
-  primary: '#0F5D71',
+  primary: BrandColors.primary,
   onPrimary: '#FFFFFF',
-  headingDarkTeal: '#173C43',
-  textSecondary: '#607376',
-  brandGold: '#CB863F',
-  border: '#DFE7E3',
-  borderStrong: '#BBCDC8',
-  amountIn: '#247252',
-  amountOut: '#B8413D',
+  headingDarkTeal: BrandColors.text,
+  textSecondary: BrandColors.textSecondary,
+  brandGold: BrandColors.accent,
+  border: BrandColors.border,
+  borderStrong: BrandColors.borderStrong,
+  amountIn: BrandColors.success,
+  amountOut: BrandColors.error,
 } as const;
 
 /**
@@ -199,13 +203,19 @@ export function getSharedReportPdfStyles(): string {
       .brand-name {
         font-size: 16px;
         font-weight: 800;
-        color: ${t.headingDarkTeal};
+        color: ${t.primary};
         margin: 0;
         letter-spacing: -0.2px;
       }
+      .brand-primary {
+        color: ${t.primary};
+      }
+      .brand-secondary {
+        color: ${t.brandGold};
+      }
       .report-subtitle {
         font-size: 11px;
-        color: ${t.brandGold};
+        color: ${t.primary};
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.6px;

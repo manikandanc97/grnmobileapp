@@ -174,7 +174,6 @@ export function useOutsideTapDismiss(enabled = true) {
     const start = touchStartRef.current;
     touchStartRef.current = null;
     if (!start) {
-      inputFocusManager.dismissActiveInput();
       return;
     }
     const dx = Math.abs(e.nativeEvent.pageX - start.x);

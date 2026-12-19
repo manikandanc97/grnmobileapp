@@ -3,6 +3,7 @@ import { Keyboard } from 'react-native';
 import { router, useNavigation, usePathname } from 'expo-router';
 import { safeGoBack, type StackNavigationLike } from '@/lib/navigationHistory';
 import { parseSafeDate } from '@/lib/dateUtils';
+import { normalizeFormText, normalizeNumericInput } from '@/lib/formDirtyState';
 import { LABOR_TRADES } from '@/lib/laborShifts';
 import {
   buildSitePaymentInput,
@@ -173,11 +174,11 @@ export function useSitePaymentForm({
           siteId: data.site_id,
           entryKind: loadedKind,
           date: toLocalYmd(resolvedDate),
-          description: (data.title ?? '').trim(),
-          amount: loadedAmount.trim(),
-          partyName: loadedParty.trim(),
+          description: normalizeFormText(data.title),
+          amount: normalizeNumericInput(loadedAmount),
+          partyName: normalizeFormText(loadedParty),
           workGroup: loadedWorkGroup,
-          notes: loadedNotes.trim(),
+          notes: normalizeFormText(loadedNotes),
         });
       } catch (err) {
         if (!isMounted) return;
@@ -220,11 +221,11 @@ export function useSitePaymentForm({
     return (
       currentFormState.entryKind !== initialSnapshot.entryKind ||
       currentFormState.date !== initialSnapshot.date ||
-      currentFormState.description.trim() !== initialSnapshot.description ||
-      currentFormState.amount.trim() !== initialSnapshot.amount ||
-      currentFormState.partyName.trim() !== initialSnapshot.partyName ||
+      normalizeFormText(currentFormState.description) !== normalizeFormText(initialSnapshot.description) ||
+      normalizeNumericInput(currentFormState.amount) !== normalizeNumericInput(initialSnapshot.amount) ||
+      normalizeFormText(currentFormState.partyName) !== normalizeFormText(initialSnapshot.partyName) ||
       (currentFormState.workGroup ?? 'general') !== (initialSnapshot.workGroup ?? 'general') ||
-      currentFormState.notes.trim() !== initialSnapshot.notes
+      normalizeFormText(currentFormState.notes) !== normalizeFormText(initialSnapshot.notes)
     );
   }, [isEdit, initialSnapshot, currentFormState]);
 
@@ -239,6 +240,7 @@ export function useSitePaymentForm({
 
   const handleSave = useCallback(async () => {
     if (savingRef.current || saving || (!isEdit && submittedCreateRef.current)) return;
+    if (isEdit && !hasChanges) return;
 
     const validation = validateSitePaymentForm(currentFormState);
     if (!validation.valid || validation.computedAmount === null) {
@@ -270,6 +272,18 @@ export function useSitePaymentForm({
       }
 
       Keyboard.dismiss();
+      if (isEdit) {
+        setInitialSnapshot({
+          siteId: currentFormState.siteId,
+          entryKind: currentFormState.entryKind,
+          date: currentFormState.date,
+          description: normalizeFormText(currentFormState.description),
+          amount: normalizeNumericInput(currentFormState.amount),
+          partyName: normalizeFormText(currentFormState.partyName),
+          workGroup: currentFormState.workGroup ?? 'general',
+          notes: normalizeFormText(currentFormState.notes),
+        });
+      }
       void suggestions.recordSavedEntry({
         siteId: payload.siteId,
         description: payload.description,
@@ -294,7 +308,7 @@ export function useSitePaymentForm({
             : 'Failed to save payment.',
       );
     }
-  }, [saving, isEdit, currentFormState, entryId, isOffline, onSuccess, suggestions]);
+  }, [saving, isEdit, hasChanges, currentFormState, entryId, isOffline, onSuccess, suggestions]);
 
   const navigateBack = useCallback(() => {
     safeGoBack(router, pathname, fallbackRoute, navigation as unknown as StackNavigationLike);

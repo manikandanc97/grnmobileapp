@@ -156,7 +156,8 @@ export function SiteDetailsModalsSection({
           modalTotalWorkers={labourState.modalTotalWorkers}
           modalTotalWages={labourState.modalTotalWages}
           isSaving={labourState.isSavingAttendance}
-          isSaveDisabled={!labourState.hasLabourChanges}
+          isSaveDisabled={!labourState.hasLabourChanges || !labourState.isLabourRatesValid}
+          hasUnsavedChanges={labourState.hasLabourChanges}
           onSelectTrade={labourState.setModalTrade}
           onSelectShift={labourState.setModalShift}
           onChangeWorkerCount={labourState.handleChangeWorkerCount}

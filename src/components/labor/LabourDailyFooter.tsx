@@ -4,6 +4,7 @@ import { AppIcon } from '@/components/ui/AppIcon';
 import { Money } from '@/components/ui/Money';
 import { Button } from '@/components/ui/Button';
 import { Colors, IconSizes, Spacing, Typography } from '@/constants/theme';
+import { cn } from '@/lib/utils';
 
 interface LabourDailyFooterProps {
   totalAllWorkers: number;
@@ -22,6 +23,9 @@ export function LabourDailyFooter({
   onReset,
   onSave,
 }: LabourDailyFooterProps) {
+  const isSubmitDisabled = saving || disabled;
+  const showMutedDisabled = isSubmitDisabled && !saving;
+
   return (
     <View style={styles.footer}>
       <View style={styles.footerSummary}>
@@ -47,9 +51,19 @@ export function LabourDailyFooter({
           title={saving ? 'Saving...' : 'Save Attendance'}
           onPress={onSave}
           loading={saving}
-          icon={<AppIcon name="save" size={IconSizes.sm} tone="onPrimary" />}
+          icon={
+            <AppIcon
+              name="save"
+              size={IconSizes.sm}
+              tone={showMutedDisabled ? 'muted' : 'onPrimary'}
+            />
+          }
           style={styles.saveBtn}
-          disabled={saving || disabled}
+          className={cn(
+            showMutedDisabled && 'bg-surface-muted border border-border opacity-100',
+          )}
+          textClassName={showMutedDisabled ? 'text-muted' : undefined}
+          disabled={isSubmitDisabled}
         />
       </View>
     </View>

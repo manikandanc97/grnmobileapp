@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { safePush } from '@/lib/navigationHistory';
@@ -58,12 +58,17 @@ export default function ProfileScreen() {
         onBack={profile.activeView !== 'menu' ? profile.handleBackToMenu : undefined}
       />
 
-      <ScrollView
-        className="flex-1 bg-background"
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerClassName="p-screen-x pb-xl"
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        className="flex-1"
       >
+        <ScrollView
+          className="flex-1 bg-background"
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="none"
+          contentContainerClassName="p-screen-x pb-xl"
+        >
         {profile.activeView === 'menu' && (
           <>
             <View className="flex-row items-center bg-surface rounded-lg border border-border p-md gap-smd mb-md">
@@ -177,7 +182,8 @@ export default function ProfileScreen() {
         )}
 
         {profile.activeView === 'about' && <ProfileAboutView appVersion={appVersion} />}
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       <SignOutConfirmDialog
         visible={profile.showSignOutConfirm}

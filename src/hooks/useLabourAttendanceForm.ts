@@ -36,6 +36,7 @@ import {
 } from '@/hooks/labor/useCustomWorkState';
 import {
   buildAttendanceSnapshot,
+  isAttendanceRatesValid,
   parseWholeInt,
   validateAttendanceForm,
 } from '@/hooks/labor/attendanceFormValidation';
@@ -427,8 +428,15 @@ export function useLabourAttendanceForm({
     }));
   };
 
+  const isValid = useMemo(
+    () =>
+      validateAttendanceForm(rates, lumpSumEntries) === null &&
+      isAttendanceRatesValid(rates, customWorkRates),
+    [rates, lumpSumEntries, customWorkRates],
+  );
+
   const handleSave = async () => {
-    if (savingRef.current || saving || !selectedSiteId) return;
+    if (savingRef.current || saving || !selectedSiteId || !hasChanges) return;
 
     const validationError = validateAttendanceForm(rates, lumpSumEntries);
     if (validationError) {
@@ -455,7 +463,18 @@ export function useLabourAttendanceForm({
       }
       await persistCustomWorkRates(selectedSiteId, startUserId);
       if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
-      setInitialSnapshot(JSON.stringify(payload));
+      setInitialSnapshot(
+        buildAttendanceSnapshot(
+          counts,
+          rates,
+          shiftCounts,
+          lumpSumEntries,
+          customWorkPresets,
+          customWorkCounts,
+          customWorkRates,
+          customWorkShiftCounts,
+        ),
+      );
       const isOfflineSave =
         (labor && offlineQueue.consumeEnqueuedOffline(labor.id)) ||
         offlineQueue.consumeEnqueuedOffline(`${selectedSiteId}_${selectedDate}`) ||
@@ -508,6 +527,7 @@ export function useLabourAttendanceForm({
     handleReset,
     handleSave,
     hasChanges,
+    isValid,
     totalAllWorkers,
     totalAllCost,
     currentTradeConfig,

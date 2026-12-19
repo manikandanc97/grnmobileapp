@@ -1,6 +1,11 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { saveSiteSalarySetting } from '@/services/weeklySalary';
-import { findCurrentWeekInMonthSystem, getPresetWeekConfig } from '@/lib/weeklySalaryCalculations';
+import {
+  findCurrentWeekInMonthSystem,
+  getPresetWeekConfig,
+  validateSalaryWeekConfig,
+} from '@/lib/weeklySalaryCalculations';
+import { areSalaryWeekConfigsEqual } from '@/lib/formDirtyState';
 import type { SalaryWeekPreset, SiteSalarySettingRow } from '@/types/database';
 import { parseAppError } from '@/lib/errorHandler';
 import { toast } from '@/lib/toast';
@@ -57,6 +62,9 @@ export function useWeeklySalarySettings({
     endWeekday: number;
   }) => {
     if (!siteId || savingSetting) return;
+    const normalizedNext = getPresetWeekConfig(next.weekPreset, next.startWeekday, next.endWeekday);
+    if (validateSalaryWeekConfig(normalizedNext) !== null) return;
+    if (areSalaryWeekConfigsEqual(normalizedNext, activeConfig)) return;
     setSavingSetting(true);
     try {
       const saved = await saveSiteSalarySetting({

@@ -38,6 +38,7 @@ interface SiteLabourModalProps {
   modalTotalWages: number;
   isSaving: boolean;
   isSaveDisabled?: boolean;
+  hasUnsavedChanges?: boolean;
   onSelectTrade: (trade: TradeKey | 'custom') => void;
   onSelectShift: (shift: ShiftOptionValue) => void;
   onChangeWorkerCount: (roleKey: string, nextCount: number) => void;
@@ -66,6 +67,7 @@ export function SiteLabourModal({
   modalTotalWages,
   isSaving,
   isSaveDisabled = false,
+  hasUnsavedChanges,
   onSelectTrade,
   onSelectShift,
   onChangeWorkerCount,
@@ -134,14 +136,14 @@ export function SiteLabourModal({
       closeAccessibilityLabel="Close labour attendance modal"
       dismissible={!isSaving}
       dismissOnBackdropPress={!isSaving}
-      confirmOnDismiss={!isSaveDisabled}
+      confirmOnDismiss={hasUnsavedChanges ?? !isSaveDisabled}
       footer={footer}
       maxHeight="88%"
     >
       <BottomSheetScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="always"
-        className="max-h-110 my-sm"
+        className="flex-initial my-sm"
         contentContainerStyle={{ gap: 10, paddingBottom: 8 }}
       >
         <AppTabs

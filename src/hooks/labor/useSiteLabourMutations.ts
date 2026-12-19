@@ -26,6 +26,8 @@ interface UseSiteLabourMutationsParams {
   customWorkCounts: Record<string, string>;
   customWorkRates: Record<string, string>;
   customWorkShiftCounts: LaborShiftDraft;
+  hasLabourChanges?: boolean;
+  isLabourRatesValid?: boolean;
   persistCustomWorkRates: (siteId: string, userId: string | null | undefined) => Promise<void>;
   setCachedRecentRates: (updater: (prev: any) => any) => void;
   setIsEditingAttendance: (editing: boolean) => void;
@@ -50,6 +52,8 @@ export function useSiteLabourMutations({
   customWorkCounts,
   customWorkRates,
   customWorkShiftCounts,
+  hasLabourChanges = true,
+  isLabourRatesValid = true,
   persistCustomWorkRates,
   setCachedRecentRates,
   setIsEditingAttendance,
@@ -119,6 +123,7 @@ export function useSiteLabourMutations({
 
   const handleSaveAttendance = async () => {
     if (!siteId || savingAttendanceRef.current || isSavingAttendance) return;
+    if (!hasLabourChanges || !isLabourRatesValid) return;
     const startUserId = activeUserIdRef.current;
     const attemptId = createMutationAttemptId('labor-save');
     savingAttendanceRef.current = true;

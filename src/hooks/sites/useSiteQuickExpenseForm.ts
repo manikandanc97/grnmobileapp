@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard } from 'react-native';
 import { appDialog } from '@/lib/appDialog';
 import { parseSafeDate } from '@/lib/dateUtils';
+import { normalizeFormText, normalizeNumericInput } from '@/lib/formDirtyState';
 import { LABOR_TRADES, type CustomWorkPreset } from '@/lib/laborShifts';
 import {
   buildQuickExpenseInput,
@@ -115,6 +116,9 @@ export function useSiteQuickExpenseForm({
 
     (async () => {
       try {
+        setIsLoadingInitial(true);
+        setNotFound(false);
+        setInitialSnapshot(null);
         const targetId = assertEditableSiteAccountTarget(entryId);
         const data = await getExpenseById(targetId);
         if (!isMounted) return;
@@ -176,14 +180,14 @@ export function useSiteQuickExpenseForm({
           entryKind: loadedKind,
           workGroup: loadedWorkGroup,
           date: toLocalYmd(resolvedDate),
-          description: (data.title ?? '').trim(),
+          description: normalizeFormText(data.title),
           entryMode: loadedMode,
-          directAmount: loadedDirectAmount.trim(),
-          quantity: loadedQuantity.trim(),
-          unit: loadedUnit.trim(),
-          rate: loadedRate.trim(),
-          supplierName: loadedSupplier.trim(),
-          notes: loadedNotes.trim(),
+          directAmount: normalizeNumericInput(loadedDirectAmount),
+          quantity: normalizeNumericInput(loadedQuantity),
+          unit: normalizeFormText(loadedUnit),
+          rate: normalizeNumericInput(loadedRate),
+          supplierName: normalizeFormText(loadedSupplier),
+          notes: normalizeFormText(loadedNotes),
         });
       } catch (err) {
         if (!isMounted) return;
@@ -273,14 +277,14 @@ export function useSiteQuickExpenseForm({
       currentFormState.date !== initialSnapshot.date ||
       currentFormState.entryKind !== initialSnapshot.entryKind ||
       (currentFormState.workGroup ?? 'general') !== (initialSnapshot.workGroup ?? 'general') ||
-      currentFormState.description.trim() !== initialSnapshot.description ||
+      normalizeFormText(currentFormState.description) !== normalizeFormText(initialSnapshot.description) ||
       currentFormState.entryMode !== initialSnapshot.entryMode ||
-      currentFormState.directAmount.trim() !== initialSnapshot.directAmount ||
-      currentFormState.quantity.trim() !== initialSnapshot.quantity ||
-      currentFormState.unit.trim() !== initialSnapshot.unit ||
-      currentFormState.rate.trim() !== initialSnapshot.rate ||
-      currentFormState.supplierName.trim() !== initialSnapshot.supplierName ||
-      currentFormState.notes.trim() !== initialSnapshot.notes
+      normalizeNumericInput(currentFormState.directAmount) !== normalizeNumericInput(initialSnapshot.directAmount) ||
+      normalizeNumericInput(currentFormState.quantity) !== normalizeNumericInput(initialSnapshot.quantity) ||
+      normalizeFormText(currentFormState.unit) !== normalizeFormText(initialSnapshot.unit) ||
+      normalizeNumericInput(currentFormState.rate) !== normalizeNumericInput(initialSnapshot.rate) ||
+      normalizeFormText(currentFormState.supplierName) !== normalizeFormText(initialSnapshot.supplierName) ||
+      normalizeFormText(currentFormState.notes) !== normalizeFormText(initialSnapshot.notes)
     );
   }, [initialSnapshot, currentFormState]);
 
@@ -360,6 +364,7 @@ export function useSiteQuickExpenseForm({
 
   const handleSave = useCallback(async () => {
     if (savingRef.current || saving || (!isEdit && submittedCreateRef.current)) return;
+    if (isEdit && !hasChanges) return;
 
     const validation = validateQuickExpenseForm(currentFormState);
     if (!validation.valid || validation.computedAmount === null) {
@@ -417,6 +422,22 @@ export function useSiteQuickExpenseForm({
 
       savingRef.current = false;
       setSaving(false);
+      if (isEdit) {
+        setInitialSnapshot({
+          siteId: currentFormState.siteId,
+          entryKind: currentFormState.entryKind,
+          workGroup: currentFormState.workGroup,
+          date: currentFormState.date,
+          description: normalizeFormText(currentFormState.description),
+          entryMode: currentFormState.entryMode,
+          directAmount: normalizeNumericInput(currentFormState.directAmount),
+          quantity: normalizeNumericInput(currentFormState.quantity),
+          unit: normalizeFormText(currentFormState.unit),
+          rate: normalizeNumericInput(currentFormState.rate),
+          supplierName: normalizeFormText(currentFormState.supplierName),
+          notes: normalizeFormText(currentFormState.notes),
+        });
+      }
       onClose();
       await onSaved?.(result);
     } catch (err) {
@@ -431,7 +452,7 @@ export function useSiteQuickExpenseForm({
             : 'Failed to save expense.',
       );
     }
-  }, [saving, isEdit, currentFormState, entryId, isOffline, onClose, onSaved, suggestions]);
+  }, [saving, isEdit, hasChanges, currentFormState, entryId, isOffline, onClose, onSaved, suggestions]);
 
   const isSubmitDisabled =
     !isFormValid ||

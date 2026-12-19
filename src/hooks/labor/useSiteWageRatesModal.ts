@@ -11,6 +11,7 @@ import { networkStatus } from '@/services/networkStatus';
 import { offlineQueue } from '@/services/offlineQueue';
 import { toast, createMutationAttemptId } from '@/lib/toast';
 import { appDialog } from '@/lib/appDialog';
+import { normalizeNumericInput, normalizeStringRecord } from '@/lib/formDirtyState';
 import { SiteLaborDailyRow } from '@/types/database';
 
 interface UseSiteWageRatesModalParams {
@@ -58,19 +59,19 @@ export function useSiteWageRatesModal({
       nextRates[role.key] = String(r);
     });
     setWorkerRates(nextRates);
-    setInitialRatesSnapshot(JSON.stringify(nextRates));
+    setInitialRatesSnapshot(JSON.stringify(normalizeStringRecord(nextRates, normalizeNumericInput)));
     setShowRatesModal(true);
   };
 
   const hasRatesChanges = useMemo(() => {
     if (!showRatesModal || initialRatesSnapshot === null) return false;
-    return JSON.stringify(workerRates) !== initialRatesSnapshot;
+    return JSON.stringify(normalizeStringRecord(workerRates, normalizeNumericInput)) !== initialRatesSnapshot;
   }, [showRatesModal, initialRatesSnapshot, workerRates]);
 
   const isRatesValid = useMemo(() => {
     return DEFAULT_WORKER_ROLES.every((role) => {
       const raw = (workerRates[role.key] ?? '').trim();
-      if (!raw) return false;
+      if (!raw || !/^\d+(\.\d+)?$/.test(raw)) return false;
       const n = Number(raw);
       return Number.isFinite(n) && n >= 0;
     });
@@ -99,6 +100,7 @@ export function useSiteWageRatesModal({
 
   const handleSaveRates = async () => {
     if (!siteId || !siteName || savingRatesRef.current || isSavingRates) return;
+    if (!hasRatesChanges || !isRatesValid) return;
     const startUserId = activeUserIdRef.current;
     const attemptId = createMutationAttemptId('site-rates-save');
     savingRatesRef.current = true;
@@ -159,6 +161,7 @@ export function useSiteWageRatesModal({
         ...siteWagePayload,
         ...(dbColumnPayload.lump_sum_entries ? { lump_sum_entries: dbColumnPayload.lump_sum_entries } : {}),
       }));
+      setInitialRatesSnapshot(JSON.stringify(normalizeStringRecord(workerRates, normalizeNumericInput)));
 
       setShowRatesModal(false);
       const isOfflineSave =

@@ -6,6 +6,7 @@ import {
   buildCustomWorkEntriesFromDraft,
   buildLaborPayload,
 } from '@/lib/laborShifts';
+import { normalizeNumericInput, normalizeStringRecord } from '@/lib/formDirtyState';
 
 export function parseWholeInt(val: string | undefined): number {
   const n = parseInt((val || '').replace(/[^0-9]/g, ''), 10);
@@ -27,15 +28,35 @@ export function buildAttendanceSnapshot(
     return JSON.stringify(buildLaborPayload(counts, rates, shiftCounts, lumpSumEntries, customEntries));
   } catch {
     return JSON.stringify({
-      c: counts,
-      r: rates,
+      c: normalizeStringRecord(counts, normalizeNumericInput),
+      r: normalizeStringRecord(rates, normalizeNumericInput),
       sc: shiftCounts,
       ls: lumpSumEntries,
-      cwCounts,
-      cwRates,
+      cwCounts: normalizeStringRecord(cwCounts, normalizeNumericInput),
+      cwRates: normalizeStringRecord(cwRates, normalizeNumericInput),
       cwExtras,
     });
   }
+}
+
+export function isAttendanceRatesValid(
+  rates: Record<string, string>,
+  customWorkRates: Record<string, string> = {},
+): boolean {
+  for (const role of WORKER_ROLES) {
+    const rawRate = (rates[role.key] ?? '').trim();
+    if (!rawRate || !/^\d+(\.\d+)?$/.test(rawRate)) return false;
+    const numRate = Number(rawRate);
+    if (!Number.isFinite(numRate) || numRate < 0) return false;
+  }
+  for (const rawRate of Object.values(customWorkRates)) {
+    const trimmed = (rawRate ?? '').trim();
+    if (!trimmed) continue;
+    if (!/^\d+(\.\d+)?$/.test(trimmed)) return false;
+    const numRate = Number(trimmed);
+    if (!Number.isFinite(numRate) || numRate < 0) return false;
+  }
+  return true;
 }
 
 export function validateAttendanceForm(

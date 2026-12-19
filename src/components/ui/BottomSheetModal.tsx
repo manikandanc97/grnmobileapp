@@ -4,8 +4,10 @@ import React, {
   useEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   LayoutChangeEvent,
   Modal,
@@ -119,21 +121,60 @@ export function BottomSheetModal({
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
-  const bottomInset = Math.max(insets.bottom, Spacing.md);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [modalContainerHeight, setModalContainerHeight] = useState(0);
+
+  useEffect(() => {
+    if (!visible || !keyboardAware) {
+      return;
+    }
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        setKeyboardHeight(Math.max(0, e.endCoordinates?.height ?? 0));
+      },
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => {
+        setKeyboardHeight(0);
+      },
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [visible, keyboardAware]);
+
+  const activeKeyboardHeight = visible && keyboardAware ? keyboardHeight : 0;
+  const isKeyboardVisible = activeKeyboardHeight > 0;
+  const androidModalAlreadyResized =
+    Platform.OS === 'android' &&
+    isKeyboardVisible &&
+    modalContainerHeight > 0 &&
+    modalContainerHeight <= windowHeight - activeKeyboardHeight + 24;
+  const androidKeyboardPadding =
+    Platform.OS === 'android' && isKeyboardVisible && !androidModalAlreadyResized
+      ? activeKeyboardHeight
+      : 0;
+  const availableViewportHeight =
+    Platform.OS === 'android' && androidModalAlreadyResized
+      ? modalContainerHeight
+      : Math.max(240, windowHeight - activeKeyboardHeight);
+
+  const bottomInset = isKeyboardVisible ? Spacing.smd : Math.max(insets.bottom, Spacing.md);
   const resolvedMaxHeight = useMemo(() => {
+    const safeCeiling = Math.max(240, availableViewportHeight - insets.top - Spacing.md);
     if (typeof maxHeight === 'number') {
-      return Math.min(maxHeight, Math.max(240, windowHeight - insets.top - Spacing.md));
+      return Math.min(maxHeight, safeCeiling);
     }
     const pct = parseFloat(maxHeight);
     if (Number.isFinite(pct)) {
       const ratio = Math.min(0.92, Math.max(0.3, pct / 100));
-      return Math.min(
-        Math.round(windowHeight * ratio),
-        Math.max(240, windowHeight - insets.top - Spacing.md),
-      );
+      return Math.min(Math.round(windowHeight * ratio), safeCeiling);
     }
-    return Math.round(windowHeight * 0.88);
-  }, [maxHeight, windowHeight, insets.top]);
+    return Math.min(Math.round(windowHeight * 0.88), safeCeiling);
+  }, [maxHeight, windowHeight, availableViewportHeight, insets.top]);
 
   const translateY = useSharedValue<number>(SheetMotionTokens.initialOffsetPx);
   const backdropProgress = useSharedValue<number>(0);
@@ -416,7 +457,7 @@ export function BottomSheetModal({
       scrollEventThrottle={16}
       onScroll={handleBuiltInScroll}
       keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
+      keyboardDismissMode="none"
       className="shrink min-h-0"
       style={{ flexGrow: 0, flexShrink: 1 }}
       contentContainerClassName={cn('pb-md', scrollContentClassName)}
@@ -427,9 +468,18 @@ export function BottomSheetModal({
     children
   );
 
+  const handleModalContainerLayout = useCallback((event: LayoutChangeEvent) => {
+    const h = event.nativeEvent.layout.height;
+    if (h > 0) {
+      setModalContainerHeight(h);
+    }
+  }, []);
+
   const sheetTree = (
     <View
+      onLayout={handleModalContainerLayout}
       className="flex-1 justify-end items-center"
+      style={androidKeyboardPadding > 0 ? { paddingBottom: androidKeyboardPadding } : undefined}
       accessibilityViewIsModal
       aria-modal={true}
     >
@@ -475,7 +525,7 @@ export function BottomSheetModal({
           panHandlers={headerPanResponder.panHandlers}
         />
 
-        <View collapsable={false} className="shrink min-h-0" {...bodyPanResponder.panHandlers}>
+        <View collapsable={false} className="shrink min-h-0 flex-initial" {...bodyPanResponder.panHandlers}>
           <BottomSheetScrollContext.Provider value={scrollContextValue}>
             {bodyContent}
           </BottomSheetScrollContext.Provider>
@@ -505,7 +555,7 @@ export function BottomSheetModal({
       >
         {keyboardAware ? (
           <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             className="flex-1"
           >
             {sheetTree}

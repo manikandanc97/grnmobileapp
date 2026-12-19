@@ -148,8 +148,7 @@ export default function LoginScreen() {
       <ScreenWrapper className="flex-1">
         <KeyboardAvoidingView
           className="flex-1"
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 24}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <ScrollView
             contentContainerStyle={{
@@ -162,6 +161,7 @@ export default function LoginScreen() {
             showsVerticalScrollIndicator={false}
             bounces={false}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="none"
             automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           >
             <AuthHeader

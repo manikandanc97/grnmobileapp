@@ -84,7 +84,7 @@ export function SiteRatesModal({
       <BottomSheetScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        className="max-h-110 pt-xs"
+        className="flex-initial pt-xs"
       >
         {DEFAULT_WORKER_ROLES.map((role) => (
           <FormField

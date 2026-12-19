@@ -97,7 +97,7 @@ export function buildSmartSearchPdfHtml(
   const headerHtml =
     typeof buildSharedReportPdfHeaderHtml === 'function'
       ? buildSharedReportPdfHeaderHtml({
-          reportTitle: 'GRN Reports',
+          reportTitle: 'Reports',
           logoSrc: GRN_LOGO_BASE64,
           generatedAtLabel: meta.generatedAtLabel,
           recordCount: result.matchingCount,

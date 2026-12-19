@@ -50,7 +50,7 @@ export interface KeyboardAwareFormProps extends Omit<ScrollViewProps, 'children'
 export function KeyboardAwareForm({
   children,
   bottomBar,
-  hideBottomBarOnKeyboard = true,
+  hideBottomBarOnKeyboard = false,
   headerHeight = 64,
   extraKeyboardSpace = 80,
   containerStyle,
@@ -97,7 +97,7 @@ export function KeyboardAwareForm({
               ? windowHeight - keyboardHeightRef.current
               : windowHeight;
           const effectiveVisibleBottom = Math.min(svY + svH, kbTop);
-          const margin = Spacing.md;
+          const margin = Spacing.xl;
 
           if (fY + fH > effectiveVisibleBottom - margin) {
             const delta = fY + fH - (effectiveVisibleBottom - margin);
@@ -185,13 +185,13 @@ export function KeyboardAwareForm({
     ? Spacing.xl
     : Math.max(bottomInset, Spacing.md) +
       Spacing.xl +
-      (isKeyboardVisible ? Math.max(extraKeyboardSpace, 140) : 0);
+      (isKeyboardVisible ? Math.max(extraKeyboardSpace, 96) : 0);
 
   return (
     <FormContext.Provider value={contextValue}>
       <KeyboardAvoidingView
         style={[styles.container, containerStyle]}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + headerHeight : 0}
       >
         <View
@@ -209,14 +209,14 @@ export function KeyboardAwareForm({
               { paddingBottom: dynamicBottomPadding },
             ]}
             keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
+            keyboardDismissMode="none"
             nestedScrollEnabled
             scrollEventThrottle={16}
             onScroll={(e) => {
               scrollYRef.current = e.nativeEvent.contentOffset.y;
               onScroll?.(e);
             }}
-            automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+            automaticallyAdjustKeyboardInsets={false}
             showsVerticalScrollIndicator={false}
             {...scrollViewProps}
           >
