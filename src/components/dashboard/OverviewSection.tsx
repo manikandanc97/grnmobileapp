@@ -13,7 +13,7 @@ import {
   computeSiteStatusCounts,
 } from '@/services/dashboard';
 import { SiteRow } from '@/types/database';
-import { formatCurrency } from '@/lib/finance';
+import { formatCompactCurrency, formatCurrency } from '@/lib/finance';
 import { DonutChart, DonutChartSlice } from '@/components/ui/DonutChart';
 import { getSiteStatusColor } from '@/lib/siteStatus';
 import { useTheme } from '@/hooks/use-theme';
@@ -110,9 +110,9 @@ export function OverviewSection({
     }
     if (remainingBudget !== null) {
       if (isOverBudget) {
-        const overText = `Over by ${formatCurrency(Math.abs(remainingBudget))}`;
+        const overText = `Over by ${formatCompactCurrency(Math.abs(remainingBudget))}`;
         return {
-          value: formatCurrency(remainingBudget),
+          value: formatCompactCurrency(remainingBudget),
           sub:
             unbudgetedCount > 0
               ? `${overText} • ${unbudgetedCount} unbudgeted`
@@ -122,11 +122,11 @@ export function OverviewSection({
         };
       }
       return {
-        value: formatCurrency(remainingBudget),
+        value: formatCompactCurrency(remainingBudget),
         sub:
           unbudgetedCount > 0
             ? `${unbudgetedCount} site${unbudgetedCount === 1 ? '' : 's'} unbudgeted`
-            : 'Available balance',
+            : 'Budget left',
         isError: false,
         isMuted: false,
       };
@@ -232,7 +232,7 @@ export function OverviewSection({
           adjustsFontSizeToFit
           minimumFontScale={0.65}
         >
-          {metricsData ? formatCurrency(totalBudget) : '—'}
+          {metricsData ? formatCompactCurrency(totalBudget) : '—'}
         </Text>
 
         <View className="gap-1.5 mt-0.5">
@@ -273,7 +273,7 @@ export function OverviewSection({
             adjustsFontSizeToFit
             minimumFontScale={0.65}
           >
-            {metricsData ? formatCurrency(totalExpense) : '—'}
+            {metricsData ? formatCompactCurrency(totalExpense) : '—'}
           </Text>
           <Text className="text-caption text-foreground-secondary" numberOfLines={1}>
             Lifetime site cost

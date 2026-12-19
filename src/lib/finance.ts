@@ -61,6 +61,39 @@ export const formatCurrency = (amount: number | null | undefined): string => {
   return inrFormatter.format(roundCurrency(amount));
 };
 
+const compactDecimalFormatter = new Intl.NumberFormat('en-IN', {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
+/**
+ * Formats an INR amount in compact Indian notation for summary cards:
+ * - Below ₹1 lakh: exact format (e.g., ₹85,000)
+ * - ₹1 lakh to below ₹1 crore: ₹1.25 L
+ * - ₹1 crore and above: ₹3.46 Cr
+ * Uses up to 2 decimal places, strips trailing zeros, and handles rounding boundaries.
+ */
+export const formatCompactCurrency = (amount: number | null | undefined): string => {
+  if (amount == null || !Number.isFinite(amount)) return '₹0';
+  const rounded = roundCurrency(amount);
+  if (rounded === 0) return '₹0';
+
+  const sign = rounded < 0 ? '-' : '';
+  const abs = Math.abs(rounded);
+
+  if (abs < 100_000) {
+    return `${sign}${inrFormatter.format(abs)}`;
+  }
+
+  const roundedLakhs = Math.round((abs / 100_000) * 100) / 100;
+  if (abs >= 10_000_000 || roundedLakhs >= 100) {
+    const roundedCrores = Math.round((abs / 10_000_000) * 100) / 100;
+    return `${sign}₹${compactDecimalFormatter.format(roundedCrores)} Cr`;
+  }
+
+  return `${sign}₹${compactDecimalFormatter.format(roundedLakhs)} L`;
+};
+
 /**
  * Strips Indian grouping commas and whitespace from a formatted numeric input string.
  */
