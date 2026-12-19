@@ -153,7 +153,11 @@ export function DonutChart({
 
       {/* Legend */}
       {showLegend && (
-        <View className={`flex-1 ml-lg justify-center ${compactLegend ? 'gap-1.5' : 'gap-2.5'}`}>
+        <View
+          className={`flex-1 ml-lg justify-center ${
+            onSlicePress ? 'gap-0' : compactLegend ? 'gap-1.5' : 'gap-2.5'
+          }`}
+        >
           {data.map((item, index) => {
             const pct =
               computedTotal > 0
@@ -193,8 +197,8 @@ export function DonutChart({
                   onPress={() => onSlicePress(item)}
                   className={
                     compactLegend
-                      ? 'flex-row items-center py-0.5 active:opacity-pressed'
-                      : 'flex-row items-center py-xs px-1.5 -mx-1.5 rounded-sm active:bg-surface-muted'
+                      ? 'flex-row items-center min-h-touch-min py-xs active:opacity-pressed'
+                      : 'flex-row items-center min-h-touch-min py-xs px-1.5 -mx-1.5 rounded-sm active:bg-surface-muted'
                   }
                 >
                   {content}

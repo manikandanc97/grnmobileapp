@@ -110,7 +110,7 @@ export async function loadAccountSuggestionIndex(params?: {
         const [expensesRes, materialsRes, existingOffline] = await Promise.all([
           supabase
             .from('expenses')
-            .select('title, vendor, site_id, expense_date, created_at, sites!inner(deleted_at)')
+            .select('title, vendor, site_id, expense_date, created_at, entry_mode, unit, rate, sites!inner(deleted_at)')
             .eq('owner_id', currentUserId)
             .is('deleted_at', null)
             .is('sites.deleted_at', null)
@@ -119,7 +119,7 @@ export async function loadAccountSuggestionIndex(params?: {
             .limit(EXPENSE_BASE_LIMIT),
           supabase
             .from('materials')
-            .select('name, supplier, site_id, purchase_date, created_at, sites!inner(deleted_at)')
+            .select('name, supplier, site_id, purchase_date, created_at, unit, unit_price, sites!inner(deleted_at)')
             .eq('owner_id', currentUserId)
             .is('deleted_at', null)
             .is('sites.deleted_at', null)
@@ -196,7 +196,7 @@ export async function searchRemoteExpenseSuggestions(params: {
         const [expRes, matRes] = await Promise.all([
           supabase
             .from('expenses')
-            .select('title, vendor, site_id, expense_date, created_at, sites!inner(deleted_at)')
+            .select('title, vendor, site_id, expense_date, created_at, entry_mode, unit, rate, sites!inner(deleted_at)')
             .eq('owner_id', currentUserId)
             .is('deleted_at', null)
             .is('sites.deleted_at', null)
@@ -205,7 +205,7 @@ export async function searchRemoteExpenseSuggestions(params: {
             .limit(REMOTE_SEARCH_LIMIT),
           supabase
             .from('materials')
-            .select('name, supplier, site_id, purchase_date, created_at, sites!inner(deleted_at)')
+            .select('name, supplier, site_id, purchase_date, created_at, unit, unit_price, sites!inner(deleted_at)')
             .eq('owner_id', currentUserId)
             .is('deleted_at', null)
             .is('sites.deleted_at', null)
@@ -239,6 +239,8 @@ export async function recordSavedExpenseSuggestions(params: {
   description?: string | null;
   supplierName?: string | null;
   date?: string | null;
+  unit?: string | null;
+  rate?: number | null;
 }): Promise<AccountSuggestionIndex> {
   const currentUserId = await resolveUserId(params.userId);
   if (!currentUserId) return EMPTY_INDEX;
@@ -249,6 +251,8 @@ export async function recordSavedExpenseSuggestions(params: {
     description: params.description,
     supplierName: params.supplierName,
     date: params.date,
+    unit: params.unit,
+    rate: params.rate,
   });
 
   await offlineStorage.set(currentUserId, SUGGESTION_CACHE_KEY, updated);

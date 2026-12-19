@@ -20,6 +20,7 @@ import { useTheme } from '@/hooks/use-theme';
 export interface AppTabItem<T extends string = string> {
   key: T;
   label: string;
+  badge?: number | string;
   accessibilityLabel?: string;
   disabled?: boolean;
   icon?: (active: boolean) => React.ReactNode;
@@ -175,6 +176,27 @@ function AppTabsImpl<T extends string = string>({
         >
           {tab.label}
         </Text>
+        {tab.badge !== undefined && tab.badge !== 0 && tab.badge !== '' ? (
+          <View
+            style={[
+              styles.badge,
+              {
+                backgroundColor: isActive ? theme.brand : theme.surfaceMuted,
+                borderColor: isActive ? theme.brand : theme.border,
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.badgeText,
+                { color: isActive ? theme.onPrimary : theme.textSecondary },
+              ]}
+            >
+              {tab.badge}
+            </Text>
+          </View>
+        ) : null}
       </Pressable>
     );
   };
@@ -303,6 +325,20 @@ const styles = StyleSheet.create({
   },
   tabTextActive: {
     ...Typography.tabActive,
+  },
+  badge: {
+    minWidth: 20,
+    height: 18,
+    paddingHorizontal: 5,
+    borderRadius: 9,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    lineHeight: 13,
   },
   pressed: {
     opacity: 0.72,

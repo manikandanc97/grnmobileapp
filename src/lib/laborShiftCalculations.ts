@@ -1,10 +1,12 @@
 import { getCustomWorkShifts, readCustomWorkEntries } from './laborCustomWork';
 import {
   ALL_LABOR_TRADES,
+  CustomWorkPreset,
   EXTRA_SHIFTS,
   ExtraRoleStorageEntry,
   ExtraShift,
   ExtraShiftDraft,
+  LABOR_TRADES,
   LaborRecord,
   LaborShiftDraft,
   LumpSumEntriesMap,
@@ -299,4 +301,89 @@ export function hasExtraLaborShifts(record: LaborRecord): boolean {
   const hasRoleExtras = WORKER_ROLES.some((role) => EXTRA_SHIFTS.some((shift) => readExtras(record, role.key)[shift] > 0));
   if (hasRoleExtras) return true;
   return readCustomWorkEntries(record).some((cw) => EXTRA_SHIFTS.some((s) => safeLaborNumber(cw.shifts?.[s]) > 0));
+}
+
+export function getDraftTradeWorkerCounts(params: {
+  counts: Record<string, string>;
+  shiftCounts: LaborShiftDraft;
+  lumpSumEntries?: LumpSumEntriesMap;
+  customWorkPresets: readonly CustomWorkPreset[];
+  customWorkCounts: Record<string, string>;
+  customWorkShiftCounts: LaborShiftDraft;
+}): Record<TradeKey | 'custom', number> {
+  const {
+    counts,
+    shiftCounts,
+    lumpSumEntries = {},
+    customWorkPresets,
+    customWorkCounts,
+    customWorkShiftCounts,
+  } = params;
+
+  const result: Record<string, number> = {};
+  for (const trade of ALL_LABOR_TRADES) {
+    const ls = trade.supportsLumpSum ? lumpSumEntries[trade.key] : undefined;
+    if (ls?.enabled) {
+      result[trade.key] = Math.max(0, Math.trunc(safeLaborNumber(ls.persons)));
+      continue;
+    }
+    result[trade.key] = trade.roleKeys.reduce(
+      (sum, roleKey) => sum + getDraftRoleTotals(counts[roleKey] || '0', shiftCounts[roleKey]).workers,
+      0,
+    );
+  }
+
+  result.custom = customWorkPresets.reduce(
+    (sum, preset) =>
+      sum + getDraftRoleTotals(customWorkCounts[preset.key] || '0', customWorkShiftCounts[preset.key]).workers,
+    0,
+  );
+
+  return result as Record<TradeKey | 'custom', number>;
+}
+
+export function getDraftShiftWorkerCountsForTrade(params: {
+  tradeKey: TradeKey | 'custom';
+  counts: Record<string, string>;
+  shiftCounts: LaborShiftDraft;
+  customWorkPresets: readonly CustomWorkPreset[];
+  customWorkCounts: Record<string, string>;
+  customWorkShiftCounts: LaborShiftDraft;
+}): Record<'0.5' | '1' | '1.5' | '2', number> {
+  const {
+    tradeKey,
+    counts,
+    shiftCounts,
+    customWorkPresets,
+    customWorkCounts,
+    customWorkShiftCounts,
+  } = params;
+
+  const totals: Record<'0.5' | '1' | '1.5' | '2', number> = {
+    '0.5': 0,
+    '1': 0,
+    '1.5': 0,
+    '2': 0,
+  };
+
+  if (tradeKey === 'custom') {
+    for (const preset of customWorkPresets) {
+      totals['1'] += safeLaborNumber(customWorkCounts[preset.key]);
+      for (const shift of EXTRA_SHIFTS) {
+        totals[shift] += safeLaborNumber(customWorkShiftCounts[preset.key]?.[shift]);
+      }
+    }
+    return totals;
+  }
+
+  const trade = LABOR_TRADES.find((t) => t.key === tradeKey) ?? ALL_LABOR_TRADES.find((t) => t.key === tradeKey);
+  if (!trade) return totals;
+
+  for (const roleKey of trade.roleKeys) {
+    totals['1'] += safeLaborNumber(counts[roleKey]);
+    for (const shift of EXTRA_SHIFTS) {
+      totals[shift] += safeLaborNumber(shiftCounts[roleKey]?.[shift]);
+    }
+  }
+  return totals;
 }

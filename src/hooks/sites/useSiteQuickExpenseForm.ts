@@ -266,6 +266,45 @@ export function useSiteQuickExpenseForm({
     () => getQuickExpenseFormulaPreview(currentFormState),
     [currentFormState],
   );
+  const rawUnitRateSuggestion = useMemo(() => {
+    if (isLabourAdvance || entryMode !== 'quantity_rate') return null;
+    return suggestions.getExactUnitRateSuggestion(description);
+  }, [isLabourAdvance, entryMode, suggestions, description]);
+
+  const unitRateSuggestion = useMemo(() => {
+    if (!rawUnitRateSuggestion) return null;
+    const sameUnit =
+      !rawUnitRateSuggestion.unit ||
+      normalizeFormText(unit).toLowerCase() === rawUnitRateSuggestion.unit.toLowerCase();
+    const sameRate =
+      rawUnitRateSuggestion.rate === undefined ||
+      normalizeNumericInput(rate) === normalizeNumericInput(rawUnitRateSuggestion.rate);
+    if (sameUnit && sameRate) return null;
+    return rawUnitRateSuggestion;
+  }, [rawUnitRateSuggestion, unit, rate]);
+
+  const applyUnitRateSuggestion = useCallback(() => {
+    if (!rawUnitRateSuggestion) return;
+    if (rawUnitRateSuggestion.unit) {
+      setUnit(rawUnitRateSuggestion.unit);
+      setErrors((prev) => {
+        if (!prev.unit) return prev;
+        const next = { ...prev };
+        delete next.unit;
+        return next;
+      });
+    }
+    if (rawUnitRateSuggestion.rate !== undefined) {
+      setRate(String(rawUnitRateSuggestion.rate));
+      setErrors((prev) => {
+        if (!prev.rate) return prev;
+        const next = { ...prev };
+        delete next.rate;
+        return next;
+      });
+    }
+  }, [rawUnitRateSuggestion]);
+
   const isFormValid = useMemo(
     () => validateQuickExpenseForm(currentFormState).valid,
     [currentFormState],
@@ -408,6 +447,8 @@ export function useSiteQuickExpenseForm({
         description: payload.description,
         supplierName: payload.supplierName,
         date: payload.date,
+        unit: payload.entryMode === 'quantity_rate' ? payload.unit : undefined,
+        rate: payload.entryMode === 'quantity_rate' ? payload.rate : undefined,
       });
 
       const savedLocally = offlineQueue.consumeEnqueuedOffline(result.sourceId) || isOffline;
@@ -505,6 +546,8 @@ export function useSiteQuickExpenseForm({
     searchingField: suggestions.searchingField,
     descriptionSuggestions,
     supplierSuggestions,
+    unitRateSuggestion,
+    applyUnitRateSuggestion,
     scheduleRemoteSearch: suggestions.scheduleRemoteSearch,
     cancelPendingSearch: suggestions.cancelPendingSearch,
     handleEntryKindChange,

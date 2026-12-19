@@ -102,7 +102,7 @@ export const SiteLabourTab = React.memo(function SiteLabourTab({
             todayWorkersCount > 0
               ? ({
                   heading: 'Daily Wage Calculation',
-                  formula: 'Daily Total = Sum of (Shifts × Daily Rate) + Lump Sum',
+                  formula: 'Daily Total = Sum of (Shifts × Daily Rate) + Fixed Amount',
                   rows: [
                     { label: 'Date', value: formatDateHuman(selectedDate) },
                     { label: 'Total Workers', value: String(todayWorkersCount) },
@@ -191,9 +191,10 @@ export const SiteLabourTab = React.memo(function SiteLabourTab({
             <View className="flex-row justify-end gap-sm px-md py-sm bg-surface border-t border-border-subtle">
               {onOpenAddModal && (
                 <Pressable
-                  className="flex-row items-center gap-xs px-sm py-xs rounded-sm bg-brand-bg active:opacity-pressed"
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit day attendance"
+                  className="flex-row items-center gap-xs min-h-touch-min px-smd rounded-sm bg-brand-bg active:opacity-pressed"
                   onPress={onOpenAddModal}
-                  hitSlop={6}
                 >
                   <AppIcon name="edit" size={ButtonTokens.compactIconSize} tone="brand" />
                   <Text className="text-caption font-bold text-brand">Edit Day</Text>
@@ -201,9 +202,10 @@ export const SiteLabourTab = React.memo(function SiteLabourTab({
               )}
               {onRequestDeleteLabor && (
                 <Pressable
-                  className="flex-row items-center gap-xs px-sm py-xs rounded-sm bg-error-bg active:opacity-pressed"
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete day attendance"
+                  className="flex-row items-center gap-xs min-h-touch-min px-smd rounded-sm bg-error-bg active:opacity-pressed"
                   onPress={() => onRequestDeleteLabor(labor)}
-                  hitSlop={6}
                 >
                   <AppIcon name="delete" size={ButtonTokens.compactIconSize} tone="error" />
                   <Text className="text-caption font-bold text-error">Delete</Text>

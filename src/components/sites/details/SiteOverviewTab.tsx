@@ -76,7 +76,7 @@ export const SiteOverviewTab = React.memo(function SiteOverviewTab({
     if (!budgetSummary) return null;
     return {
       heading: 'Site Budget & Cost Breakdown',
-      formula: 'Remaining = Total Budget − Total Spent',
+      formula: 'Remaining Budget = Total Budget − Total Spent',
       rows: [
         { label: 'Total Budget', value: formatCurrency(budgetSummary.totalBudget) },
         {
@@ -95,7 +95,7 @@ export const SiteOverviewTab = React.memo(function SiteOverviewTab({
           operator: '−',
         },
         {
-          label: 'Remaining',
+          label: 'Remaining Budget',
           value: formatCurrency(budgetSummary.remainingBudget),
           operator: '=',
           isResult: true,
@@ -121,7 +121,9 @@ export const SiteOverviewTab = React.memo(function SiteOverviewTab({
             </View>
           </View>
           <Pressable
-            className="flex-row items-center gap-xs bg-surface border border-success px-sm py-xs rounded-md active:opacity-pressed"
+            accessibilityRole="button"
+            accessibilityLabel="Reopen site"
+            className="flex-row items-center gap-xs min-h-touch-min bg-surface border border-success px-smd rounded-md active:opacity-pressed"
             onPress={onReopenSite}
             disabled={isUpdatingStatus}
           >
@@ -196,7 +198,7 @@ export const SiteOverviewTab = React.memo(function SiteOverviewTab({
               </View>
               <View className="flex-1 items-end">
                 <Text className="text-caption font-semibold text-foreground-secondary mb-xs">
-                  Remaining
+                  Remaining Budget
                 </Text>
                 {budgetLoading ? (
                   <SkeletonBlock width={112} height={22} borderRadius={Radius.xs} />

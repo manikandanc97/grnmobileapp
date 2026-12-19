@@ -88,7 +88,7 @@ export function SiteAccountsSummaryCard({
               calculation={
                 {
                   heading: 'Cash Balance & Budget Used',
-                  formula: 'Balance Amount = Received Amount − Total Expense',
+                  formula: 'Cash Balance = Received Amount − Total Expense',
                   rows: [
                     { label: 'Received Amount', value: formatCurrency(receivedAmountValue) },
                     {
@@ -97,7 +97,7 @@ export function SiteAccountsSummaryCard({
                       operator: '−',
                     },
                     {
-                      label: 'Balance Amount',
+                      label: 'Cash Balance',
                       value: formatCurrency(balanceAmountValue),
                       operator: '=',
                       isResult: true,
@@ -154,7 +154,7 @@ export function SiteAccountsSummaryCard({
           <View className="w-1/2 px-md py-smd gap-xs bg-primary-bg min-w-0">
             <View className="flex-row items-center justify-between gap-xs">
               <Text className="text-caption text-primary font-semibold flex-1" numberOfLines={1}>
-                Balance Amount
+                Cash Balance
               </Text>
               <AppIcon name="balance" size={IconSizes.sm} tone="brand" />
             </View>
@@ -178,7 +178,7 @@ export function SiteAccountsSummaryCard({
                 adjustsFontSizeToFit
                 minimumFontScale={0.8}
               >
-                {balanceAmountValue < 0 ? 'Balance shortfall' : 'Available balance'}
+                {balanceAmountValue < 0 ? 'Balance shortfall' : 'Received − Expenses'}
               </Text>
             </View>
           </View>

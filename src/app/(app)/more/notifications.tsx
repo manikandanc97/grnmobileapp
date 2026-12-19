@@ -29,7 +29,7 @@ import { AppTabs } from '@/components/ui/AppTabs';
 import { AppButton } from '@/components/ui/Button';
 import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { NotificationsSkeleton } from '@/components/skeletons/DetailAndFormSkeletons';
-import { Colors, LayoutTokens, Spacing, Typography, Radius, Shadows, IconSizes } from '@/constants/theme';
+import { Colors, LayoutTokens, Spacing, Typography, Radius, Shadows, IconSizes, TouchTargets } from '@/constants/theme';
 import { useNotifications } from '@/hooks/useNotifications';
 import { NotificationType, NotificationItem } from '@/services/notifications';
 
@@ -274,7 +274,6 @@ export default function NotificationsScreen() {
                   e.stopPropagation();
                   setNotificationToDelete(notification);
                 }}
-                hitSlop={10}
                 accessibilityRole="button"
                 accessibilityLabel="Delete notification"
               >
@@ -409,9 +408,13 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   deleteButton: {
-    padding: 6,
+    minWidth: TouchTargets.min,
+    minHeight: TouchTargets.min,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -Spacing.sm,
+    marginRight: -Spacing.sm,
     borderRadius: Radius.full,
     alignSelf: 'flex-start',
-    marginTop: 2,
   },
 });

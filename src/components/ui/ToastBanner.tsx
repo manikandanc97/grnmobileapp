@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react-native';
 import { toast, ToastOptions } from '@/lib/toast';
-import { Colors, Typography, Radius, Shadows, Spacing, Fonts, IconSizes, HeaderTokens } from '@/constants/theme';
+import { Colors, Typography, Radius, Shadows, Spacing, Fonts, IconSizes, HeaderTokens, TouchTargets } from '@/constants/theme';
 import { MotionDurations, MotionSprings } from '@/constants/motion';
 
 export function ToastBanner() {
@@ -161,6 +161,8 @@ export function ToastBanner() {
         {activeToast.action ? (
           <Pressable
             style={[styles.actionBtn, { borderColor: theme.accentColor }]}
+            accessibilityRole="button"
+            accessibilityLabel={activeToast.action.label}
             onPress={() => {
               activeToast.action?.onPress();
               toast.dismiss();
@@ -174,7 +176,6 @@ export function ToastBanner() {
           <Pressable
             style={styles.closeBtn}
             onPress={() => toast.dismiss()}
-            hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Close notification"
           >
@@ -242,6 +243,8 @@ const styles = StyleSheet.create({
   actionBtn: {
     borderWidth: 1,
     borderRadius: Radius.sm,
+    minHeight: TouchTargets.min,
+    justifyContent: 'center',
     paddingHorizontal: Spacing.sm,
     paddingVertical: Spacing.xs,
     marginLeft: Spacing.sm,
@@ -252,7 +255,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   closeBtn: {
-    padding: Spacing.xs,
-    marginLeft: Spacing.sm,
+    minWidth: TouchTargets.min,
+    minHeight: TouchTargets.min,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -Spacing.sm,
   },
 });

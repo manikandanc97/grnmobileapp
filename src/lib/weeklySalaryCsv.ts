@@ -93,7 +93,7 @@ export function buildWeeklySalaryCsvRows(params: {
 
   for (const t of filteredOthers) {
     rows.push([
-      t.isLumpSum ? 'Lump Sum' : 'Trade',
+      t.isLumpSum ? 'Fixed Amount' : 'Trade',
       t.label,
       t.shiftLabel,
       t.persons,

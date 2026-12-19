@@ -13,7 +13,7 @@ import { useRouter } from 'expo-router';
 import { safePush } from '@/lib/navigationHistory';
 import { Bell, Box, Users, IndianRupee, Activity, X } from 'lucide-react-native';
 import { useNotifications } from '@/providers/NotificationProvider';
-import { Colors, Typography, Radius, Shadows } from '@/constants/theme';
+import { Colors, Radius, Shadows, Spacing, TouchTargets, Typography } from '@/constants/theme';
 import { MotionDurations, MotionSprings } from '@/constants/motion';
 import { NotificationType } from '@/services/notifications';
 
@@ -163,7 +163,7 @@ export function NotificationBanner() {
             e.stopPropagation();
             dismissBanner();
           }}
-          hitSlop={10}
+          accessibilityRole="button"
           accessibilityLabel="Dismiss notification"
         >
           <X size={16} color={Colors.light.textMuted} />
@@ -234,7 +234,11 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   closeButton: {
-    padding: 6,
+    minWidth: TouchTargets.min,
+    minHeight: TouchTargets.min,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -Spacing.sm,
     borderRadius: Radius.full,
   },
 });

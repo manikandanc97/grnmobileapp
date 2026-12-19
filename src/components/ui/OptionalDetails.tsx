@@ -10,29 +10,34 @@ import { MotionDurations } from '@/constants/motion';
 export function OptionalDetails({
   children,
   initiallyOpen = false,
+  forceOpen = false,
   title = 'More details (optional)',
+  testID,
 }: {
   children: React.ReactNode;
   initiallyOpen?: boolean;
+  forceOpen?: boolean;
   title?: string;
+  testID?: string;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const reducedMotion = useReducedMotion();
+  const isOpen = open || forceOpen;
 
   return (
-    <View className="mb-smd border-t border-border-subtle">
+    <View className="mb-smd border-t border-border-subtle" testID={testID}>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
+        accessibilityState={{ expanded: isOpen }}
         onPress={() => setOpen((value) => !value)}
         className="min-h-touch-min py-sm flex-row items-center justify-between gap-sm active:opacity-pressed"
       >
         <Text variant="default" className="flex-1 text-button text-brand">
           {title}
         </Text>
-        <AppIcon name={open ? 'collapse' : 'expand'} size={IconSizes.md} tone="brand" />
+        <AppIcon name={isOpen ? 'collapse' : 'expand'} size={IconSizes.md} tone="brand" />
       </Pressable>
-      {open ? (
+      {isOpen ? (
         <Animated.View
           entering={
             reducedMotion

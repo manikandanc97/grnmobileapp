@@ -182,7 +182,7 @@ export function getWeeklySummaryDisplayRows(summary: {
   if (summary.excessAdvance > 0) {
     rows.push({
       key: 'remaining_advance',
-      label: 'Remaining Advance',
+      label: 'Advance for Next Week',
       amount: summary.excessAdvance,
       tone: 'warning',
     });

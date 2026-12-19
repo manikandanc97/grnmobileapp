@@ -1,6 +1,6 @@
 import React, { ComponentRef, RefObject } from 'react';
-import { TextInput, View } from 'react-native';
-import type { RankedSuggestion } from '@/lib/expenseSuggestions';
+import { Pressable, TextInput, View } from 'react-native';
+import type { MaterialUnitRateSuggestion, RankedSuggestion } from '@/lib/expenseSuggestions';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Text } from '@/components/primitives/text';
 import { IconSizes } from '@/constants/theme';
@@ -34,6 +34,8 @@ interface SiteQuickExpenseFieldsProps {
   description: string;
   onDescriptionChange: (value: string) => void;
   descriptionSuggestions: RankedSuggestion[];
+  unitRateSuggestion?: MaterialUnitRateSuggestion | null;
+  onApplyUnitRateSuggestion?: () => void;
   entryMode: ExpenseEntryMode;
   onModeChange: (mode: ExpenseEntryMode) => void;
   directAmount: string;
@@ -78,6 +80,8 @@ export function SiteQuickExpenseFields({
   description,
   onDescriptionChange,
   descriptionSuggestions,
+  unitRateSuggestion,
+  onApplyUnitRateSuggestion,
   entryMode,
   onModeChange,
   directAmount,
@@ -169,16 +173,31 @@ export function SiteQuickExpenseFields({
       </View>
 
       {isLabourAdvance ? (
-        <FormField id="workGroup" label="Work Group (for Weekly Deduction)" className="mb-0">
-          <SelectField
-            value={workGroup}
-            options={workGroupOptions}
-            onChange={onWorkGroupChange}
-            placeholder="Select work group"
-            leftIcon={<AppIcon name="hardHat" size={IconSizes.md} tone="secondary" />}
-            disabled={saving}
-          />
-        </FormField>
+        <View className="gap-xs">
+          <FormField id="workGroup" label="Work Group (for Weekly Deduction)" className="mb-0">
+            <SelectField
+              value={workGroup}
+              options={workGroupOptions}
+              onChange={onWorkGroupChange}
+              placeholder="Select work group"
+              leftIcon={<AppIcon name="hardHat" size={IconSizes.md} tone="secondary" />}
+              disabled={saving}
+            />
+          </FormField>
+          <View
+            className="flex-row items-start gap-xs rounded-input bg-surface-muted border border-border-subtle px-smd py-xs"
+            testID="labour-advance-guidance"
+          >
+            <View className="mt-0.5 shrink-0">
+              <AppIcon name="info" size={IconSizes.sm} tone="brand" />
+            </View>
+            <Text variant="muted" className="flex-1 text-foreground-secondary">
+              {workGroup === 'general'
+                ? 'General (Site-Wide) advances deduct automatically from any remaining unpaid weekly wages across work groups after group-specific advances.'
+                : 'Deducts first from this work group’s weekly wages during weekly salary settlement.'}
+            </Text>
+          </View>
+        </View>
       ) : null}
 
       <FormField id="date" label="Date" required error={errors.date} className="mb-0">
@@ -247,6 +266,43 @@ export function SiteQuickExpenseFields({
             ]}
           />
         </FormField>
+      ) : null}
+
+      {!isLabourAdvance && entryMode === 'quantity_rate' && unitRateSuggestion && onApplyUnitRateSuggestion ? (
+        <View
+          className="rounded-input bg-surface-muted border border-border px-smd py-sm gap-xs"
+          testID="material-unit-rate-suggestion"
+        >
+          <View className="flex-row items-center justify-between gap-sm">
+            <View className="flex-1 min-w-0">
+              <Text variant="muted" className="text-caption font-semibold text-foreground">
+                {[
+                  unitRateSuggestion.unit ? `Unit: ${unitRateSuggestion.unit}` : null,
+                  unitRateSuggestion.rate !== undefined
+                    ? `Rate: ${formatCurrency(unitRateSuggestion.rate)}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+              <Text variant="muted" className="text-caption text-muted mt-0.5">
+                {unitRateSuggestion.isCurrentSite
+                  ? 'Previous entry for this site (not current market price)'
+                  : 'Previous entry from your sites (not current market price)'}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Use previous unit and rate values"
+              testID="use-suggested-values-btn"
+              disabled={saving}
+              onPress={onApplyUnitRateSuggestion}
+              className="min-h-touch-min px-smd rounded-sm bg-brand-bg border border-brand items-center justify-center shrink-0 active:opacity-pressed"
+            >
+              <Text className="text-caption font-bold text-brand">Use Values</Text>
+            </Pressable>
+          </View>
+        </View>
       ) : null}
 
       {isLabourAdvance || entryMode === 'lump_sum' ? (

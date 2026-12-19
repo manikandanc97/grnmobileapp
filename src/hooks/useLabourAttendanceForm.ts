@@ -19,6 +19,8 @@ import {
   calculateRecordLaborCost,
   calculateRecordLaborCount,
   calculateTradeCost,
+  getDraftShiftWorkerCountsForTrade,
+  getDraftTradeWorkerCounts,
 } from '@/lib/laborShifts';
 import { getSiteCustomWorks, saveSiteCustomWorks } from '@/services/siteLabor';
 import { ShiftOptionValue } from '@/components/labor/LabourShiftSelector';
@@ -47,12 +49,14 @@ interface UseLabourAttendanceFormParams {
   sites: SiteItem[];
   initialSiteId?: string;
   initialDate?: string;
+  onSaved?: () => void;
 }
 
 export function useLabourAttendanceForm({
   sites,
   initialSiteId,
   initialDate,
+  onSaved,
 }: UseLabourAttendanceFormParams) {
   const [userSiteId, setUserSiteId] = useState<string>('');
   const selectedSiteId = useMemo(() => {
@@ -386,6 +390,46 @@ export function useLabourAttendanceForm({
   const totalAllWorkers = useMemo(() => calculateRecordLaborCount(previewRecord), [previewRecord]);
   const totalAllCost = useMemo(() => calculateRecordLaborCost(previewRecord), [previewRecord]);
 
+  const tradeWorkerCounts = useMemo(
+    () =>
+      getDraftTradeWorkerCounts({
+        counts,
+        shiftCounts,
+        lumpSumEntries,
+        customWorkPresets,
+        customWorkCounts,
+        customWorkShiftCounts,
+      }),
+    [
+      counts,
+      shiftCounts,
+      lumpSumEntries,
+      customWorkPresets,
+      customWorkCounts,
+      customWorkShiftCounts,
+    ],
+  );
+
+  const activeTradeShiftCounts = useMemo(
+    () =>
+      getDraftShiftWorkerCountsForTrade({
+        tradeKey: activeTrade,
+        counts,
+        shiftCounts,
+        customWorkPresets,
+        customWorkCounts,
+        customWorkShiftCounts,
+      }),
+    [
+      activeTrade,
+      counts,
+      shiftCounts,
+      customWorkPresets,
+      customWorkCounts,
+      customWorkShiftCounts,
+    ],
+  );
+
   const isCustomTrade = activeTrade === 'custom';
   const currentTradeConfig = isCustomTrade
     ? { key: 'custom' as const, label: 'Custom Work', roleKeys: [] as string[], supportsLumpSum: false }
@@ -487,6 +531,7 @@ export function useLabourAttendanceForm({
         undefined,
         attemptId,
       );
+      onSaved?.();
     } catch (err: unknown) {
       if (!mountedRef.current || activeUserIdRef.current !== startUserId) return;
       const msg = err instanceof Error ? err.message : 'Failed to save attendance.';
@@ -530,6 +575,8 @@ export function useLabourAttendanceForm({
     isValid,
     totalAllWorkers,
     totalAllCost,
+    tradeWorkerCounts,
+    activeTradeShiftCounts,
     currentTradeConfig,
     currentTradeRoles,
     currentTradeCost,

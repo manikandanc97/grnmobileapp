@@ -25,7 +25,7 @@ import { formatCurrency } from '@/lib/finance';
 import { Colors, Spacing, Typography, Radius } from '@/constants/theme';
 
 export default function LabourAttendanceScreen() {
-  const params = useLocalSearchParams<{ siteId?: string; date?: string }>();
+  const params = useLocalSearchParams<{ siteId?: string; date?: string; from?: string }>();
   const pathname = usePathname();
   const navigation = useNavigation();
   const { sites, loading: sitesLoading, error: sitesError, refetch: refetchSites } = useSites();
@@ -36,10 +36,22 @@ export default function LabourAttendanceScreen() {
   const [newWorkRate, setNewWorkRate] = useState('900');
   const [customWorkError, setCustomWorkError] = useState<string | null>(null);
 
+  const handleReturnAfterSave = useCallback(() => {
+    if (params.from === 'home') {
+      navigateBack(
+        router,
+        pathname,
+        '/(app)/(tabs)',
+        navigation as unknown as StackNavigationLike,
+      );
+    }
+  }, [params.from, pathname, navigation]);
+
   const form = useLabourAttendanceForm({
     sites: activeSites,
     initialSiteId: params.siteId,
     initialDate: params.date,
+    onSaved: handleReturnAfterSave,
   });
 
   const { confirmDiscard } = useUnsavedChangesGuard({
@@ -49,11 +61,16 @@ export default function LabourAttendanceScreen() {
   });
 
   const handleBackNavigation = useCallback(() => {
-    const fallback = params.siteId ? `/(app)/sites/${params.siteId}` : '/(app)';
+    const fallback =
+      params.from === 'home'
+        ? '/(app)/(tabs)'
+        : params.siteId
+          ? `/(app)/sites/${params.siteId}`
+          : '/(app)';
     confirmDiscard(() =>
       navigateBack(router, pathname, fallback, navigation as unknown as StackNavigationLike),
     );
-  }, [confirmDiscard, pathname, params.siteId, navigation]);
+  }, [confirmDiscard, pathname, params.from, params.siteId, navigation]);
 
   const activeRateRole = form.rateEditorRoleKey
     ? WORKER_ROLES.find((r) => r.key === form.rateEditorRoleKey) ||
@@ -100,7 +117,15 @@ export default function LabourAttendanceScreen() {
     <ScreenWrapper>
       <ScreenHeader
         title="Labour Attendance"
-        subtitle={form.labor ? 'Saved record • Edit anytime' : 'New daily entry'}
+        subtitle={
+          form.labor
+            ? form.hasChanges
+              ? 'Saved record • Unsaved changes'
+              : 'Saved record • Up to date'
+            : form.hasChanges
+              ? 'Unsaved entry • Tap Save'
+              : 'New daily entry'
+        }
         showBack
         onBack={handleBackNavigation}
       />
@@ -114,6 +139,7 @@ export default function LabourAttendanceScreen() {
         onOpenDatePicker={() => setShowDatePicker(true)}
         activeTrade={form.activeTrade}
         onSelectTrade={form.setActiveTrade}
+        tradeWorkerCounts={form.tradeWorkerCounts}
       />
 
       <OfflineIndicator
@@ -276,6 +302,7 @@ export default function LabourAttendanceScreen() {
               <LabourShiftSelector
                 selectedShift={form.selectedShift}
                 onSelectShift={form.setSelectedShift}
+                shiftCounts={form.activeTradeShiftCounts}
                 disabled={form.saving}
               />
             </>

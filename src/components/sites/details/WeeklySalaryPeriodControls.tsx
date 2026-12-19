@@ -57,13 +57,12 @@ export function WeeklySalaryPeriodControls({
     <>
       {/* Month Navigation + Settings Icon */}
       <View className="flex-row items-center gap-sm">
-        <View className="flex-1 flex-row items-center bg-surface rounded-md border border-border min-h-touch-min px-xs">
+        <View className="flex-1 flex-row items-center bg-surface rounded-md border border-border min-h-touch-min">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Previous month"
-            hitSlop={6}
             onPress={() => onShiftMonth(-1)}
-            className="w-10 h-10 items-center justify-center rounded-sm active:opacity-pressed"
+            className="w-touch-min h-touch-min items-center justify-center rounded-sm active:opacity-pressed"
           >
             <AppIcon name="prev" size={IconSizes.md} tone="brand" />
           </Pressable>
@@ -80,9 +79,8 @@ export function WeeklySalaryPeriodControls({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Next month"
-            hitSlop={6}
             onPress={() => onShiftMonth(1)}
-            className="w-10 h-10 items-center justify-center rounded-sm active:opacity-pressed"
+            className="w-touch-min h-touch-min items-center justify-center rounded-sm active:opacity-pressed"
           >
             <AppIcon name="next" size={IconSizes.md} tone="brand" />
           </Pressable>
@@ -179,7 +177,7 @@ export function WeeklySalaryPeriodControls({
                   ],
                   note:
                     excessAdvance > 0
-                      ? `Remaining Advance carrying forward: ${formatCurrency(excessAdvance)}`
+                      ? `Advance for Next Week: ${formatCurrency(excessAdvance)}`
                       : `Button status: ${salaryButtonStatusLabel}`,
                 } satisfies HelpCalculationData
               }

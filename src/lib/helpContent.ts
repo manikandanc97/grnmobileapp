@@ -36,19 +36,19 @@ export const HELP_CONTENT_REGISTRY: Record<HelpId, HelpContentEntry> = {
     types: ['information', 'calculation'],
     tooltipSummary:
       'Compares this site’s planned budget against total project costs (Materials + Daily Labour Wages + Other Expenses) and shows where money is spent.',
-    tooltipFormula: 'Remaining = Total Budget − (Materials + Labour + Expenses)',
+    tooltipFormula: 'Remaining Budget = Total Budget − (Materials + Labour + Expenses)',
     details: [
       'Project Budget tracks overall planned cost for this site using Materials, Daily Labour attendance wages, and Other Expenses.',
       'Spending Distribution breaks down Total Spent into Materials, Labour, and Expenses percentages.',
-      'Use the Accounts tab for actual cash received, cash paid out, and available cash balance.',
+      'Use the Accounts tab for actual cash received, cash paid out, and cash balance.',
     ],
     staticCalculation: {
       heading: 'Site Budget & Cost Breakdown',
-      formula: 'Remaining = Total Budget − Total Spent',
+      formula: 'Remaining Budget = Total Budget − Total Spent',
       rows: [
         { label: 'Total Budget', value: 'Planned site budget' },
         { label: 'Materials + Labour + Expenses', value: 'Total Spent', operator: '−' },
-        { label: 'Remaining', value: 'Budget − Total Spent', operator: '=', isResult: true },
+        { label: 'Remaining Budget', value: 'Budget − Total Spent', operator: '=', isResult: true },
       ],
       note: 'Budget Status turns Near Limit at 80% used and Exceeded at 100% or above.',
     },
@@ -66,27 +66,27 @@ export const HELP_CONTENT_REGISTRY: Record<HelpId, HelpContentEntry> = {
     primaryType: 'calculation',
     types: ['information', 'calculation', 'impact'],
     tooltipSummary:
-      'Shows planned Total Budget alongside actual cash flow: Received Amount minus Total Expense equals Balance Amount.',
-    tooltipFormula: 'Balance Amount = Received Amount − Total Expense',
+      'Shows planned Total Budget alongside actual cash flow: Received Amount minus Total Expense equals Cash Balance.',
+    tooltipFormula: 'Cash Balance = Received Amount − Total Expense',
     details: [
       'Total Budget is the planned project budget for this site. Budget Used compares recorded cash expenses against Total Budget.',
       'Received Amount is the total money received for this site (Receive Money entries).',
       'Total Expense is the total cash paid out across expenses, materials, labour advances, and recorded salary payments.',
-      'Balance Amount (Available Cash Balance) is Received Amount minus Total Expense. If expenses exceed money received, it shows a Balance shortfall.',
-      'Planned Remaining Budget (Total Budget − Total Expense) differs from Balance Amount (cash actually in hand).',
+      'Cash Balance (Received − Expenses) is Received Amount minus Total Expense. If expenses exceed money received, it shows a Balance shortfall.',
+      'Planned Remaining Budget (Total Budget − Total Expense) differs from Cash Balance (cash actually in hand).',
     ],
     staticCalculation: {
       heading: 'Cash Balance & Budget Used',
-      formula: 'Balance Amount = Received Amount − Total Expense',
+      formula: 'Cash Balance = Received Amount − Total Expense',
       rows: [
         { label: 'Received Amount', value: 'Total money received' },
         { label: 'Total Expense', value: 'Total cash paid out', operator: '−' },
-        { label: 'Balance Amount', value: 'Available cash balance', operator: '=', isResult: true },
+        { label: 'Cash Balance', value: 'Received − Expenses', operator: '=', isResult: true },
       ],
       note: 'Budget Used % = (Total Expense ÷ Total Budget) × 100.',
     },
     impactNotes: [
-      'Saving, editing, or deleting a Receive Money or Expense entry immediately updates Received Amount, Total Expense, Balance Amount, and Budget Used.',
+      'Saving, editing, or deleting a Receive Money or Expense entry immediately updates Received Amount, Total Expense, Cash Balance, and Budget Used.',
       'Daily Labour Attendance calculates wages owed, while actual cash outflow happens when you record a Labour Advance or Pay Salary.',
     ],
   },
@@ -103,13 +103,13 @@ export const HELP_CONTENT_REGISTRY: Record<HelpId, HelpContentEntry> = {
       'All Entries lists every financial transaction and daily labour log for the site.',
       'Weekly Salary groups daily attendance by week and work group, automatically deducts available Labour Advances, and lets you record a Pay Salary settlement.',
       'Daily attendance records calculate wages owed but do NOT count as cash paid out.',
-      'When you tap Pay Salary, a Salary Payment record is created and appears in All Entries, updating Total Expense and Balance Amount.',
+      'When you tap Pay Salary, a Salary Payment record is created and appears in All Entries, updating Total Expense and Cash Balance.',
       'Duplicate counting is prevented: advances already recorded in All Entries are deducted from wages rather than added again when paying salary, and linked entries are deduplicated.',
     ],
     workflowTitle: 'How Attendance, Advances & Salary Connect',
     workflowSteps: [
       { label: 'Daily Attendance', detail: 'Records workers, shifts & daily wages owed (no cash outflow yet).', icon: 'tabLabour' },
-      { label: 'Labour Advance', detail: 'Recorded in All Entries; immediately reduces Balance Amount.', icon: 'advance' },
+      { label: 'Labour Advance', detail: 'Recorded in All Entries; immediately reduces Cash Balance.', icon: 'advance' },
       { label: 'Weekly Salary', detail: 'Total Wages − Advance Deducted − Already Paid = Salary to Pay.', icon: 'segmentWeeklySalary' },
       { label: 'Pay Salary', detail: 'Creates a Salary Payment in All Entries and updates Financial Summary.', icon: 'salary' },
     ],
@@ -144,7 +144,7 @@ export const HELP_CONTENT_REGISTRY: Record<HelpId, HelpContentEntry> = {
     workflowTitle: 'Labour Advance Flow',
     workflowSteps: [
       { label: 'Add Labour Advance', detail: 'Select work group and enter advance amount.', icon: 'advance' },
-      { label: 'All Entries', detail: 'Appears as cash outflow and reduces Balance Amount.', icon: 'segmentAllEntries' },
+      { label: 'All Entries', detail: 'Appears as cash outflow and reduces Cash Balance.', icon: 'segmentAllEntries' },
       { label: 'Weekly Salary', detail: 'Automatically deducted from that work group’s weekly wages.', icon: 'salary' },
     ],
   },
@@ -156,16 +156,16 @@ export const HELP_CONTENT_REGISTRY: Record<HelpId, HelpContentEntry> = {
     primaryType: 'calculation',
     types: ['information', 'calculation', 'workflow'],
     tooltipSummary:
-      'Daily wages equal Shifts × Daily Rate per category (or Lump Sum). Attendance calculates wages owed for Weekly Salary—it does not record a salary payment.',
+      'Daily wages equal Shifts × Daily Rate per category (or Fixed Amount). Attendance calculates wages owed for Weekly Salary—it does not record a salary payment.',
     tooltipFormula: 'Category Wage = Shifts × Daily Rate',
     details: [
-      'Each category multiplies its recorded worker shifts by the applicable daily rate (or uses a fixed Lump Sum amount where configured).',
+      'Each category multiplies its recorded worker shifts by the applicable daily rate (or uses a Fixed Amount where configured).',
       'Daily Total shows total worker headcount and total calculated wages for the selected date.',
       'Saving attendance feeds directly into Weekly Salary calculations, but does NOT deduct cash from Accounts until you record a Labour Advance or Pay Salary.',
     ],
     staticCalculation: {
       heading: 'Daily Wage Calculation',
-      formula: 'Daily Total = Sum of (Shifts × Daily Rate) + Lump Sum',
+      formula: 'Daily Total = Sum of (Shifts × Daily Rate) + Fixed Amount',
       rows: [
         { label: 'Worker Counts & Shifts', value: 'Full / Half / Custom shifts' },
         { label: 'Applicable Rate', value: '₹ per day / shift', operator: '×' },
@@ -187,13 +187,13 @@ export const HELP_CONTENT_REGISTRY: Record<HelpId, HelpContentEntry> = {
     primaryType: 'calculation',
     types: ['calculation', 'workflow', 'status'],
     tooltipSummary:
-      'Salary to Pay = Total Wages − Advance Deducted − Salary Paid. Excess advances become Remaining Advance and carry forward to future weeks.',
+      'Salary to Pay = Total Wages − Advance Deducted − Salary Paid. Excess advances become Advance for Next Week and carry forward to future weeks.',
     tooltipFormula: 'Salary to Pay = Total Wages − Advance Deducted − Salary Paid',
     details: [
       'Select a month and week above. Use the Settings icon to configure your salary week period (Sunday–Saturday, Monday–Saturday, Date-based, or Custom).',
       'Total Wages sums daily attendance wages for each work group in the selected week.',
-      'Advance Deducted applies available unallocated Labour Advances up to Total Wages. Any leftover advance is shown as Remaining Advance and carries forward automatically.',
-      'Tapping Pay Salary records a Salary Payment for the due amount, creates an entry in All Entries, and updates Total Expense and Balance Amount.',
+      'Advance Deducted applies available unallocated Labour Advances up to Total Wages. Any leftover advance is shown as Advance for Next Week and carries forward automatically.',
+      'Tapping Pay Salary records a Salary Payment for the due amount, creates an entry in All Entries, and updates Total Expense and Cash Balance.',
     ],
     staticCalculation: {
       heading: 'Weekly Salary Formula',
@@ -204,7 +204,7 @@ export const HELP_CONTENT_REGISTRY: Record<HelpId, HelpContentEntry> = {
         { label: 'Salary Paid', value: 'Already settled', operator: '−' },
         { label: 'Salary to Pay', value: 'Net remaining payable', operator: '=', isResult: true },
       ],
-      note: 'Remaining Advance = max(0, Available Advances − Total Wages) and carries forward.',
+      note: 'Advance for Next Week = max(0, Available Advances − Total Wages) and carries forward.',
     },
     statuses: [
       { label: 'Pay Salary', description: 'Net salary is due and ready to be recorded as a payment.', tone: 'brand' },
@@ -329,7 +329,7 @@ export const APP_GUIDE_TOPICS: readonly AppGuideTopic[] = [
     helpId: 'site.accounts_summary',
     workflowTitle: 'All Entries & Weekly Salary Connection',
     workflowSteps: HELP_CONTENT_REGISTRY['site.accounts_entries_vs_salary'].workflowSteps,
-    keywords: ['accounts', 'financial summary', 'balance amount', 'received amount', 'total expense', 'all entries', 'duplicate'],
+    keywords: ['accounts', 'financial summary', 'cash balance', 'received amount', 'total expense', 'all entries', 'duplicate'],
   },
   {
     id: 'guide-receive-money-expenses',
@@ -340,8 +340,8 @@ export const APP_GUIDE_TOPICS: readonly AppGuideTopic[] = [
     helpId: 'expense.add_entry',
     workflowTitle: 'Receive Money & Expense Flows',
     workflowSteps: [
-      { label: 'Receive Money', detail: 'Adds to All Entries, increases Received Amount and Balance Amount.', icon: 'received' },
-      { label: 'Add Expense', detail: 'Adds to All Entries, increases Total Expense, updates Budget Used & Balance.', icon: 'expense' },
+      { label: 'Receive Money', detail: 'Adds to All Entries, increases Received Amount and Cash Balance.', icon: 'received' },
+      { label: 'Add Expense', detail: 'Adds to All Entries, increases Total Expense, updates Budget Used & Cash Balance.', icon: 'expense' },
     ],
     keywords: ['receive money', 'receipt', 'add expense', 'direct amount', 'quantity', 'rate', 'payment in'],
   },
@@ -350,9 +350,9 @@ export const APP_GUIDE_TOPICS: readonly AppGuideTopic[] = [
     title: 'Labour Attendance',
     category: 'Labour & Salary',
     icon: 'tabLabour',
-    summary: 'Record daily worker counts, shifts, rates, and lump sum entries.',
+    summary: 'Record daily worker counts, shifts, rates, and fixed amount entries.',
     helpId: 'site.labour_attendance',
-    keywords: ['labour', 'attendance', 'workers', 'shifts', 'rate', 'daily wages', 'lump sum'],
+    keywords: ['labour', 'attendance', 'workers', 'shifts', 'rate', 'daily wages', 'fixed amount'],
   },
   {
     id: 'guide-labour-advances',
@@ -362,13 +362,13 @@ export const APP_GUIDE_TOPICS: readonly AppGuideTopic[] = [
     summary: 'Record advance payments to work groups and track automatic weekly salary deductions.',
     details: [
       'Record a Labour Advance from Add Expense by selecting the Labour Advance entry type and choosing the work group.',
-      'The advance is immediately recorded as a cash outflow in All Entries so your Balance Amount stays accurate.',
+      'The advance is immediately recorded as a cash outflow in All Entries so your Cash Balance stays accurate.',
       'During Weekly Salary calculation, available advances are deducted from that work group’s wages without double-counting.',
-      'If an advance is larger than the week’s wages, the leftover amount stays as Remaining Advance and carries forward.',
+      'If an advance is larger than the week’s wages, the leftover amount stays as Advance for Next Week and carries forward.',
     ],
     workflowTitle: 'Labour Advance Lifecycle',
     workflowSteps: HELP_CONTENT_REGISTRY['expense.add_entry'].workflowSteps,
-    keywords: ['advance', 'labour advance', 'deduction', 'carry forward', 'remaining advance'],
+    keywords: ['advance', 'labour advance', 'deduction', 'carry forward', 'advance for next week'],
   },
   {
     id: 'guide-weekly-salary',
@@ -412,7 +412,7 @@ export const APP_GUIDE_TOPICS: readonly AppGuideTopic[] = [
     details: [
       'Editing an entry updates its amount, date, or category and immediately recalculates affected site totals.',
       'Deleting an expense, receipt, or attendance record removes it from the ledger and recalculates totals.',
-      'Deleting a Salary Payment record removes only the app payment entry—it restores the unpaid Salary to Pay obligation and recalculates Total Expense and Balance Amount.',
+      'Deleting a Salary Payment record removes only the app payment entry—it restores the unpaid Salary to Pay obligation and recalculates Total Expense and Cash Balance.',
     ],
     impactNotes: [
       'Important: Deleting a Salary Payment in the app does NOT reverse a real-world cash or bank transfer. It only removes the recorded payment entry from the app.',

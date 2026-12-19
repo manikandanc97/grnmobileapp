@@ -148,7 +148,7 @@ export function getLedgerEntryPresentation(item: UnifiedLedgerItem): LedgerEntry
         : null;
     if (isLumpSum) {
       const shiftPart = shifts > 0 ? `${shifts} ${shifts === 1 ? 'day' : 'days'}` : null;
-      quantityRateText = [workerPart, shiftPart, 'Lump Sum'].filter(Boolean).join(' · ') || 'Lump Sum';
+      quantityRateText = [workerPart, shiftPart, 'Fixed Amount'].filter(Boolean).join(' · ') || 'Fixed Amount';
     } else {
       const shiftRatePart = `${shifts} shift${shifts === 1 ? '' : 's'} × ${formatCurrency(rate ?? 0)}`;
       quantityRateText = workerPart ? `${workerPart} · ${shiftRatePart}` : shiftRatePart;

@@ -84,7 +84,7 @@ export function buildWeeklySalaryPdfHtml(params: {
   const othersHtml = filteredOthers
     .map(
       (t) => `<tr>
-        <td>${escapeHtml(t.label)} (${t.isLumpSum ? 'Lump Sum' : 'Wage'})</td>
+        <td>${escapeHtml(t.label)} (${t.isLumpSum ? 'Fixed Amount' : 'Wage'})</td>
         <td class="num">${t.persons}</td>
         <td class="num">${escapeHtml(t.shiftLabel)}</td>
         <td class="num">${t.labourDays}</td>

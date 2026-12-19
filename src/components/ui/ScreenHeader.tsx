@@ -99,7 +99,7 @@ export function ScreenHeader({
           ) : null}
         </View>
         {!compact && actionButton ? (
-          <View className="min-h-11 justify-center">{actionButton}</View>
+          <View className="min-h-touch-min justify-center">{actionButton}</View>
         ) : null}
         {showSearch ? (
           <Pressable

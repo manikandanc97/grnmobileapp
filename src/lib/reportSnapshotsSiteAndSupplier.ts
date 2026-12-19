@@ -113,7 +113,7 @@ export function createSiteAccountsReportSnapshot(
         : textCell('', ''),
       textCell('', ''),
       textCell('', ''),
-      textCell('Balance Amount'),
+      textCell('Cash Balance'),
       currencyCell(
         reportData.summary.balance,
         reportData.summary.balance >= 0 ? 'success' : 'error',
@@ -177,7 +177,7 @@ export function createSiteAccountsReportSnapshot(
           tone: 'error',
         },
         {
-          label: 'Balance Amount',
+          label: 'Cash Balance',
           value: formatCurrency(reportData.summary.balance),
           tone: reportData.summary.balance >= 0 ? 'success' : 'error',
         },

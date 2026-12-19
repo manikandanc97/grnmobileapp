@@ -16,6 +16,7 @@ interface LabourTopControlsProps {
   onOpenDatePicker: () => void;
   activeTrade: TradeKey | 'custom';
   onSelectTrade: (trade: TradeKey | 'custom') => void;
+  tradeWorkerCounts?: Partial<Record<TradeKey | 'custom', number>>;
 }
 
 export function LabourTopControls({
@@ -27,6 +28,7 @@ export function LabourTopControls({
   onOpenDatePicker,
   activeTrade,
   onSelectTrade,
+  tradeWorkerCounts,
 }: LabourTopControlsProps) {
   return (
     <>
@@ -46,8 +48,24 @@ export function LabourTopControls({
 
       <AppTabs
         tabs={[
-          ...LABOR_TRADES.map((trade) => ({ key: trade.key as TradeKey | 'custom', label: trade.label })),
-          { key: 'custom' as const, label: 'Custom' },
+          ...LABOR_TRADES.map((trade) => {
+            const count = tradeWorkerCounts?.[trade.key] ?? 0;
+            return {
+              key: trade.key as TradeKey | 'custom',
+              label: trade.label,
+              badge: count > 0 ? count : undefined,
+              accessibilityLabel: count > 0 ? `${trade.label}, ${count} workers` : trade.label,
+            };
+          }),
+          (() => {
+            const customCount = tradeWorkerCounts?.custom ?? 0;
+            return {
+              key: 'custom' as const,
+              label: 'Custom',
+              badge: customCount > 0 ? customCount : undefined,
+              accessibilityLabel: customCount > 0 ? `Custom, ${customCount} workers` : 'Custom',
+            };
+          })(),
         ]}
         activeKey={activeTrade}
         onSelect={onSelectTrade}

@@ -3,10 +3,12 @@ import { useAuth } from '@/providers/AuthProvider';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import {
   DEFAULT_SUGGESTION_LIMIT,
+  getExactMaterialRateSuggestion,
   mergeSuggestionIndexes,
   normalizeSuggestionKey,
   rankSuggestions,
   type AccountSuggestionIndex,
+  type MaterialUnitRateSuggestion,
   type RankedSuggestion,
   type SuggestionField,
 } from '@/lib/expenseSuggestions';
@@ -131,12 +133,25 @@ export function useExpenseSuggestions(currentSiteId?: string) {
     [effectiveIndex, currentSiteId],
   );
 
+  const getExactUnitRateSuggestion = useCallback(
+    (description: string): MaterialUnitRateSuggestion | null => {
+      return getExactMaterialRateSuggestion(
+        effectiveIndex.descriptions,
+        description,
+        currentSiteId,
+      );
+    },
+    [effectiveIndex, currentSiteId],
+  );
+
   const recordSavedEntry = useCallback(
     async (params: {
       siteId?: string | null;
       description?: string | null;
       supplierName?: string | null;
       date?: string | null;
+      unit?: string | null;
+      rate?: number | null;
     }) => {
       if (!userId) return;
       try {
@@ -159,6 +174,7 @@ export function useExpenseSuggestions(currentSiteId?: string) {
     searchingField,
     isOffline,
     getSuggestions,
+    getExactUnitRateSuggestion,
     scheduleRemoteSearch,
     cancelPendingSearch,
     recordSavedEntry,

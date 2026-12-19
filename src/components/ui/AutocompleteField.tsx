@@ -44,6 +44,7 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
     const [isFocused, setIsFocused] = useState(false);
     const isFocusedRef = useRef(false);
     const selectingRef = useRef(false);
+    const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const mountedRef = useRef(true);
     const formContext = useFormContext();
     const isScopeActive = useModalFocusScopeActive();
@@ -52,6 +53,9 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
       mountedRef.current = true;
       return () => {
         mountedRef.current = false;
+        if (blurTimerRef.current) {
+          clearTimeout(blurTimerRef.current);
+        }
       };
     }, []);
 
@@ -66,6 +70,10 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
     }, [isScopeActive, editable, onDismissSuggestions]);
 
     const handleFocus: TextFieldProps['onFocus'] = (e) => {
+      if (blurTimerRef.current) {
+        clearTimeout(blurTimerRef.current);
+        blurTimerRef.current = null;
+      }
       isFocusedRef.current = true;
       selectingRef.current = false;
       setIsFocused(true);
@@ -77,10 +85,16 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
 
     const handleBlur: TextFieldProps['onBlur'] = (e) => {
       isFocusedRef.current = false;
-      setIsFocused(false);
       if (!selectingRef.current) {
-        setIsOpen(false);
-        onDismissSuggestions?.();
+        if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+        blurTimerRef.current = setTimeout(() => {
+          if (!mountedRef.current || isFocusedRef.current) return;
+          setIsFocused(false);
+          setIsOpen(false);
+          onDismissSuggestions?.();
+        }, 150);
+      } else {
+        setIsFocused(false);
       }
       onBlur?.(e);
     };
@@ -175,7 +189,7 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
                   }}
                   onPress={() => handleSelect(item.value)}
                   className={cn(
-                    'flex-row items-center justify-between gap-sm px-md py-smd min-h-11 bg-surface active:bg-selected',
+                    'flex-row items-center justify-between gap-sm px-md py-smd min-h-touch-min bg-surface active:bg-selected',
                     idx > 0 && 'border-t border-border-subtle',
                   )}
                 >

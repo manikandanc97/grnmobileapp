@@ -53,7 +53,7 @@ export function SiteAccountsStickyControls({
       collapsable={false}
       className="bg-background px-screen-x pt-smd pb-smd gap-smd border-b border-border-subtle"
     >
-      <View className="flex-row items-center gap-xs">
+      <View className="flex-row items-center gap-sm">
         <SegmentedControl
           options={ACCOUNTS_SUB_TABS}
           value={activeSubTab}

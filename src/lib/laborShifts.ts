@@ -37,6 +37,8 @@ export {
   calculateRecordLaborShifts,
   calculateTradeCost,
   getDraftRoleTotals,
+  getDraftShiftWorkerCountsForTrade,
+  getDraftTradeWorkerCounts,
   getLaborShiftSummary,
   getRecordRoleCount,
   getRecordRoleRateOrDefault,

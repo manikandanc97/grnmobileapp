@@ -11,6 +11,7 @@ import type { AppIconName } from '@/constants/icons';
 import { SiteCoverPhoto } from '@/components/sites/SiteCoverPhoto';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { FormField } from '@/components/ui/FormField';
+import { OptionalDetails } from '@/components/ui/OptionalDetails';
 import { SegmentedControl, type SegmentedControlOption } from '@/components/ui/SegmentedControl';
 import { TextField } from '@/components/ui/TextField';
 import { DateField } from '@/components/ui/DateField';
@@ -91,19 +92,15 @@ export function SiteFormFields({
   locationInputRef,
   budgetInputRef,
 }: SiteFormFieldsProps) {
+  const hasOptionalValues = Boolean(
+    expectedCompletion.trim() ||
+      pendingLocalUri ||
+      (!removeRequested && existingCoverPath),
+  );
+  const hasOptionalErrors = Boolean(errors.expectedCompletion || errors.coverImage);
+
   return (
     <>
-      <SiteCoverPhoto
-        variant="form"
-        coverImagePath={removeRequested ? null : existingCoverPath}
-        localUri={pendingLocalUri}
-        uploading={uploadingPhoto}
-        disabled={isSubmitting || uploadingPhoto}
-        showOptionalLabel
-        onPressAction={onOpenPhotoSheet}
-        className="mb-smd"
-      />
-
       <FormField id="name" label="Site Name" required error={errors.name} className="mb-smd">
         <TextField
           id="name"
@@ -208,58 +205,40 @@ export function SiteFormFields({
         </View>
       </FormField>
 
-      <View className="flex-row gap-smd mb-smd">
-        <View className="flex-1">
-          <FormField
-            id="startDate"
-            label="Start Date"
-            required={!isEdit}
-            error={errors.startDate}
-            className="mb-0"
-          >
-            <DateField
-              value={startDate}
-              placeholder="DD/MM/YYYY"
-              error={errors.startDate}
-              disabled={isSubmitting}
-              onChange={(_date, formatted) => {
-                onStartDateChange(formatted);
-                clearFieldError('startDate');
-                if (
-                  parsedExpectedCompletion &&
-                  dayjs(formatted, 'DD/MM/YYYY').isAfter(
-                    dayjs(parsedExpectedCompletion),
-                    'day',
-                  )
-                ) {
-                  onExpectedCompletionChange('');
-                }
-              }}
-            />
-          </FormField>
-        </View>
-
-        <View className="flex-1">
-          <FormField id="expectedCompletion" label="Expected End" className="mb-0">
-            <DateField
-              value={expectedCompletion}
-              minDate={parsedStartDate}
-              placeholder="DD/MM/YYYY"
-              disabled={isSubmitting}
-              onChange={(_date, formatted) => {
-                onExpectedCompletionChange(formatted);
-              }}
-            />
-          </FormField>
-        </View>
-      </View>
+      <FormField
+        id="startDate"
+        label="Start Date"
+        required={!isEdit}
+        error={errors.startDate}
+        className="mb-smd"
+      >
+        <DateField
+          value={startDate}
+          placeholder="DD/MM/YYYY"
+          error={errors.startDate}
+          disabled={isSubmitting}
+          onChange={(_date, formatted) => {
+            onStartDateChange(formatted);
+            clearFieldError('startDate');
+            if (
+              parsedExpectedCompletion &&
+              dayjs(formatted, 'DD/MM/YYYY').isAfter(
+                dayjs(parsedExpectedCompletion),
+                'day',
+              )
+            ) {
+              onExpectedCompletionChange('');
+            }
+          }}
+        />
+      </FormField>
 
       <FormField
         id="budget"
         label="Project Budget"
         required
         error={errors.budget}
-        className="mb-0"
+        className="mb-smd"
       >
         <TextField
           ref={budgetInputRef}
@@ -286,6 +265,43 @@ export function SiteFormFields({
           error={errors.budget}
         />
       </FormField>
+
+      <OptionalDetails
+        title="Optional Project Details"
+        initiallyOpen={isEdit && hasOptionalValues}
+        forceOpen={hasOptionalErrors}
+        testID="site-optional-details"
+      >
+        <FormField
+          id="expectedCompletion"
+          label="Expected Completion"
+          error={errors.expectedCompletion}
+          className="mb-smd"
+        >
+          <DateField
+            value={expectedCompletion}
+            minDate={parsedStartDate}
+            placeholder="DD/MM/YYYY"
+            error={errors.expectedCompletion}
+            disabled={isSubmitting}
+            onChange={(_date, formatted) => {
+              onExpectedCompletionChange(formatted);
+              clearFieldError('expectedCompletion');
+            }}
+          />
+        </FormField>
+
+        <SiteCoverPhoto
+          variant="form"
+          coverImagePath={removeRequested ? null : existingCoverPath}
+          localUri={pendingLocalUri}
+          uploading={uploadingPhoto}
+          disabled={isSubmitting || uploadingPhoto}
+          showOptionalLabel
+          onPressAction={onOpenPhotoSheet}
+          className="mb-0"
+        />
+      </OptionalDetails>
     </>
   );
 }

@@ -11,7 +11,14 @@ import { LabourAttendanceGrid } from '@/components/labor/LabourAttendanceGrid';
 import { LabourShiftSelector, ShiftOptionValue, SHIFT_OPTIONS } from '@/components/labor/LabourShiftSelector';
 import { LabourAttendanceSummary } from '@/components/labor/LabourAttendanceSummary';
 import { IconSizes } from '@/constants/theme';
-import { LABOR_TRADES, TradeKey, LaborShiftDraft, CustomWorkPreset } from '@/lib/laborShifts';
+import {
+  LABOR_TRADES,
+  TradeKey,
+  LaborShiftDraft,
+  CustomWorkPreset,
+  getDraftShiftWorkerCountsForTrade,
+  getDraftTradeWorkerCounts,
+} from '@/lib/laborShifts';
 import { formatDateHuman } from '@/lib/dateUtils';
 import { cn } from '@/lib/utils';
 import { buildLabourGridAndBreakdown } from '@/components/sites/details/SiteLabourModalHelpers';
@@ -91,6 +98,29 @@ export function SiteLabourModal({
   });
 
   const shiftLabel = SHIFT_OPTIONS.find((s) => s.value === modalShift)?.label || '1 Shift';
+  const tradeWorkerCounts = React.useMemo(
+    () =>
+      getDraftTradeWorkerCounts({
+        counts: workerCounts,
+        shiftCounts: workerShiftCounts,
+        customWorkPresets,
+        customWorkCounts,
+        customWorkShiftCounts,
+      }),
+    [workerCounts, workerShiftCounts, customWorkPresets, customWorkCounts, customWorkShiftCounts],
+  );
+  const activeTradeShiftCounts = React.useMemo(
+    () =>
+      getDraftShiftWorkerCountsForTrade({
+        tradeKey: modalTrade,
+        counts: workerCounts,
+        shiftCounts: workerShiftCounts,
+        customWorkPresets,
+        customWorkCounts,
+        customWorkShiftCounts,
+      }),
+    [modalTrade, workerCounts, workerShiftCounts, customWorkPresets, customWorkCounts, customWorkShiftCounts],
+  );
   const isSubmitDisabled = isSaving || isSaveDisabled;
   const showMutedDisabled = isSubmitDisabled && !isSaving;
 
@@ -131,7 +161,11 @@ export function SiteLabourModal({
       visible={visible}
       title="Labour Attendance"
       titleIcon={<AppIcon name="labour" size={IconSizes.md} tone="brand" />}
-      subtitle={`${formatDateHuman(selectedDate)} • ${siteName}`}
+      subtitle={
+        hasUnsavedChanges
+          ? `${formatDateHuman(selectedDate)} • ${siteName} • Unsaved changes`
+          : `${formatDateHuman(selectedDate)} • ${siteName}`
+      }
       onClose={onClose}
       closeAccessibilityLabel="Close labour attendance modal"
       dismissible={!isSaving}
@@ -148,8 +182,24 @@ export function SiteLabourModal({
       >
         <AppTabs
           tabs={[
-            ...LABOR_TRADES.map((trade) => ({ key: trade.key as TradeKey | 'custom', label: trade.label })),
-            { key: 'custom' as const, label: 'Custom' },
+            ...LABOR_TRADES.map((trade) => {
+              const count = tradeWorkerCounts[trade.key] ?? 0;
+              return {
+                key: trade.key as TradeKey | 'custom',
+                label: trade.label,
+                badge: count > 0 ? count : undefined,
+                accessibilityLabel: count > 0 ? `${trade.label}, ${count} workers` : trade.label,
+              };
+            }),
+            (() => {
+              const customCount = tradeWorkerCounts.custom ?? 0;
+              return {
+                key: 'custom' as const,
+                label: 'Custom',
+                badge: customCount > 0 ? customCount : undefined,
+                accessibilityLabel: customCount > 0 ? `Custom, ${customCount} workers` : 'Custom',
+              };
+            })(),
           ]}
           activeKey={modalTrade}
           onSelect={onSelectTrade}
@@ -185,6 +235,7 @@ export function SiteLabourModal({
         <LabourShiftSelector
           selectedShift={modalShift}
           onSelectShift={onSelectShift}
+          shiftCounts={activeTradeShiftCounts}
           disabled={isSaving}
         />
 

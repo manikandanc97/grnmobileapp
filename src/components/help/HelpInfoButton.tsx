@@ -81,13 +81,13 @@ export function HelpInfoButton({
 
   return (
     <>
-      <View ref={anchorRef} collapsable={false} className={cn('shrink-0', className)}>
+      <View ref={anchorRef} collapsable={false} className={cn('shrink-0 w-touch-compact h-touch-compact items-center justify-center', className)}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={accessibilityLabel ?? `Help for ${entry.title}`}
           accessibilityHint="Opens contextual help tooltip"
           accessibilityState={{ expanded: isTooltipOpen }}
-          hitSlop={10}
+          hitSlop={12}
           onPress={measureAndToggle}
           onHoverIn={
             Platform.OS === 'web'
@@ -98,12 +98,16 @@ export function HelpInfoButton({
                 }
               : undefined
           }
-          className={cn(
-            'w-6 h-6 rounded-full items-center justify-center active:opacity-pressed',
-            isTooltipOpen ? 'bg-primary-bg' : 'bg-surface-muted',
-          )}
+          className="w-touch-min h-touch-min items-center justify-center active:opacity-pressed"
         >
-          <AppIcon name="info" size={size} tone={tone} />
+          <View
+            className={cn(
+              'w-6 h-6 rounded-full items-center justify-center',
+              isTooltipOpen ? 'bg-primary-bg' : 'bg-surface-muted',
+            )}
+          >
+            <AppIcon name="info" size={size} tone={tone} />
+          </View>
         </Pressable>
       </View>
 

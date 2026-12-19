@@ -7,6 +7,8 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { useRouter } from 'expo-router';
+import { safePush } from '@/lib/navigationHistory';
 import { Text } from '@/components/primitives/text';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { ScreenWrapper } from '@/components/ui/ScreenWrapper';
@@ -41,6 +43,7 @@ export interface SmartSearchViewProps {
 }
 
 export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewProps) {
+  const router = useRouter();
   const theme = useTheme();
   const [periodModalVisible, setPeriodModalVisible] = useState(false);
   const [pickingDateFor, setPickingDateFor] = useState<'start' | 'end' | null>(null);
@@ -81,6 +84,12 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
     d.setDate(d.getDate() - 1);
     return formatLocalDateStr(d);
   }, []);
+
+  const canNavigateToSelectedSite = Boolean(
+    selectedEntry?.siteId &&
+      !siteId &&
+      sites.some((s) => s.id === selectedEntry.siteId),
+  );
 
   const searchKeyExtractor = useCallback((item: ReportListItem) => item.id, []);
 
@@ -141,15 +150,19 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
           {period === 'custom' && (
             <View className="flex-row gap-sm">
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Select start date, currently ${customStart}`}
                 onPress={() => setPickingDateFor('start')}
-                className="flex-1 flex-row items-center justify-center gap-1.5 h-touch-compact rounded-sm bg-surface border border-border active:opacity-75"
+                className="flex-1 flex-row items-center justify-center gap-1.5 min-h-touch-min rounded-sm bg-surface border border-border active:opacity-75"
               >
                 <AppIcon name="calendar" size={IconSizes.xs} tone="brand" />
                 <Text className="text-caption font-semibold text-foreground">From: {customStart}</Text>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Select end date, currently ${customEnd}`}
                 onPress={() => setPickingDateFor('end')}
-                className="flex-1 flex-row items-center justify-center gap-1.5 h-touch-compact rounded-sm bg-surface border border-border active:opacity-75"
+                className="flex-1 flex-row items-center justify-center gap-1.5 min-h-touch-min rounded-sm bg-surface border border-border active:opacity-75"
               >
                 <AppIcon name="calendar" size={IconSizes.xs} tone="brand" />
                 <Text className="text-caption font-semibold text-foreground">To: {customEnd}</Text>
@@ -274,6 +287,15 @@ export function SmartSearchView({ showBack = false, siteId }: SmartSearchViewPro
         item={toSmartSearchLedgerItem(selectedEntry)}
         siteName={selectedEntry?.siteName}
         readOnly
+        onGoToSite={
+          canNavigateToSelectedSite
+            ? (targetSiteId) =>
+                safePush(router, {
+                  pathname: '/(app)/sites/[id]',
+                  params: { id: targetSiteId, from: 'reports' },
+                })
+            : undefined
+        }
         onClose={() => setSelectedEntry(null)}
       />
 

@@ -90,12 +90,13 @@ export const SearchBar = forwardRef<ComponentRef<typeof TextInput>, SearchBarPro
         {showClear ? (
           <Pressable
             onPress={handleClear}
-            className="w-7 h-7 rounded-full bg-border items-center justify-center ml-xs active:opacity-pressed"
-            hitSlop={10}
+            className="w-touch-min h-touch-min -mr-sm items-center justify-center active:opacity-pressed"
             accessibilityRole="button"
             accessibilityLabel="Clear search"
           >
-            <AppIcon name="close" size={ButtonTokens.compactIconSize} tone="secondary" />
+            <View className="w-7 h-7 rounded-full bg-border items-center justify-center">
+              <AppIcon name="close" size={ButtonTokens.compactIconSize} tone="secondary" />
+            </View>
           </Pressable>
         ) : null}
       </View>

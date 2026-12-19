@@ -90,8 +90,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.xs,
   },
   dateArrow: {
-    width: TouchTargets.min - 4,
-    height: TouchTargets.min - 4,
+    width: TouchTargets.min,
+    height: TouchTargets.min,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: Radius.sm,
@@ -101,7 +101,7 @@ const styles = StyleSheet.create({
   },
   dateCenter: {
     flex: 1,
-    minHeight: TouchTargets.min - 4,
+    minHeight: TouchTargets.min,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

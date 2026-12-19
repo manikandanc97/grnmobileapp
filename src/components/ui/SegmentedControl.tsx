@@ -72,7 +72,7 @@ export function SegmentedControl<T extends string = string>({
               'flex-1 rounded-sm items-center justify-center border',
               isVertical
                 ? 'flex-col py-sm px-xs gap-xs min-h-touch-min'
-                : 'flex-row px-sm py-xs gap-1.5 min-h-touch-compact',
+                : 'flex-row px-sm py-xs gap-1.5 min-h-touch-min',
               isActive
                 ? isSubtle
                   ? 'bg-surface border-brand'

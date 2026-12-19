@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { CloudOff, RefreshCw, AlertTriangle } from 'lucide-react-native';
-import { Typography, Radius, Colors } from '@/constants/theme';
+import { Typography, Radius, Colors, TouchTargets } from '@/constants/theme';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { ConfirmDeleteDialog } from '@/components/actions/ConfirmDeleteDialog';
 import { ErrorDialog } from '@/components/ui/ErrorDialog';
@@ -334,9 +334,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    minHeight: 36,
+    minHeight: TouchTargets.min,
     paddingVertical: 6,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     borderRadius: Radius.sm,
     backgroundColor: Colors.light.accentBg,
   },

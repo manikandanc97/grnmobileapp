@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { Colors, Radius, Spacing, Typography } from '@/constants/theme';
+import { Colors, Radius, Spacing, TouchTargets, Typography } from '@/constants/theme';
 
 export type ShiftOptionValue = '0.5' | '1' | '1.5' | '2';
 
@@ -14,12 +14,14 @@ export const SHIFT_OPTIONS: { value: ShiftOptionValue; label: string }[] = [
 interface LabourShiftSelectorProps {
   selectedShift: ShiftOptionValue;
   onSelectShift: (shift: ShiftOptionValue) => void;
+  shiftCounts?: Partial<Record<ShiftOptionValue, number>>;
   disabled?: boolean;
 }
 
 export function LabourShiftSelector({
   selectedShift,
   onSelectShift,
+  shiftCounts,
   disabled = false,
 }: LabourShiftSelectorProps) {
   return (
@@ -28,10 +30,12 @@ export function LabourShiftSelector({
       <View style={styles.row}>
         {SHIFT_OPTIONS.map((opt) => {
           const active = opt.value === selectedShift;
+          const count = shiftCounts?.[opt.value] ?? 0;
           return (
             <Pressable
               key={opt.value}
               accessibilityRole="button"
+              accessibilityLabel={count > 0 ? `${opt.label}, ${count} workers` : opt.label}
               accessibilityState={{ selected: active }}
               disabled={disabled}
               onPress={() => onSelectShift(opt.value)}
@@ -42,7 +46,7 @@ export function LabourShiftSelector({
               ]}
             >
               <Text style={[styles.pillText, active && styles.pillTextActive]} numberOfLines={1}>
-                {opt.label}
+                {count > 0 ? `${opt.label} (${count})` : opt.label}
               </Text>
             </Pressable>
           );
@@ -72,7 +76,7 @@ const styles = StyleSheet.create({
   },
   pill: {
     flex: 1,
-    height: 36,
+    minHeight: TouchTargets.min,
     borderRadius: Radius.sm,
     backgroundColor: Colors.light.surfaceMuted,
     borderWidth: 1,

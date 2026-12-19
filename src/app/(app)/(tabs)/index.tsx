@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
   View,
   ScrollView,
@@ -9,7 +9,11 @@ import { useRouter } from 'expo-router';
 import { safePush, safeNavigate } from '@/lib/navigationHistory';
 import { HomeHeader } from '@/components/dashboard/HomeHeader';
 import { OverviewSection } from '@/components/dashboard/OverviewSection';
+import { QuickActionsSection, type HomeQuickActionType } from '@/components/dashboard/QuickActionsSection';
 import { ActiveSitesSection } from '@/components/dashboard/ActiveSitesSection';
+import { SiteSelectionBottomSheet } from '@/components/ui/SiteSelectionBottomSheet';
+import { SiteQuickExpenseModal } from '@/components/sites/details/SiteQuickExpenseModal';
+import { SiteReceiptModal } from '@/components/sites/details/SiteReceiptModal';
 import { SiteItem } from '@/types/dashboard';
 import { useSites } from '@/hooks/useSites';
 import { useDashboard } from '@/hooks/useDashboard';
@@ -20,15 +24,27 @@ import { ErrorState } from '@/components/ui/ErrorState';
 import { OfflineIndicator } from '@/components/ui/OfflineIndicator';
 import { NoInternetScreen } from '@/components/ui/NoInternetScreen';
 import { parseAppError } from '@/lib/errorHandler';
+import { normalizeSiteStatus } from '@/lib/siteStatus';
 import { toast } from '@/lib/toast';
 import { useTheme } from '@/hooks/use-theme';
 import { Spacing } from '@/constants/theme';
 import { markStartupContentReady } from '@/lib/startupReadiness';
 
+const QUICK_ACTION_SUBTITLES: Record<HomeQuickActionType, string> = {
+  expense: 'Select a site for Add Expense',
+  receipt: 'Select a site for Receive Money',
+  attendance: 'Select a site for Labour Attendance',
+};
+
 export default function HomeDashboardScreen() {
   const router = useRouter();
   const theme = useTheme();
   const [refreshing, setRefreshing] = useState(false);
+  const [pendingQuickAction, setPendingQuickAction] = useState<HomeQuickActionType | null>(null);
+  const [activeQuickEntry, setActiveQuickEntry] = useState<{
+    type: 'expense' | 'receipt';
+    site: SiteItem;
+  } | null>(null);
 
   useDoubleBackToExit({ enabled: true });
 
@@ -41,6 +57,43 @@ export default function HomeDashboardScreen() {
     lastUpdated,
     refetch: refetchDashboard,
   } = useDashboard('all');
+
+  const eligibleSites = useMemo(
+    () => sites.filter((s) => normalizeSiteStatus(s.status) !== 'Completed'),
+    [sites],
+  );
+
+  const handleSelectQuickAction = useCallback((action: HomeQuickActionType) => {
+    setPendingQuickAction(action);
+  }, []);
+
+  const handleSelectQuickActionSite = useCallback(
+    (site: SiteItem) => {
+      const action = pendingQuickAction;
+      setPendingQuickAction(null);
+      if (!action) return;
+
+      if (action === 'attendance') {
+        safePush(router, {
+          pathname: '/(app)/labor',
+          params: { siteId: site.id, from: 'home' },
+        });
+        return;
+      }
+
+      setActiveQuickEntry({ type: action, site });
+    },
+    [pendingQuickAction, router],
+  );
+
+  const handleCloseQuickEntry = useCallback(() => {
+    setActiveQuickEntry(null);
+  }, []);
+
+  const handleQuickEntrySaved = useCallback(async () => {
+    setActiveQuickEntry(null);
+    await refetchDashboard();
+  }, [refetchDashboard]);
 
   useEffect(() => {
     if (metrics) {
@@ -125,6 +178,11 @@ export default function HomeDashboardScreen() {
                 style={{ marginHorizontal: Spacing.md, marginTop: Spacing.md }}
               />
 
+              <QuickActionsSection
+                onSelectAction={handleSelectQuickAction}
+                disabled={sitesLoading && sites.length === 0}
+              />
+
               {sitesLoading && sites.length === 0 && !refreshing ? (
                 <ActiveSitesSkeleton count={2} />
               ) : sitesError && sites.length === 0 ? (
@@ -152,6 +210,34 @@ export default function HomeDashboardScreen() {
           )}
         </ScrollView>
       </View>
+
+      <SiteSelectionBottomSheet
+        visible={pendingQuickAction !== null}
+        subtitle={pendingQuickAction ? QUICK_ACTION_SUBTITLES[pendingQuickAction] : undefined}
+        sites={eligibleSites}
+        onSelectSite={handleSelectQuickActionSite}
+        onClose={() => setPendingQuickAction(null)}
+        emptyTitle="No eligible active sites"
+        emptyDescription="Completed sites are read-only. Create or reopen a site to record entries."
+      />
+
+      <SiteQuickExpenseModal
+        visible={activeQuickEntry?.type === 'expense'}
+        mode="create"
+        siteId={activeQuickEntry?.site.id}
+        siteName={activeQuickEntry?.site.name ?? ''}
+        onClose={handleCloseQuickEntry}
+        onSaved={handleQuickEntrySaved}
+      />
+
+      <SiteReceiptModal
+        visible={activeQuickEntry?.type === 'receipt'}
+        mode="create"
+        siteId={activeQuickEntry?.site.id}
+        siteName={activeQuickEntry?.site.name ?? ''}
+        onClose={handleCloseQuickEntry}
+        onSaved={handleQuickEntrySaved}
+      />
     </ScreenWrapper>
   );
 }

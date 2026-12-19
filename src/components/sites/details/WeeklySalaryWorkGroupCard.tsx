@@ -218,7 +218,7 @@ export function WeeklySalaryWorkGroupCard({
 
         {groupCardState.showRemainingAdvanceRow ? (
           <View className="mt-sm bg-warning-bg rounded-sm px-smd py-xs border border-border-subtle flex-row items-center justify-between">
-            <Text className="text-label font-semibold text-warning">Remaining Advance</Text>
+            <Text className="text-label font-semibold text-warning">Advance for Next Week</Text>
             <Money amount={group.excessAdvance} className="text-label font-bold text-warning" />
           </View>
         ) : null}

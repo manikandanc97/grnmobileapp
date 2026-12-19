@@ -3,16 +3,14 @@ import { TextInput, View } from 'react-native';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { IconSizes } from '@/constants/theme';
 import { OptionalDetails } from '@/components/ui/OptionalDetails';
-import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { FormField } from '@/components/ui/FormField';
 import { TextField } from '@/components/ui/TextField';
 import { SelectField, SelectOption } from '@/components/ui/SelectField';
 import { DateField } from '@/components/ui/DateField';
 import {
   ExpenseCategory,
-  PaymentStatus,
+  type PaymentStatus,
   EXPENSE_CATEGORIES,
-  PAYMENT_STATUSES,
 } from '@/lib/constants/expenses';
 
 interface ExpenseFormFieldsProps {
@@ -29,8 +27,8 @@ interface ExpenseFormFieldsProps {
   onCategoryChange: (v: ExpenseCategory) => void;
   effectiveSiteId: string;
   onSiteChange: (v: string) => void;
-  paymentStatus: PaymentStatus;
-  onPaymentStatusChange: (v: PaymentStatus) => void;
+  paymentStatus?: PaymentStatus;
+  onPaymentStatusChange?: (v: PaymentStatus) => void;
   expenseDate: Date;
   onExpenseDateChange: (d: Date) => void;
   vendor: string;
@@ -61,8 +59,6 @@ export function ExpenseFormFields({
   onCategoryChange,
   effectiveSiteId,
   onSiteChange,
-  paymentStatus,
-  onPaymentStatusChange,
   expenseDate,
   onExpenseDateChange,
   vendor,
@@ -78,12 +74,23 @@ export function ExpenseFormFields({
   referenceInputRef,
   notesInputRef,
 }: ExpenseFormFieldsProps) {
+  const hasOptionalValues = Boolean(vendor.trim() || reference.trim() || notes.trim());
+  const hasOptionalErrors = Boolean(errors.vendor || errors.reference || errors.notes);
+
   return (
     <View className="pt-xs">
-      <FormField id="title" label="Expense Title" required error={errors.title}>
+      <FormField id="expense_date" label="Date" required>
+        <DateField
+          value={expenseDate}
+          onChange={onExpenseDateChange}
+          disabled={saving}
+        />
+      </FormField>
+
+      <FormField id="title" label="Description" required error={errors.title}>
         <TextField
           id="title"
-          placeholder="What is this expense for?"
+          placeholder="e.g. Cement, Sand, Electrical, JCB, Centring"
           value={title}
           onChangeText={(v) => {
             onTitleChange(v);
@@ -108,7 +115,7 @@ export function ExpenseFormFields({
           ref={amountInputRef}
           id="amount"
           placeholder="0.00"
-          keyboardType="numeric"
+          keyboardType="decimal-pad"
           value={amount}
           onChangeText={(v) => {
             onAmountChange(v);
@@ -162,43 +169,19 @@ export function ExpenseFormFields({
         )}
       </FormField>
 
-      <FormField label="Payment Status">
-        <SegmentedControl<PaymentStatus>
-          variant="subtle"
-          disabled={saving}
-          value={paymentStatus}
-          onChange={onPaymentStatusChange}
-          options={PAYMENT_STATUSES.map((s) => ({
-            key: s,
-            label: s,
-            icon: (active) => (
-              <AppIcon
-                name={s === 'Paid' ? 'success' : 'pending'}
-                size={IconSizes.sm}
-                tone={active ? (s === 'Paid' ? 'success' : 'warning') : 'secondary'}
-              />
-            ),
-          }))}
-        />
-      </FormField>
-
-      <FormField id="expense_date" label="Expense Date" required>
-        <DateField
-          value={expenseDate}
-          onChange={onExpenseDateChange}
-          disabled={saving}
-        />
-      </FormField>
-
-      <OptionalDetails initiallyOpen={isEdit || Boolean(vendor || reference || notes)}>
-        <FormField id="vendor" label="Vendor (Optional)">
+      <OptionalDetails
+        initiallyOpen={isEdit && hasOptionalValues}
+        forceOpen={hasOptionalErrors}
+        title="More details (optional)"
+      >
+        <FormField id="vendor" label="Supplier / Vendor (Optional)">
           <TextField
             ref={vendorInputRef}
             id="vendor"
-            placeholder="Who was paid?"
+            placeholder="e.g. Sri Lakshmi Traders"
             value={vendor}
             onChangeText={onVendorChange}
-            leftIcon={<AppIcon name="party" size={IconSizes.md} tone="secondary" />}
+            leftIcon={<AppIcon name="supplier" size={IconSizes.md} tone="secondary" />}
             returnKeyType="next"
             nextFieldRef={referenceInputRef}
             editable={!saving}
@@ -223,7 +206,7 @@ export function ExpenseFormFields({
           <TextField
             ref={notesInputRef}
             id="notes"
-            placeholder="Add any additional details or invoice info..."
+            placeholder="Add any extra details or bill info..."
             multiline
             numberOfLines={4}
             value={notes}

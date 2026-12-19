@@ -137,7 +137,7 @@ export function buildSiteAccountsReportPdfHtml(data: SiteAccountsReportData): st
         <div class="summary-value" style="color:${REPORT_PDF_THEME.amountOut};">${escapeHtml(formatCurrency(summary.expensesTotal))}</div>
       </div>
       <div class="summary-card">
-        <div class="summary-label">Balance Amount</div>
+        <div class="summary-label">Cash Balance</div>
         <div class="summary-value" style="color:${balanceColor};">${escapeHtml(formatCurrency(summary.balance))}</div>
       </div>
     </div>

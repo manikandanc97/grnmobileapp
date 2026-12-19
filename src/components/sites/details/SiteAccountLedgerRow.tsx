@@ -213,7 +213,7 @@ export const SiteAccountLedgerRow = React.memo(function SiteAccountLedgerRow({
         </View>
       )}
 
-      <View className="pl-smd pr-xs py-sm justify-center shrink-0">
+      <View className="pr-xs py-xs justify-center shrink-0">
         <EntityActionMenu
           title={displayTitle}
           subtitle={menuSubtitle}

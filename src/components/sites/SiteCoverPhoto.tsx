@@ -62,22 +62,24 @@ export function SiteCoverPhoto({
             localUri={localUri}
             containerStyle={{ width: '100%', aspectRatio: 16 / 9 }}
           />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Edit site cover photo"
-            disabled={isInteractionDisabled}
-            onPress={(e) => {
-              e.stopPropagation();
-              onPressAction();
-            }}
-            hitSlop={8}
-            className={cn(
-              'absolute top-sm right-sm w-touch-compact h-touch-compact rounded-full bg-backdrop items-center justify-center active:opacity-pressed',
-              isInteractionDisabled && 'opacity-disabled',
-            )}
-          >
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Edit site cover photo"
+          disabled={isInteractionDisabled}
+          onPress={(e) => {
+            e.stopPropagation();
+            onPressAction();
+          }}
+          className={cn(
+            'absolute top-xs right-xs w-touch-min h-touch-min items-center justify-center active:opacity-pressed',
+            isInteractionDisabled && 'opacity-disabled',
+          )}
+        >
+          <View className="w-touch-compact h-touch-compact rounded-full bg-backdrop items-center justify-center">
             <AppIcon name="edit" size={IconSizes.sm} tone="onPrimary" />
-          </Pressable>
+          </View>
         </Pressable>
 
         {uploading ? (
@@ -154,6 +156,7 @@ export function SiteCoverPhoto({
         size="compact"
         variant="outline"
         title={hasImage ? 'Change' : 'Upload'}
+        className="min-h-touch-min"
         icon={
           <AppIcon
             name={hasImage ? 'edit' : 'camera'}

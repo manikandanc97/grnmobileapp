@@ -62,7 +62,7 @@ export function AddCustomWorkBar({
           disabled={isSaving}
           accessibilityRole="button"
           accessibilityLabel="Add custom work"
-          className="w-10 h-10 rounded-sm bg-brand items-center justify-center active:opacity-pressed"
+          className="w-touch-min h-touch-min rounded-sm bg-brand items-center justify-center active:opacity-pressed"
         >
           <AppIcon name="add" size={IconSizes.sm} tone="onPrimary" />
         </Pressable>
@@ -115,7 +115,7 @@ export function WageRateEditorBar({
         onPress={onDone}
         accessibilityRole="button"
         accessibilityLabel="Done editing wage rate"
-        className="w-10 h-10 rounded-sm bg-brand items-center justify-center active:opacity-pressed"
+        className="w-touch-min h-touch-min rounded-sm bg-brand items-center justify-center active:opacity-pressed"
       >
         <AppIcon name="confirm" size={IconSizes.sm} tone="onPrimary" />
       </Pressable>

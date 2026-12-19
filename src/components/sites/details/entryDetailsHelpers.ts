@@ -86,7 +86,7 @@ export function buildAttendanceBreakdown(row: SiteLaborDailyRow): {
       LABOR_TRADES.find((t) => t.key === tradeKey)?.label ?? tradeKey;
     lines.push({
       key: `lump:${tradeKey}`,
-      label: `${tradeLabel} (Lump Sum)`,
+      label: `${tradeLabel} (Fixed Amount)`,
       detail: `${ls.persons} worker${ls.persons === 1 ? '' : 's'} · ${ls.labourDays} day${ls.labourDays === 1 ? '' : 's'}`,
       amount: ls.amount,
     });

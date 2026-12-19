@@ -60,12 +60,16 @@ export function TooltipCardContent({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close tooltip"
-          hitSlop={10}
+          hitSlop={12}
           onPress={onClose}
-          className="w-6 h-6 rounded-full items-center justify-center shrink-0 active:opacity-pressed"
-          style={{ backgroundColor: TooltipTokens.headerCloseBg }}
+          className="w-touch-min h-touch-min -m-3 items-center justify-center shrink-0 active:opacity-pressed"
         >
-          <AppIcon name="close" size={14} color={TooltipTokens.headerText} />
+          <View
+            className="w-6 h-6 rounded-full items-center justify-center"
+            style={{ backgroundColor: TooltipTokens.headerCloseBg }}
+          >
+            <AppIcon name="close" size={14} color={TooltipTokens.headerText} />
+          </View>
         </Pressable>
       </View>
 
@@ -186,7 +190,7 @@ export function TooltipCardContent({
             accessibilityRole="button"
             accessibilityLabel={`Open full details for ${entry.title}`}
             onPress={onOpenFullGuide}
-            className="rounded-button-compact px-smd py-xs flex-row items-center justify-between gap-sm active:opacity-pressed"
+            className="min-h-touch-min rounded-button-compact px-smd py-xs flex-row items-center justify-between gap-sm active:opacity-pressed"
             style={{ backgroundColor: TooltipTokens.actionBg }}
           >
             <Text

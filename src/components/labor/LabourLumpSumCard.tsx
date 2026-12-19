@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Input } from '@/components/primitives/input';
 import { LumpSumEntry } from '@/lib/laborShifts';
 import { parseWholeInt } from '@/hooks/useLabourAttendanceForm';
-import { Colors, Spacing, Typography, Radius, Shadows } from '@/constants/theme';
+import { Colors, Spacing, TouchTargets, Typography, Radius, Shadows } from '@/constants/theme';
 
 function sanitizeDecimalInput(txt: string): string {
   const cleaned = txt.replace(/[^0-9.]/g, '');
@@ -23,6 +23,9 @@ export function LabourModeToggle({ enabled, onToggle }: LabourModeToggleProps) {
       <Text style={styles.modeToggleLabel}>Entry Mode</Text>
       <View style={styles.modeTogglePills}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Wage Rate entry mode"
+          accessibilityState={{ selected: !enabled }}
           onPress={() => onToggle(false)}
           style={[styles.modePill, !enabled && styles.modePillActive]}
         >
@@ -31,11 +34,14 @@ export function LabourModeToggle({ enabled, onToggle }: LabourModeToggleProps) {
           </Text>
         </Pressable>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Fixed Amount entry mode"
+          accessibilityState={{ selected: enabled }}
           onPress={() => onToggle(true)}
           style={[styles.modePill, enabled && styles.modePillActive]}
         >
           <Text style={[styles.modePillText, enabled && styles.modePillTextActive]}>
-            Lump Sum
+            Fixed Amount
           </Text>
         </Pressable>
       </View>
@@ -58,9 +64,9 @@ export function LabourLumpSumCard({ tradeLabel, entry, onUpdate }: LabourLumpSum
 
   return (
     <View style={styles.lumpSumCard}>
-      <Text style={styles.lumpSumTitle}>{tradeLabel} — Lump Sum Entry</Text>
+      <Text style={styles.lumpSumTitle}>{tradeLabel} — Fixed Amount Entry</Text>
       <Text style={styles.lumpSumHint}>
-        Manual lump sum amount is used for {tradeLabel}. Wage-rate counts are excluded to prevent
+        Manual fixed amount is used for {tradeLabel}. Wage-rate counts are excluded to prevent
         double counting.
       </Text>
 
@@ -166,6 +172,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   modePill: {
+    minHeight: TouchTargets.min,
+    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: Radius.sm,

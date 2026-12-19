@@ -164,6 +164,8 @@ function SiteQuickExpenseModalContent({
                 description={form.description}
                 onDescriptionChange={form.setDescription}
                 descriptionSuggestions={form.descriptionSuggestions}
+                unitRateSuggestion={form.unitRateSuggestion}
+                onApplyUnitRateSuggestion={form.applyUnitRateSuggestion}
                 entryMode={form.entryMode}
                 onModeChange={form.handleModeChange}
                 directAmount={form.directAmount}

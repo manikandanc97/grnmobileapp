@@ -84,13 +84,13 @@ export function validateAttendanceForm(
     if (ls?.enabled) {
       if (!Number.isFinite(ls.amount) || ls.amount < 0) {
         return {
-          title: 'Invalid Lump Sum',
-          message: `Lump sum amount for ${tradeKey} cannot be negative.`,
+          title: 'Invalid Fixed Amount',
+          message: `Fixed amount for ${tradeKey} cannot be negative.`,
         };
       }
       if (!Number.isFinite(ls.labourDays) || ls.labourDays < 0) {
         return {
-          title: 'Invalid Lump Sum',
+          title: 'Invalid Fixed Amount',
           message: `Labour days for ${tradeKey} cannot be negative.`,
         };
       }

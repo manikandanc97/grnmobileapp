@@ -1,5 +1,13 @@
-import React, { useCallback } from 'react';
-import { FlatList, RefreshControl, View } from 'react-native';
+import React, { useCallback, useMemo } from 'react';
+import { router } from 'expo-router';
+import {
+  FlatList,
+  RefreshControl,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
+import { safePush } from '@/lib/navigationHistory';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { IconSizes } from '@/constants/theme';
 import { Card } from '@/components/primitives/card';
@@ -23,6 +31,7 @@ interface SiteWeeklySalaryViewProps {
   siteId: string;
   siteName: string;
   siteLocation?: string | null;
+  isSiteReadOnly?: boolean;
   active: boolean;
   cachedLaborHistory?: SiteLaborDailyRow[];
   cachedSettlements?: WeeklyLabourSettlementRow[];
@@ -30,15 +39,20 @@ interface SiteWeeklySalaryViewProps {
   onCloseExportSheet: () => void;
   onExportAvailabilityChange?: (canExport: boolean) => void;
   summaryHeaderComponent?: React.ReactNode;
-  stickyHeaderComponent: React.ReactNode;
+  stickyHeaderComponent?: React.ReactNode;
+  onScrollOffsetChange?: (offsetY: number) => void;
 }
 
 type WeeklyListRow =
   | { id: '__sticky_controls__'; type: 'sticky-controls' }
   | { id: '__weekly_body__'; type: 'weekly-body' };
 
-const WEEKLY_LIST_ROWS: readonly WeeklyListRow[] = [
+const WEEKLY_LIST_ROWS_WITH_STICKY: readonly WeeklyListRow[] = [
   { id: '__sticky_controls__', type: 'sticky-controls' },
+  { id: '__weekly_body__', type: 'weekly-body' },
+];
+
+const WEEKLY_LIST_ROWS_BODY_ONLY: readonly WeeklyListRow[] = [
   { id: '__weekly_body__', type: 'weekly-body' },
 ];
 
@@ -46,6 +60,7 @@ export function SiteWeeklySalaryView({
   siteId,
   siteName,
   siteLocation,
+  isSiteReadOnly = false,
   active,
   cachedLaborHistory,
   cachedSettlements,
@@ -54,6 +69,7 @@ export function SiteWeeklySalaryView({
   onExportAvailabilityChange,
   summaryHeaderComponent,
   stickyHeaderComponent,
+  onScrollOffsetChange,
 }: SiteWeeklySalaryViewProps) {
   const theme = useTheme();
   const {
@@ -109,9 +125,47 @@ export function SiteWeeklySalaryView({
   const isCurrentMonth =
     selectedYear === today.getFullYear() && selectedMonth === today.getMonth();
 
+  const targetAttendanceDate = useMemo(() => {
+    if (!fromDate || !toDate || fromDate > todayYmd) return null;
+    if (fromDate <= todayYmd && todayYmd <= toDate) return todayYmd;
+    const eligibleDays = weekDates.filter((d) => d.ymd <= todayYmd);
+    return eligibleDays.length > 0 ? eligibleDays[eligibleDays.length - 1].ymd : null;
+  }, [fromDate, toDate, todayYmd, weekDates]);
+
+  const canRecordAttendanceForWeek =
+    hasLoadedOnce &&
+    !loading &&
+    !error &&
+    !isSiteReadOnly &&
+    visibleWorkGroups.length === 0 &&
+    advanceSummary.grossWages === 0 &&
+    advanceSummary.previouslyPaid === 0 &&
+    Boolean(targetAttendanceDate);
+
+  const handleRecordAttendance = useCallback(() => {
+    if (!targetAttendanceDate) return;
+    safePush(router, {
+      pathname: '/(app)/labor',
+      params: { siteId, date: targetAttendanceDate },
+    });
+  }, [siteId, targetAttendanceDate]);
+
+  const hasStickyControls = Boolean(stickyHeaderComponent);
+  const listRows = useMemo(
+    () => (hasStickyControls ? WEEKLY_LIST_ROWS_WITH_STICKY : WEEKLY_LIST_ROWS_BODY_ONLY),
+    [hasStickyControls],
+  );
+
+  const handleListScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      onScrollOffsetChange?.(event.nativeEvent.contentOffset.y);
+    },
+    [onScrollOffsetChange],
+  );
+
   const renderListHeader = useCallback(() => {
     if (!summaryHeaderComponent) {
-      return <View className="h-smd" />;
+      return null;
     }
     return (
       <View collapsable={false} className="px-screen-x pt-smd pb-0">
@@ -163,6 +217,8 @@ export function SiteWeeklySalaryView({
                 icon={<AppIcon name="calendar" size={IconSizes.xl} tone="muted" />}
                 title="No weekly labour recorded"
                 description="No attendance or advances found for the selected week."
+                actionLabel={canRecordAttendanceForWeek ? 'Record Attendance' : undefined}
+                onAction={canRecordAttendanceForWeek ? handleRecordAttendance : undefined}
               />
             </Card>
           ) : (
@@ -192,7 +248,7 @@ export function SiteWeeklySalaryView({
   return (
     <View className="flex-1">
       <FlatList
-        data={WEEKLY_LIST_ROWS}
+        data={listRows}
         keyExtractor={(row) => row.id}
         renderItem={({ item }) => {
           if (item.type === 'sticky-controls') {
@@ -204,11 +260,14 @@ export function SiteWeeklySalaryView({
           }
           return renderWeeklyBody();
         }}
-        ListHeaderComponent={renderListHeader}
-        stickyHeaderIndices={[1]}
+        ListHeaderComponent={summaryHeaderComponent ? renderListHeader : undefined}
+        stickyHeaderIndices={hasStickyControls ? [1] : undefined}
+        onScroll={onScrollOffsetChange ? handleListScroll : undefined}
+        scrollEventThrottle={16}
         removeClippedSubviews={false}
         nestedScrollEnabled
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="none"
         showsVerticalScrollIndicator={false}
         contentContainerClassName="pb-2xl"
         refreshControl={

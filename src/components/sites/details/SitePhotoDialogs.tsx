@@ -70,7 +70,7 @@ export function SitePhotoDialogs({
             accessibilityRole="button"
             accessibilityLabel="Close full screen preview"
             onPress={onClosePhotoPreview}
-            className="absolute top-12 right-5 w-11 h-11 rounded-full bg-white/15 items-center justify-center z-10"
+            className="absolute top-12 right-5 w-touch-min h-touch-min rounded-full bg-white/15 items-center justify-center z-10"
           >
             <X size={24} color={theme.onPrimary} />
           </Pressable>

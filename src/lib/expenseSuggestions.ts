@@ -2,6 +2,12 @@ export type SuggestionField = 'description' | 'supplier';
 
 export type SuggestionSource = 'expense' | 'material';
 
+export interface UnitRateSnapshot {
+  unit?: string;
+  rate?: number;
+  usedAt: string;
+}
+
 export interface SuggestionEntry {
   key: string;
   value: string;
@@ -9,6 +15,10 @@ export interface SuggestionEntry {
   lastUsedAt: string;
   siteIds: string[];
   sources: SuggestionSource[];
+  lastUnit?: string;
+  lastRate?: number;
+  lastRateUsedAt?: string;
+  siteUnitRates?: Record<string, UnitRateSnapshot>;
 }
 
 export interface AccountSuggestionIndex {
@@ -30,6 +40,9 @@ export interface RawExpenseSuggestionRow {
   site_id?: string | null;
   expense_date?: string | null;
   created_at?: string | null;
+  entry_mode?: string | null;
+  unit?: string | null;
+  rate?: number | null;
 }
 
 export interface RawMaterialSuggestionRow {
@@ -38,6 +51,8 @@ export interface RawMaterialSuggestionRow {
   site_id?: string | null;
   purchase_date?: string | null;
   created_at?: string | null;
+  unit?: string | null;
+  unit_price?: number | null;
 }
 
 export const DEFAULT_SUGGESTION_LIMIT = 6;
@@ -65,6 +80,47 @@ function resolveRecencyTimestamp(primary?: string | null, fallback?: string | nu
   return '';
 }
 
+function normalizeUnitValue(raw?: string | null): string | undefined {
+  const trimmed = (raw ?? '').trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function normalizeRateValue(raw?: number | null): number | undefined {
+  if (raw === null || raw === undefined) return undefined;
+  const num = Number(raw);
+  return Number.isFinite(num) && num > 0 ? num : undefined;
+}
+
+function applyUnitRateToEntry(
+  entry: SuggestionEntry,
+  siteId: string,
+  usedAt: string,
+  unit?: string,
+  rate?: number,
+): void {
+  if (!unit && rate === undefined) return;
+  if (usedAt && (!entry.lastRateUsedAt || usedAt >= entry.lastRateUsedAt)) {
+    entry.lastRateUsedAt = usedAt;
+    if (unit) entry.lastUnit = unit;
+    if (rate !== undefined) entry.lastRate = rate;
+  } else {
+    if (!entry.lastUnit && unit) entry.lastUnit = unit;
+    if (entry.lastRate === undefined && rate !== undefined) entry.lastRate = rate;
+  }
+
+  if (siteId) {
+    if (!entry.siteUnitRates) entry.siteUnitRates = {};
+    const prevSite = entry.siteUnitRates[siteId];
+    if (!prevSite || (usedAt && (!prevSite.usedAt || usedAt >= prevSite.usedAt))) {
+      entry.siteUnitRates[siteId] = {
+        unit: unit ?? prevSite?.unit,
+        rate: rate ?? prevSite?.rate,
+        usedAt,
+      };
+    }
+  }
+}
+
 function upsertMapEntry(
   map: Map<string, SuggestionEntry>,
   rawValue: string | null | undefined,
@@ -72,6 +128,7 @@ function upsertMapEntry(
   usedAt: string,
   source: SuggestionSource,
   increment = 1,
+  unitRate?: { unit?: string; rate?: number },
 ): void {
   const cleaned = cleanSuggestionWording(rawValue ?? '');
   if (!cleaned) return;
@@ -79,17 +136,21 @@ function upsertMapEntry(
   if (!key) return;
 
   const cleanSiteId = (siteId ?? '').trim();
+  const unit = normalizeUnitValue(unitRate?.unit);
+  const rate = normalizeRateValue(unitRate?.rate);
   const existing = map.get(key);
 
   if (!existing) {
-    map.set(key, {
+    const entry: SuggestionEntry = {
       key,
       value: cleaned,
       count: Math.max(1, increment),
       lastUsedAt: usedAt,
       siteIds: cleanSiteId ? [cleanSiteId] : [],
       sources: [source],
-    });
+    };
+    applyUnitRateToEntry(entry, cleanSiteId, usedAt, unit, rate);
+    map.set(key, entry);
     return;
   }
 
@@ -107,6 +168,7 @@ function upsertMapEntry(
   if (!existing.sources.includes(source)) {
     existing.sources.push(source);
   }
+  applyUnitRateToEntry(existing, cleanSiteId, usedAt, unit, rate);
 }
 
 /**
@@ -122,13 +184,30 @@ export function buildSuggestionIndexFromRows(params: {
 
   for (const row of params.expenses ?? []) {
     const usedAt = resolveRecencyTimestamp(row.expense_date, row.created_at);
-    upsertMapEntry(descriptionMap, row.title, row.site_id, usedAt, 'expense');
+    const hasQuantityRate = row.entry_mode === 'quantity_rate' || Boolean(row.unit) || (row.rate ?? 0) > 0;
+    upsertMapEntry(
+      descriptionMap,
+      row.title,
+      row.site_id,
+      usedAt,
+      'expense',
+      1,
+      hasQuantityRate ? { unit: row.unit ?? undefined, rate: row.rate ?? undefined } : undefined,
+    );
     upsertMapEntry(supplierMap, row.vendor, row.site_id, usedAt, 'expense');
   }
 
   for (const row of params.materials ?? []) {
     const usedAt = resolveRecencyTimestamp(row.purchase_date, row.created_at);
-    upsertMapEntry(descriptionMap, row.name, row.site_id, usedAt, 'material');
+    upsertMapEntry(
+      descriptionMap,
+      row.name,
+      row.site_id,
+      usedAt,
+      'material',
+      1,
+      { unit: row.unit ?? undefined, rate: row.unit_price ?? undefined },
+    );
     upsertMapEntry(supplierMap, row.supplier, row.site_id, usedAt, 'material');
   }
 
@@ -185,6 +264,20 @@ export function mergeSuggestionIndexes(
           existing.sources.push(src);
         }
       }
+      if (item.lastUnit || item.lastRate !== undefined) {
+        applyUnitRateToEntry(
+          existing,
+          '',
+          item.lastRateUsedAt ?? item.lastUsedAt,
+          item.lastUnit,
+          item.lastRate,
+        );
+      }
+      if (item.siteUnitRates) {
+        for (const [sid, snap] of Object.entries(item.siteUnitRates)) {
+          applyUnitRateToEntry(existing, sid, snap.usedAt, snap.unit, snap.rate);
+        }
+      }
     }
   };
 
@@ -211,12 +304,19 @@ export function recordSuggestionUsageInIndex(
     description?: string | null;
     supplierName?: string | null;
     date?: string | null;
+    unit?: string | null;
+    rate?: number | null;
   },
 ): AccountSuggestionIndex {
   const descMap = new Map<string, SuggestionEntry>(
     index.descriptions.map((item) => [
       item.key,
-      { ...item, siteIds: [...item.siteIds], sources: [...item.sources] },
+      {
+        ...item,
+        siteIds: [...item.siteIds],
+        sources: [...item.sources],
+        siteUnitRates: item.siteUnitRates ? { ...item.siteUnitRates } : undefined,
+      },
     ]),
   );
   const supMap = new Map<string, SuggestionEntry>(
@@ -227,7 +327,15 @@ export function recordSuggestionUsageInIndex(
   );
 
   const usedAt = resolveRecencyTimestamp(params.date, new Date().toISOString());
-  upsertMapEntry(descMap, params.description, params.siteId, usedAt, 'expense', 1);
+  upsertMapEntry(
+    descMap,
+    params.description,
+    params.siteId,
+    usedAt,
+    'expense',
+    1,
+    { unit: params.unit ?? undefined, rate: params.rate ?? undefined },
+  );
   upsertMapEntry(supMap, params.supplierName, params.siteId, usedAt, 'expense', 1);
 
   return {
@@ -235,6 +343,48 @@ export function recordSuggestionUsageInIndex(
     suppliers: Array.from(supMap.values()),
     cachedAt: new Date().toISOString(),
   };
+}
+
+export interface MaterialUnitRateSuggestion {
+  unit?: string;
+  rate?: number;
+  isCurrentSite: boolean;
+}
+
+/**
+ * Returns the most recent relevant unit and rate for an exact description match
+ * (preferring the active site's history when available, within the same owner's accessible sites).
+ */
+export function getExactMaterialRateSuggestion(
+  entries: SuggestionEntry[],
+  description: string,
+  currentSiteId?: string | null,
+): MaterialUnitRateSuggestion | null {
+  const key = normalizeSuggestionKey(description);
+  if (!key) return null;
+
+  const entry = entries.find((item) => item.key === key);
+  if (!entry) return null;
+
+  const siteId = (currentSiteId ?? '').trim();
+  const siteSnap = siteId ? entry.siteUnitRates?.[siteId] : undefined;
+  if (siteSnap && (siteSnap.unit || (siteSnap.rate !== undefined && siteSnap.rate > 0))) {
+    return {
+      unit: siteSnap.unit,
+      rate: siteSnap.rate,
+      isCurrentSite: true,
+    };
+  }
+
+  if (entry.lastUnit || (entry.lastRate !== undefined && entry.lastRate > 0)) {
+    return {
+      unit: entry.lastUnit,
+      rate: entry.lastRate,
+      isCurrentSite: false,
+    };
+  }
+
+  return null;
 }
 
 /**

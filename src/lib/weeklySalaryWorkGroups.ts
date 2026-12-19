@@ -41,7 +41,7 @@ export function getDailyCategoryBreakdowns(
         items.push({
           key: `lump:${trade.key}`,
           workGroupKey: trade.key,
-          label: `${trade.label} (Lump Sum)`,
+          label: `${trade.label} (Fixed Amount)`,
           count: ls.persons,
           rate: ls.persons > 0 ? roundCurrency(ls.amount / ls.persons) : ls.amount,
           shifts: ls.labourDays || ls.persons,

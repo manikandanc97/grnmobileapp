@@ -72,8 +72,10 @@ export function EntityActionMenu({
       <Pressable
         testID={`${testID}-trigger`}
         className={cn(
-          'items-center justify-center rounded-sm active:bg-surface-muted active:opacity-pressed',
-          compactTrigger ? 'w-8 h-8' : 'min-w-touch-min min-h-touch-min',
+          'items-center justify-center rounded-sm active:opacity-pressed',
+          compactTrigger
+            ? 'w-touch-min h-touch-min'
+            : 'min-w-touch-min min-h-touch-min active:bg-surface-muted',
         )}
         style={triggerStyle}
         onPress={(event) => {
@@ -83,13 +85,22 @@ export function EntityActionMenu({
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         accessibilityHint="Opens action menu with options"
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       >
-        <AppIcon
-          name="menu"
-          size={compactTrigger ? IconSizes.sm : IconSizes.md}
-          color={triggerIconColor || theme.textSecondary}
-        />
+        {compactTrigger ? (
+          <View className="w-8 h-8 rounded-sm items-center justify-center">
+            <AppIcon
+              name="menu"
+              size={IconSizes.sm}
+              color={triggerIconColor || theme.textSecondary}
+            />
+          </View>
+        ) : (
+          <AppIcon
+            name="menu"
+            size={IconSizes.md}
+            color={triggerIconColor || theme.textSecondary}
+          />
+        )}
       </Pressable>
 
       {visible ? (

@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Minus, Plus, Pencil } from 'lucide-react-native';
 import { Input } from '@/components/primitives/input';
 import { LabourIllustration } from './LabourIllustration';
-import { Colors, Radius, Shadows, Typography } from '@/constants/theme';
+import { Colors, Radius, Shadows, TouchTargets, Typography } from '@/constants/theme';
 import { formatCurrency } from '@/lib/finance';
 
 interface LabourAttendanceCardProps {
@@ -56,6 +56,7 @@ export function LabourAttendanceCard({
           accessibilityRole="button"
           accessibilityLabel={`Decrease ${label} count`}
           disabled={disabled || count <= 0}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           onPress={() => onChangeCount(Math.max(0, count - 1))}
           style={({ pressed }) => [
             styles.stepBtn,
@@ -84,6 +85,7 @@ export function LabourAttendanceCard({
           accessibilityRole="button"
           accessibilityLabel={`Increase ${label} count`}
           disabled={disabled}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           onPress={() => onChangeCount(count + 1)}
           style={({ pressed }) => [
             styles.stepBtn,
@@ -104,6 +106,7 @@ export function LabourAttendanceCard({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Edit ${label} wage rate, currently ${formatCurrency(rate)}`}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         onPress={onPressRate}
         disabled={disabled}
         style={({ pressed }) => [styles.ratePill, pressed && styles.pressed]}
@@ -151,12 +154,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.light.border,
     paddingHorizontal: 3,
-    height: 36,
+    minHeight: 40,
     width: '100%',
   },
   stepBtn: {
-    width: 28,
-    height: 30,
+    width: 32,
+    height: 34,
     borderRadius: Radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -184,9 +187,11 @@ const styles = StyleSheet.create({
   ratePill: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    minHeight: TouchTargets.compactVisual,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: Radius.full,
     backgroundColor: Colors.light.surface,
     borderWidth: 1,

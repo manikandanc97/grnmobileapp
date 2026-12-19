@@ -182,18 +182,20 @@ function PdfReportPreviewInner({
 
       {/* Compact Bottom Viewer Toolbar (above Download Action Bar) */}
       <View className="flex-row items-center justify-between px-screen-x py-xs bg-surface border-t border-border">
-        <View className="flex-row items-center gap-xs">
+        <View className="flex-row items-center">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Previous page"
             disabled={currentPage <= 1}
             onPress={handlePrevPage}
             className={cn(
-              'w-8 h-8 rounded-sm border border-border items-center justify-center bg-background',
+              'w-touch-min h-touch-min items-center justify-center active:opacity-pressed',
               currentPage <= 1 && 'opacity-40',
             )}
           >
-            <AppIcon name="prev" size={IconSizes.sm} tone="secondary" />
+            <View className="w-8 h-8 rounded-sm border border-border items-center justify-center bg-background">
+              <AppIcon name="prev" size={IconSizes.sm} tone="secondary" />
+            </View>
           </Pressable>
           <Text className="text-caption font-semibold text-heading tabular-nums px-xs">
             Page {currentPage} of {totalPages}
@@ -204,36 +206,42 @@ function PdfReportPreviewInner({
             disabled={currentPage >= totalPages}
             onPress={handleNextPage}
             className={cn(
-              'w-8 h-8 rounded-sm border border-border items-center justify-center bg-background',
+              'w-touch-min h-touch-min items-center justify-center active:opacity-pressed',
               currentPage >= totalPages && 'opacity-40',
             )}
           >
-            <AppIcon name="next" size={IconSizes.sm} tone="secondary" />
+            <View className="w-8 h-8 rounded-sm border border-border items-center justify-center bg-background">
+              <AppIcon name="next" size={IconSizes.sm} tone="secondary" />
+            </View>
           </Pressable>
         </View>
 
-        <View className="flex-row items-center gap-xs">
+        <View className="flex-row items-center">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Zoom out"
             disabled={scale <= MIN_ZOOM}
             onPress={handleZoomOut}
             className={cn(
-              'w-8 h-8 rounded-sm border border-border items-center justify-center bg-background',
+              'w-touch-min h-touch-min items-center justify-center active:opacity-pressed',
               scale <= MIN_ZOOM && 'opacity-40',
             )}
           >
-            <AppIcon name="decrement" size={IconSizes.sm} tone="secondary" />
+            <View className="w-8 h-8 rounded-sm border border-border items-center justify-center bg-background">
+              <AppIcon name="decrement" size={IconSizes.sm} tone="secondary" />
+            </View>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Reset zoom"
             onPress={handleResetZoom}
-            className="px-sm h-8 rounded-sm border border-border items-center justify-center bg-background"
+            className="min-w-touch-min min-h-touch-min items-center justify-center active:opacity-pressed"
           >
-            <Text className="text-caption font-semibold text-heading tabular-nums">
-              {Math.round(scale * 100)}%
-            </Text>
+            <View className="px-sm h-8 rounded-sm border border-border items-center justify-center bg-background">
+              <Text className="text-caption font-semibold text-heading tabular-nums">
+                {Math.round(scale * 100)}%
+              </Text>
+            </View>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -241,11 +249,13 @@ function PdfReportPreviewInner({
             disabled={scale >= MAX_ZOOM}
             onPress={handleZoomIn}
             className={cn(
-              'w-8 h-8 rounded-sm border border-border items-center justify-center bg-background',
+              'w-touch-min h-touch-min items-center justify-center active:opacity-pressed',
               scale >= MAX_ZOOM && 'opacity-40',
             )}
           >
-            <AppIcon name="add" size={IconSizes.sm} tone="secondary" />
+            <View className="w-8 h-8 rounded-sm border border-border items-center justify-center bg-background">
+              <AppIcon name="add" size={IconSizes.sm} tone="secondary" />
+            </View>
           </Pressable>
         </View>
       </View>

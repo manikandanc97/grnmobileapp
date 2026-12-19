@@ -39,6 +39,7 @@ export interface SiteAccountEntryDetailsSheetProps {
   onEdit?: (item: UnifiedLedgerItem) => void;
   onDelete?: (item: UnifiedLedgerItem) => void;
   onReverseSettlement?: (settlement: WeeklyLabourSettlementRow) => void;
+  onGoToSite?: (siteId: string) => void;
 }
 
 function CompactDetailRow({
@@ -75,6 +76,7 @@ export function SiteAccountEntryDetailsSheet({
   onEdit,
   onDelete,
   onReverseSettlement,
+  onGoToSite,
 }: SiteAccountEntryDetailsSheetProps) {
   const [loadedExpense, setLoadedExpense] = useState<{
     itemId: string;
@@ -257,6 +259,20 @@ export function SiteAccountEntryDetailsSheet({
           className="flex-1"
         />
       ) : null}
+    </View>
+  ) : readOnly && onGoToSite && item.siteId ? (
+    <View className="flex-row gap-smd">
+      <Button
+        title="Go to Site"
+        variant="outline"
+        onPress={() => {
+          onClose();
+          onGoToSite(item.siteId);
+        }}
+        icon={<AppIcon name="site" size={IconSizes.sm} tone="brand" />}
+        className="flex-1"
+        testID="report-entry-go-to-site"
+      />
     </View>
   ) : undefined;
 
