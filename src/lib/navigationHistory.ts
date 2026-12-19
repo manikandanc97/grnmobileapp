@@ -52,10 +52,6 @@ export function normalizeAppPath(path: string): string {
     return '/(app)';
   }
 
-  if (normalizedGroupPath === '/more/settings' || normalizedGroupPath === '/(app)/more/settings') {
-    return '/(app)/settings';
-  }
-
   if (
     normalizedGroupPath === '/more/reports' ||
     normalizedGroupPath === '/(app)/more/reports' ||
@@ -109,12 +105,8 @@ function getAllowedParamsForRoute(normalizedPath: string): readonly string[] | n
   if (normalizedPath === '/(app)/expenses/edit') return ['id', 'lockSite'];
   if (/^\/\(app\)\/expenses\/[^/]+$/.test(normalizedPath)) return [];
 
-  if (normalizedPath === '/(app)/cash-book') return ['siteId', 'siteName'];
-  if (normalizedPath === '/(app)/cash-book/add') return ['id', 'siteId', 'siteName'];
-  if (normalizedPath === '/(app)/cash-book/edit') return ['id', 'siteId'];
-
   if (normalizedPath === '/(app)/labor') {
-    return ['siteId', 'date'];
+    return ['siteId', 'date', 'from'];
   }
 
   return null;
