@@ -5,6 +5,7 @@ import { View, Platform, StyleSheet, LogBox, Text, Pressable } from 'react-nativ
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { Uniwind } from 'uniwind';
 
 import { AuthProvider } from '@/providers/AuthProvider';
 import { OfflineSyncProvider } from '@/providers/OfflineSyncProvider';
@@ -15,6 +16,7 @@ import { ToastProvider } from '@/providers/ToastProvider';
 import { HelpProvider } from '@/providers/HelpProvider';
 import { AppDialogHost } from '@/components/ui/AppDialogHost';
 import { ButtonTokens, Colors, Typography } from '@/constants/theme';
+import { useAppUpdates } from '@/hooks/useAppUpdates';
 
 if (__DEV__) {
   LogBox.ignoreLogs([
@@ -27,6 +29,12 @@ if (__DEV__) {
 }
 
 SplashScreen.preventAutoHideAsync();
+
+try {
+  Uniwind.setTheme('light');
+} catch {
+  // Ignore if Uniwind runtime is not initialized in a test environment
+}
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   const errorMessage =
@@ -48,6 +56,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 }
 
 export default function RootLayout() {
+  useAppUpdates();
 
   useEffect(() => {
     SplashScreen.hideAsync();

@@ -78,6 +78,7 @@ import {
   TrendingUp,
   Truck,
   User,
+  UserCheck,
   Users,
   Wallet,
   WifiOff,
@@ -191,7 +192,8 @@ export const AppIcons = {
   // Site Tabs & Segmented Controls
   tabOverview: LayoutDashboard,
   tabAccounts: Wallet,
-  tabLabour: HardHat,
+  tabLabour: Users,
+  attendance: UserCheck,
   segmentAllEntries: BookOpen,
   segmentWeeklySalary: CalendarCheck,
 

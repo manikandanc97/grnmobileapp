@@ -90,7 +90,6 @@ const mapSemanticColors = (palette) => ({
 });
 
 const lightColors = mapSemanticColors(Colors.light);
-const darkColors = mapSemanticColors(Colors.dark);
 
 const deprecatedSpacingKeys = new Set(['half', 'one', 'two', 'three', 'four', 'five', 'six']);
 
@@ -190,7 +189,7 @@ const lines = [
   '    }',
   '',
   '    @variant dark {',
-  ...Object.entries(darkColors).map(([key, value]) => `      --color-${key}: ${value};`),
+  ...Object.entries(lightColors).map(([key, value]) => `      --color-${key}: ${value};`),
   '    }',
   '  }',
   '}',

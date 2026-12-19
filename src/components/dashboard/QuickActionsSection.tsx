@@ -43,7 +43,7 @@ const QUICK_ACTIONS: readonly QuickActionConfig[] = [
     label: 'Attendance',
     accessibilityLabel: 'Quick action: Attendance',
     testID: 'quick-action-attendance',
-    icon: 'hardHat',
+    icon: 'attendance',
     iconTone: 'brand',
     badgeClassName: 'bg-brand-bg',
   },
