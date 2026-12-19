@@ -130,7 +130,7 @@ export default function ProfileScreen() {
                 icon={<AppIcon name="info" size={IconSizes.sm} tone="secondary" />}
                 iconBgColor={theme.surfaceMuted}
                 title="About App"
-                subtitle="Application information"
+                subtitle="Version & software updates"
                 value={`v${appVersion}`}
                 onPress={() => profile.setActiveView('about')}
                 hideDivider

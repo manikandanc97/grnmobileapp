@@ -637,6 +637,60 @@ export type Database = {
           }
         ];
       };
+      app_releases: {
+        Row: {
+          id: string;
+          platform: 'android';
+          channel: string;
+          package_name: string;
+          version_name: string;
+          version_code: number;
+          runtime_version: string;
+          release_notes: Json;
+          apk_storage_path: string;
+          sha256: string;
+          file_size_bytes: number;
+          is_mandatory: boolean;
+          is_active: boolean;
+          released_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          platform: 'android';
+          channel: string;
+          package_name: string;
+          version_name: string;
+          version_code: number;
+          runtime_version: string;
+          release_notes?: Json;
+          apk_storage_path: string;
+          sha256: string;
+          file_size_bytes: number;
+          is_mandatory?: boolean;
+          is_active?: boolean;
+          released_at?: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          platform?: 'android';
+          channel?: string;
+          package_name?: string;
+          version_name?: string;
+          version_code?: number;
+          runtime_version?: string;
+          release_notes?: Json;
+          apk_storage_path?: string;
+          sha256?: string;
+          file_size_bytes?: number;
+          is_mandatory?: boolean;
+          is_active?: boolean;
+          released_at?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: {
@@ -687,3 +741,4 @@ export type SiteCashTransactionRow = Tables<'site_cash_transactions'>;
 export type MaterialMovementRow = Tables<'material_movements'>;
 export type SiteSalarySettingRow = Tables<'site_salary_settings'>;
 export type WeeklyLabourSettlementRow = Tables<'weekly_labour_settlements'>;
+export type AppReleaseRow = Tables<'app_releases'>;

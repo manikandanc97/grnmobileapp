@@ -38,12 +38,13 @@ interface SiteWeeklySalaryViewProps {
   onCloseExportSheet: () => void;
   onExportAvailabilityChange?: (canExport: boolean) => void;
   onRequestAddAttendance?: (targetDate: string | null) => void;
-  contentPaddingTop?: number;
+  summaryHeaderNode?: React.ReactNode;
+  onSummaryLayout?: (event: LayoutChangeEvent) => void;
+  stickySpacerHeight?: number;
   listRef?: React.RefObject<ComponentRef<typeof Animated.FlatList<WeeklyListRow>> | null>;
   onScroll?: ReturnType<typeof import('react-native-reanimated').useAnimatedScrollHandler>;
   onContentSizeChange?: (width: number, height: number) => void;
   onListLayout?: (event: LayoutChangeEvent) => void;
-  refreshProgressViewOffset?: number;
 }
 
 const WEEKLY_LIST_ROWS: readonly WeeklyListRow[] = [
@@ -62,12 +63,13 @@ export const SiteWeeklySalaryView = React.memo(function SiteWeeklySalaryView({
   onCloseExportSheet,
   onExportAvailabilityChange,
   onRequestAddAttendance,
-  contentPaddingTop = 0,
+  summaryHeaderNode,
+  onSummaryLayout,
+  stickySpacerHeight = 0,
   listRef,
   onScroll,
   onContentSizeChange,
   onListLayout,
-  refreshProgressViewOffset,
 }: SiteWeeklySalaryViewProps) {
   const theme = useTheme();
   const {
@@ -225,12 +227,29 @@ export const SiteWeeklySalaryView = React.memo(function SiteWeeklySalaryView({
     [loading, refreshing, hasLoadedOnce, error, selectedYear, selectedMonth, isCurrentMonth, monthWeeks, selectedWeek, fromDate, toDate, weekDates, advanceSummary, payableTotal, salaryButtonState, visibleWorkGroups, expandedGroups, recordByDate, todayYmd, canRecordAttendanceForWeek],
   );
 
+  const listHeaderComponent = useMemo(
+    () => (
+      <View collapsable={false}>
+        {summaryHeaderNode ? (
+          <View
+            collapsable={false}
+            onLayout={onSummaryLayout}
+            className="px-screen-x pt-smd pb-0 bg-background"
+          >
+            {summaryHeaderNode}
+          </View>
+        ) : null}
+        {stickySpacerHeight > 0 ? <View style={{ height: stickySpacerHeight }} /> : null}
+      </View>
+    ),
+    [summaryHeaderNode, onSummaryLayout, stickySpacerHeight],
+  );
+
   const contentContainerStyle = useMemo(
     () => ({
-      paddingTop: contentPaddingTop,
       paddingBottom: 48,
     }),
-    [contentPaddingTop],
+    [],
   );
 
   return (
@@ -240,6 +259,7 @@ export const SiteWeeklySalaryView = React.memo(function SiteWeeklySalaryView({
         data={WEEKLY_LIST_ROWS}
         keyExtractor={weeklyKeyExtractor}
         renderItem={renderWeeklyItem}
+        ListHeaderComponent={listHeaderComponent}
         onScroll={onScroll}
         onContentSizeChange={onContentSizeChange}
         onLayout={onListLayout}
@@ -254,54 +274,59 @@ export const SiteWeeklySalaryView = React.memo(function SiteWeeklySalaryView({
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            progressViewOffset={refreshProgressViewOffset}
             tintColor={theme.brand}
             colors={[theme.brand]}
           />
         }
       />
 
-      <WeeklySalarySettingsSheet
-        visible={settingsSheetOpen}
-        siteName={siteName}
-        initialPreset={activeConfig.weekPreset}
-        initialStartWeekday={activeConfig.startWeekday}
-        initialEndWeekday={activeConfig.endWeekday}
-        saving={savingSetting}
-        onClose={() => setSettingsSheetOpen(false)}
-        onSave={handleSaveSettings}
-      />
+      {settingsSheetOpen ? (
+        <WeeklySalarySettingsSheet
+          visible={settingsSheetOpen}
+          siteName={siteName}
+          initialPreset={activeConfig.weekPreset}
+          initialStartWeekday={activeConfig.startWeekday}
+          initialEndWeekday={activeConfig.endWeekday}
+          saving={savingSetting}
+          onClose={() => setSettingsSheetOpen(false)}
+          onSave={handleSaveSettings}
+        />
+      ) : null}
 
-      <WeeklySalaryExportSheet
-        visible={exportSheetVisible}
-        siteName={siteName}
-        weekRangeLabel={
-          selectedWeek && fromDate && toDate
-            ? `${selectedWeek.label} (${formatShortDate(fromDate)} – ${formatShortDate(toDate)})`
-            : 'Weekly Report'
-        }
-        workFilterLabel="All Works"
-        totalWages={advanceSummary.grossWages}
-        advancesDeducted={advanceSummary.advancesDeducted}
-        salaryToPay={advanceSummary.netSalary}
-        exporting={exporting}
-        onClose={onCloseExportSheet}
-        onExport={(fmt) => void handleExport(fmt)}
-      />
+      {exportSheetVisible ? (
+        <WeeklySalaryExportSheet
+          visible={exportSheetVisible}
+          siteName={siteName}
+          weekRangeLabel={
+            selectedWeek && fromDate && toDate
+              ? `${selectedWeek.label} (${formatShortDate(fromDate)} – ${formatShortDate(toDate)})`
+              : 'Weekly Report'
+          }
+          workFilterLabel="All Works"
+          totalWages={advanceSummary.grossWages}
+          advancesDeducted={advanceSummary.advancesDeducted}
+          salaryToPay={advanceSummary.netSalary}
+          exporting={exporting}
+          onClose={onCloseExportSheet}
+          onExport={(fmt) => void handleExport(fmt)}
+        />
+      ) : null}
 
-      <WeeklySalaryConfirmPaySheet
-        visible={confirmSheetOpen}
-        paying={paying}
-        weekLabel={selectedWeek?.label}
-        fromDate={fromDate}
-        toDate={toDate}
-        eligibleWorkGroups={eligibleWorkGroups}
-        payableTotal={payableTotal}
-        onClose={() => {
-          if (!paying) setConfirmSheetOpen(false);
-        }}
-        onConfirm={() => void handleConfirmPayment()}
-      />
+      {confirmSheetOpen ? (
+        <WeeklySalaryConfirmPaySheet
+          visible={confirmSheetOpen}
+          paying={paying}
+          weekLabel={selectedWeek?.label}
+          fromDate={fromDate}
+          toDate={toDate}
+          eligibleWorkGroups={eligibleWorkGroups}
+          payableTotal={payableTotal}
+          onClose={() => {
+            if (!paying) setConfirmSheetOpen(false);
+          }}
+          onConfirm={() => void handleConfirmPayment()}
+        />
+      ) : null}
     </View>
   );
 });

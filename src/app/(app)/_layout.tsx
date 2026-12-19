@@ -3,6 +3,7 @@ import { Stack, useRouter, usePathname, useGlobalSearchParams } from 'expo-route
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { StartupScreen } from '@/components/brand/StartupScreen';
+import { MandatoryApkUpdateModal } from '@/components/account/MandatoryApkUpdateModal';
 import { recordRouteVisit, clearNavigationHistory } from '@/lib/navigationHistory';
 import { resetExitAttempt } from '@/lib/doubleBackExit';
 
@@ -49,6 +50,7 @@ export default function AppLayout() {
   return (
     <>
       <RouteVisitTracker active={Boolean(session)} />
+      <MandatoryApkUpdateModal />
       <Stack
         key={session.user.id}
         screenOptions={{

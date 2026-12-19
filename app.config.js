@@ -11,7 +11,11 @@ module.exports = ({ config }) => {
   const isProductionApk = profile === 'production-apk';
 
   const androidBuildProps = {
-    useLegacyPackaging: false,
+    useLegacyPackaging: isPreview || isProductionApk,
+    enableBundleCompression: true,
+    gifEnabled: false,
+    webpEnabled: false,
+    webpAnimated: false,
   };
 
   if (isPreview || isProductionApk) {
@@ -55,11 +59,23 @@ module.exports = ({ config }) => {
     ? 'com.grnconstruction.app.dev'
     : config.android?.package;
 
+  const existingPermissions = Array.isArray(config.android?.permissions)
+    ? config.android.permissions
+    : [];
+  const androidPermissions = isProductionApk
+    ? Array.from(
+        new Set([...existingPermissions, 'android.permission.REQUEST_INSTALL_PACKAGES']),
+      )
+    : existingPermissions.filter(
+        (perm) => perm !== 'android.permission.REQUEST_INSTALL_PACKAGES',
+      );
+
   return {
     ...config,
     android: {
       ...(config.android || {}),
       ...(androidPackage ? { package: androidPackage } : {}),
+      permissions: androidPermissions,
       blockedPermissions,
     },
     plugins: [

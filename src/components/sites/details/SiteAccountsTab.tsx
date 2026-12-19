@@ -4,6 +4,7 @@ import {
   RefreshControl,
   Pressable,
   Keyboard,
+  Platform,
   type LayoutChangeEvent,
 } from 'react-native';
 import Animated, {
@@ -41,6 +42,7 @@ import {
 } from './SiteWeeklySalaryView';
 import {
   SiteAccountsStickyControls,
+  SiteAccountsSearchControls,
   type AccountsSubTab,
 } from './SiteAccountsStickyControls';
 import { SiteAccountsFilteredSummary } from './SiteAccountsFilteredSummary';
@@ -160,23 +162,20 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
   const activeSubTab = subTab ?? internalSubTab;
   const [hasVisitedWeekly, setHasVisitedWeekly] = useState(activeSubTab === 'weekly');
 
-  const [summaryHeight, setSummaryHeight] = useState(0);
-  const [stickyHeights, setStickyHeights] = useState<{ all: number; weekly: number }>({
-    all: 0,
-    weekly: 0,
-  });
-
-  const summaryHeightRef = useRef(0);
-  const summaryHeightSV = useSharedValue(0);
-  const collapseSV = useSharedValue(0);
+  const summaryHeightsRef = useRef<{ all: number; weekly: number }>({ all: 0, weekly: 0 });
+  const activeSummaryHeightSV = useSharedValue(0);
+  const activeScrollYSV = useSharedValue(0);
+  const hasSummarySV = useSharedValue(summary ? 1 : 0);
   const activeTabSV = useSharedValue<AccountsSubTab>(activeSubTab);
+
+  const [stickyBarHeight, setStickyBarHeight] = useState(0);
 
   const allListRef = useRef<ComponentRef<typeof Animated.FlatList<AccountsListRow>> | null>(null);
   const weeklyListRef = useRef<ComponentRef<typeof Animated.FlatList<WeeklyListRow>> | null>(null);
   const scrollOffsetsRef = useRef<{ all: number; weekly: number }>({ all: 0, weekly: 0 });
   const contentHeightsRef = useRef<{ all: number; weekly: number }>({ all: 0, weekly: 0 });
   const viewportHeightsRef = useRef<{ all: number; weekly: number }>({ all: 0, weekly: 0 });
-  const pendingWeeklySyncCollapseRef = useRef<number | null>(null);
+  const pendingWeeklySyncRef = useRef<{ collapse: number; isCollapsed: boolean } | null>(null);
 
   const recordAllScroll = useCallback((y: number) => {
     scrollOffsetsRef.current.all = y;
@@ -191,8 +190,7 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
       'worklet';
       const y = Math.max(0, event.contentOffset.y);
       if (activeTabSV.value === 'all') {
-        const maxCollapse = summaryHeightSV.value;
-        collapseSV.value = maxCollapse > 0 ? Math.min(maxCollapse, y) : 0;
+        activeScrollYSV.value = y;
       }
       runOnJS(recordAllScroll)(y);
     },
@@ -203,8 +201,7 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
       'worklet';
       const y = Math.max(0, event.contentOffset.y);
       if (activeTabSV.value === 'weekly') {
-        const maxCollapse = summaryHeightSV.value;
-        collapseSV.value = maxCollapse > 0 ? Math.min(maxCollapse, y) : 0;
+        activeScrollYSV.value = y;
       }
       runOnJS(recordWeeklyScroll)(y);
     },
@@ -215,71 +212,91 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
   }, [activeSubTab, activeTabSV]);
 
   useEffect(() => {
+    hasSummarySV.set(summary ? 1 : 0);
+  }, [summary, hasSummarySV]);
+
+  useEffect(() => {
     scrollOffsetsRef.current = { all: 0, weekly: 0 };
     contentHeightsRef.current = { all: 0, weekly: 0 };
-    pendingWeeklySyncCollapseRef.current = null;
-    collapseSV.set(0);
-    summaryHeightSV.set(0);
-    summaryHeightRef.current = 0;
+    summaryHeightsRef.current = { all: 0, weekly: 0 };
+    pendingWeeklySyncRef.current = null;
+    activeScrollYSV.set(0);
+    activeSummaryHeightSV.set(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteId]);
 
-  const handleSummaryLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      const nextHeight = event.nativeEvent.layout.height;
-      if (nextHeight > 0 && Math.abs(nextHeight - summaryHeightRef.current) > 0.5) {
-        summaryHeightRef.current = nextHeight;
-        summaryHeightSV.set(nextHeight);
-        setSummaryHeight(nextHeight);
-        const activeOffset = scrollOffsetsRef.current[activeTabSV.get()];
-        collapseSV.set(Math.min(nextHeight, Math.max(0, activeOffset)));
-      }
-    },
-    [summaryHeightSV, collapseSV, activeTabSV],
-  );
-
-  const handleStickyLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      const nextHeight = event.nativeEvent.layout.height;
-      if (nextHeight <= 0) return;
-      const tab = activeTabSV.get();
-      setStickyHeights((prev) =>
-        Math.abs(prev[tab] - nextHeight) > 0.5 ? { ...prev, [tab]: nextHeight } : prev,
-      );
-    },
-    [activeTabSV],
-  );
-
   const applyPendingWeeklySync = useCallback(() => {
-    const pendingCollapse = pendingWeeklySyncCollapseRef.current;
-    if (pendingCollapse === null) return;
+    const pending = pendingWeeklySyncRef.current;
+    if (!pending) return;
     const vh = viewportHeightsRef.current.weekly;
     const ch = contentHeightsRef.current.weekly;
-    if (vh <= 0 || ch <= 0) return;
+    const weeklySummaryH = summaryHeightsRef.current.weekly;
+    if (vh <= 0 || ch <= 0 || weeklySummaryH <= 0) return;
 
-    pendingWeeklySyncCollapseRef.current = null;
     const maxScroll = Math.max(0, ch - vh);
-    const targetOffset = Math.min(pendingCollapse, maxScroll);
+    const desiredOffset = pending.isCollapsed ? weeklySummaryH : pending.collapse;
+    const targetOffset = Math.min(desiredOffset, maxScroll);
+    pendingWeeklySyncRef.current = null;
+
     if (targetOffset > 0.5) {
       weeklyListRef.current?.scrollToOffset({ offset: targetOffset, animated: false });
       scrollOffsetsRef.current.weekly = targetOffset;
+    } else {
+      scrollOffsetsRef.current.weekly = 0;
     }
-    const maxCollapse = summaryHeightRef.current;
-    collapseSV.set(maxCollapse > 0 ? Math.min(maxCollapse, targetOffset) : 0);
-  }, [collapseSV]);
+    if (activeTabSV.get() === 'weekly') {
+      activeSummaryHeightSV.set(weeklySummaryH);
+      activeScrollYSV.set(targetOffset);
+    }
+  }, [activeTabSV, activeSummaryHeightSV, activeScrollYSV]);
 
-  const handleAllContentSizeChange = useCallback((_w: number, h: number) => {
-    contentHeightsRef.current.all = h;
-    const vh = viewportHeightsRef.current.all;
-    if (vh > 0 && activeTabSV.get() === 'all') {
-      const maxScroll = Math.max(0, h - vh);
-      if (scrollOffsetsRef.current.all > maxScroll + 0.5) {
-        scrollOffsetsRef.current.all = maxScroll;
-        const maxCollapse = summaryHeightRef.current;
-        collapseSV.set(maxCollapse > 0 ? Math.min(maxCollapse, maxScroll) : 0);
+  const handleAllSummaryLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const nextHeight = event.nativeEvent.layout.height;
+      if (nextHeight > 0 && Math.abs(nextHeight - summaryHeightsRef.current.all) > 0.5) {
+        summaryHeightsRef.current.all = nextHeight;
+        if (activeTabSV.get() === 'all') {
+          activeSummaryHeightSV.set(nextHeight);
+        }
       }
-    }
-  }, [activeTabSV, collapseSV]);
+    },
+    [activeTabSV, activeSummaryHeightSV],
+  );
+
+  const handleWeeklySummaryLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const nextHeight = event.nativeEvent.layout.height;
+      if (nextHeight > 0 && Math.abs(nextHeight - summaryHeightsRef.current.weekly) > 0.5) {
+        summaryHeightsRef.current.weekly = nextHeight;
+        if (activeTabSV.get() === 'weekly') {
+          activeSummaryHeightSV.set(nextHeight);
+        }
+        applyPendingWeeklySync();
+      }
+    },
+    [activeTabSV, activeSummaryHeightSV, applyPendingWeeklySync],
+  );
+
+  const handleStickyLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextHeight = event.nativeEvent.layout.height;
+    if (nextHeight <= 0) return;
+    setStickyBarHeight((prev) => (Math.abs(prev - nextHeight) > 0.5 ? nextHeight : prev));
+  }, []);
+
+  const handleAllContentSizeChange = useCallback(
+    (_w: number, h: number) => {
+      contentHeightsRef.current.all = h;
+      const vh = viewportHeightsRef.current.all;
+      if (vh > 0 && activeTabSV.get() === 'all') {
+        const maxScroll = Math.max(0, h - vh);
+        if (scrollOffsetsRef.current.all > maxScroll + 0.5) {
+          scrollOffsetsRef.current.all = maxScroll;
+          activeScrollYSV.set(maxScroll);
+        }
+      }
+    },
+    [activeTabSV, activeScrollYSV],
+  );
 
   const handleAllListLayout = useCallback((e: LayoutChangeEvent) => {
     viewportHeightsRef.current.all = e.nativeEvent.layout.height;
@@ -294,12 +311,11 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
         const maxScroll = Math.max(0, h - vh);
         if (scrollOffsetsRef.current.weekly > maxScroll + 0.5) {
           scrollOffsetsRef.current.weekly = maxScroll;
-          const maxCollapse = summaryHeightRef.current;
-          collapseSV.set(maxCollapse > 0 ? Math.min(maxCollapse, maxScroll) : 0);
+          activeScrollYSV.set(maxScroll);
         }
       }
     },
-    [applyPendingWeeklySync, activeTabSV, collapseSV],
+    [applyPendingWeeklySync, activeTabSV, activeScrollYSV],
   );
 
   const handleWeeklyListLayout = useCallback(
@@ -310,8 +326,11 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
     [applyPendingWeeklySync],
   );
 
-  const headerTranslateStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -collapseSV.value }],
+  const stickyHeaderStyle = useAnimatedStyle(() => ({
+    opacity: hasSummarySV.value === 1 && activeSummaryHeightSV.value <= 0 ? 0 : 1,
+    transform: [
+      { translateY: Math.max(0, activeSummaryHeightSV.value - activeScrollYSV.value) },
+    ],
   }));
 
   const memoizedSettlements = useMemo(
@@ -323,23 +342,28 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
       Keyboard.dismiss();
       if (next === activeSubTab) return;
 
-      const maxCollapse = summaryHeightRef.current;
+      const currentSummaryH = summaryHeightsRef.current[activeSubTab];
       const currentOffset = scrollOffsetsRef.current[activeSubTab];
       const currentCollapse =
-        maxCollapse > 0 ? Math.min(maxCollapse, Math.max(0, currentOffset)) : 0;
+        currentSummaryH > 0 ? Math.min(currentSummaryH, Math.max(0, currentOffset)) : 0;
+      const isHeaderCollapsed = currentSummaryH > 0 && currentOffset >= currentSummaryH - 0.5;
 
       if (next === 'weekly' && !hasVisitedWeekly) {
         setHasVisitedWeekly(true);
-        pendingWeeklySyncCollapseRef.current = currentCollapse;
-        collapseSV.set(currentCollapse);
+        pendingWeeklySyncRef.current = {
+          collapse: currentCollapse,
+          isCollapsed: isHeaderCollapsed,
+        };
+        activeSummaryHeightSV.set(summaryHeightsRef.current.weekly || currentSummaryH);
+        activeScrollYSV.set(currentCollapse);
       } else {
+        const nextSummaryH = summaryHeightsRef.current[next] || currentSummaryH;
         const currentTargetScroll = scrollOffsetsRef.current[next];
-        const desiredOffset =
-          currentCollapse < maxCollapse
-            ? currentCollapse
-            : currentTargetScroll >= maxCollapse
-              ? currentTargetScroll
-              : maxCollapse;
+        const desiredOffset = !isHeaderCollapsed
+          ? currentCollapse
+          : currentTargetScroll >= nextSummaryH
+            ? currentTargetScroll
+            : nextSummaryH;
 
         const vh = viewportHeightsRef.current[next];
         const ch = contentHeightsRef.current[next];
@@ -357,7 +381,8 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
           scrollOffsetsRef.current[next] = clampedOffset;
         }
 
-        collapseSV.set(maxCollapse > 0 ? Math.min(maxCollapse, clampedOffset) : 0);
+        activeSummaryHeightSV.set(nextSummaryH);
+        activeScrollYSV.set(clampedOffset);
       }
 
       activeTabSV.set(next);
@@ -367,7 +392,14 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
         setInternalSubTab(next);
       }
     },
-    [activeSubTab, hasVisitedWeekly, collapseSV, activeTabSV, onSubTabChange],
+    [
+      activeSubTab,
+      hasVisitedWeekly,
+      activeSummaryHeightSV,
+      activeScrollYSV,
+      activeTabSV,
+      onSubTabChange,
+    ],
   );
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const [exportSheetVisible, setExportSheetVisible] = useState(false);
@@ -466,7 +498,7 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
     ],
   );
 
-  const sharedSummaryHeaderNode = useMemo(() => {
+  const allSummaryHeaderNode = useMemo(() => {
     if (!summary) return null;
     return (
       <SiteAccountsSummaryCard
@@ -475,28 +507,64 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
         isCached={isCached}
         cachedAt={cachedAt}
         onRetry={onRetry}
-        showOverallHeader={activeSubTab === 'all'}
-        filteredSummary={activeSubTab === 'all' ? filteredSummary : null}
+        showOverallHeader
+        filteredSummary={filteredSummary}
       />
     );
-  }, [summary, budgetSummary, isCached, cachedAt, onRetry, activeSubTab, filteredSummary]);
+  }, [summary, budgetSummary, isCached, cachedAt, onRetry, filteredSummary]);
+
+  const weeklySummaryHeaderNode = useMemo(() => {
+    if (!summary) return null;
+    return (
+      <SiteAccountsSummaryCard
+        summary={summary}
+        budgetSummary={budgetSummary}
+        isCached={isCached}
+        cachedAt={cachedAt}
+        onRetry={onRetry}
+        showOverallHeader={false}
+        filteredSummary={null}
+      />
+    );
+  }, [summary, budgetSummary, isCached, cachedAt, onRetry]);
 
   const sharedStickyControlsNode = useMemo(
     () => (
       <SiteAccountsStickyControls
         activeSubTab={activeSubTab}
         onSelectSubTab={handleSelectSubTab}
-        searchQuery={searchQuery}
-        onSearchQueryChange={onSearchQueryChange}
-        activeFacetCount={activeFacetCount}
-        canExport={fullExportEntries.length > 0}
-        onOpenFilters={handleOpenFilters}
-        onOpenExport={handleOpenExport}
       />
     ),
+    [activeSubTab, handleSelectSubTab],
+  );
+
+  const allListHeaderComponent = useMemo(
+    () => (
+      <View collapsable={false}>
+        {allSummaryHeaderNode ? (
+          <View
+            collapsable={false}
+            onLayout={handleAllSummaryLayout}
+            className="px-screen-x pt-smd pb-0 bg-background"
+          >
+            {allSummaryHeaderNode}
+          </View>
+        ) : null}
+        {stickyBarHeight > 0 ? <View style={{ height: stickyBarHeight }} /> : null}
+        <SiteAccountsSearchControls
+          searchQuery={searchQuery}
+          onSearchQueryChange={onSearchQueryChange}
+          activeFacetCount={activeFacetCount}
+          canExport={fullExportEntries.length > 0}
+          onOpenFilters={handleOpenFilters}
+          onOpenExport={handleOpenExport}
+        />
+      </View>
+    ),
     [
-      activeSubTab,
-      handleSelectSubTab,
+      allSummaryHeaderNode,
+      handleAllSummaryLayout,
+      stickyBarHeight,
       searchQuery,
       onSearchQueryChange,
       activeFacetCount,
@@ -504,6 +572,20 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
       handleOpenFilters,
       handleOpenExport,
     ],
+  );
+
+  const handleStickyWheel = useCallback(
+    (event: { deltaY?: number }) => {
+      if (Platform.OS !== 'web') return;
+      const deltaY = event?.deltaY ?? 0;
+      if (!deltaY) return;
+      const activeRef = activeSubTab === 'all' ? allListRef.current : weeklyListRef.current;
+      const scrollable = (
+        activeRef as { getScrollableNode?: () => { scrollBy?: (opts: { top: number }) => void } | null } | null
+      )?.getScrollableNode?.();
+      scrollable?.scrollBy?.({ top: deltaY });
+    },
+    [activeSubTab],
   );
 
   const listData = useMemo<AccountsListRow[]>(() => {
@@ -642,16 +724,17 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
     );
   }, [hasMore, onLoadMore, entries.length, totalEntriesCount]);
 
-  const allPaddingTop = summaryHeight + stickyHeights.all;
-  const weeklyPaddingTop = summaryHeight + (stickyHeights.weekly || stickyHeights.all);
-
   const allContentContainerStyle = useMemo(
     () => ({
-      paddingTop: allPaddingTop,
       paddingBottom: 48,
     }),
-    [allPaddingTop],
+    [],
   );
+
+  const stickyWebWheelProps =
+    Platform.OS === 'web'
+      ? ({ onWheel: handleStickyWheel } as Record<string, unknown>)
+      : undefined;
 
   if (loading && !summary && entries.length === 0) {
     return (
@@ -683,6 +766,7 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
           data={listData}
           keyExtractor={keyExtractor}
           renderItem={renderItem}
+          ListHeaderComponent={allListHeaderComponent}
           onScroll={allScrollHandler}
           onContentSizeChange={handleAllContentSizeChange}
           onLayout={handleAllListLayout}
@@ -703,7 +787,6 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              progressViewOffset={allPaddingTop}
               tintColor={theme.brand}
               colors={[theme.brand]}
             />
@@ -740,18 +823,20 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
             onCloseExportSheet={onCloseWeeklyExportSheet ?? NOOP}
             onExportAvailabilityChange={onWeeklyExportAvailabilityChange}
             onRequestAddAttendance={onRequestAddAttendance}
-            contentPaddingTop={weeklyPaddingTop}
+            summaryHeaderNode={weeklySummaryHeaderNode}
+            onSummaryLayout={handleWeeklySummaryLayout}
+            stickySpacerHeight={stickyBarHeight}
             listRef={weeklyListRef}
             onScroll={weeklyScrollHandler}
             onContentSizeChange={handleWeeklyContentSizeChange}
             onListLayout={handleWeeklyListLayout}
-            refreshProgressViewOffset={weeklyPaddingTop}
           />
         </View>
       ) : null}
 
       <Animated.View
         pointerEvents="box-none"
+        {...stickyWebWheelProps}
         style={[
           {
             position: 'absolute',
@@ -760,19 +845,9 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
             right: 0,
             zIndex: 10,
           },
-          headerTranslateStyle,
+          stickyHeaderStyle,
         ]}
       >
-        {sharedSummaryHeaderNode ? (
-          <View
-            pointerEvents="box-none"
-            collapsable={false}
-            onLayout={handleSummaryLayout}
-            className="px-screen-x pt-smd pb-0 bg-background"
-          >
-            {sharedSummaryHeaderNode}
-          </View>
-        ) : null}
         <View collapsable={false} onLayout={handleStickyLayout}>
           {sharedStickyControlsNode}
         </View>
