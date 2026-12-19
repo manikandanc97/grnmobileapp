@@ -1,7 +1,7 @@
-{
+﻿{
     "expo":  {
-                 "name":  "GRN",
-                 "slug":  "grnmobileapp",
+                 "name":  "GRN Construction",
+                 "slug":  "grn",
                  "version":  "1.0.0",
                  "orientation":  "portrait",
                  "icon":  "./assets/images/grn-icon.png",
