@@ -61,6 +61,10 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
 
     useEffect(() => {
       if (!isScopeActive || !editable) {
+        if (blurTimerRef.current) {
+          clearTimeout(blurTimerRef.current);
+          blurTimerRef.current = null;
+        }
         isFocusedRef.current = false;
         selectingRef.current = false;
         setIsFocused(false);
@@ -107,6 +111,10 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
     };
 
     const handleSubmitEditing: TextFieldProps['onSubmitEditing'] = (e) => {
+      if (blurTimerRef.current) {
+        clearTimeout(blurTimerRef.current);
+        blurTimerRef.current = null;
+      }
       selectingRef.current = false;
       setIsOpen(false);
       onDismissSuggestions?.();
@@ -114,6 +122,10 @@ export const AutocompleteField = forwardRef<ComponentRef<typeof TextInput>, Auto
     };
 
     const handleSelect = (selectedValue: string) => {
+      if (blurTimerRef.current) {
+        clearTimeout(blurTimerRef.current);
+        blurTimerRef.current = null;
+      }
       selectingRef.current = false;
       setIsOpen(false);
       onDismissSuggestions?.();

@@ -148,7 +148,7 @@ export function getSharedReportPdfStyles(): string {
   return `
       @page {
         size: A4;
-        margin: 14mm 12mm 16mm 12mm;
+        margin: 14mm 13mm 16mm 13mm;
         @bottom-left {
           content: "GRN Construction";
           font-size: 8.5px;
@@ -162,13 +162,15 @@ export function getSharedReportPdfStyles(): string {
       }
       * { box-sizing: border-box; }
       html, body {
+        width: 100%;
+        max-width: 100%;
         background: ${t.pageBg};
       }
       body {
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
         color: ${t.headingDarkTeal};
         margin: 0;
-        padding: 0;
+        padding: 0 2px;
         background: ${t.pageBg};
         font-size: 10.5px;
         line-height: 1.38;
@@ -300,6 +302,7 @@ export function getSharedReportPdfStyles(): string {
       }
       table {
         width: 100%;
+        max-width: 100%;
         border-collapse: collapse;
         font-size: 10px;
         margin-bottom: 10px;
@@ -319,9 +322,9 @@ export function getSharedReportPdfStyles(): string {
         background: ${t.primary};
         color: ${t.onPrimary};
         text-align: left;
-        padding: 6px 6px;
+        padding: 5px 5px;
         font-weight: 600;
-        font-size: 9.5px;
+        font-size: 9px;
         border: 1px solid ${t.primary};
         white-space: nowrap;
       }
@@ -330,9 +333,11 @@ export function getSharedReportPdfStyles(): string {
       }
       td {
         border: 1px solid ${t.border};
-        padding: 5px 6px;
+        padding: 5px 5px;
         vertical-align: top;
         background: ${t.pageBg};
+        overflow-wrap: anywhere;
+        word-break: break-word;
       }
       tbody tr:nth-child(even) td {
         background: ${t.rowStripeTeal};

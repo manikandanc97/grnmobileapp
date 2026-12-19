@@ -1,15 +1,11 @@
-import React, { useMemo, useCallback, useEffect, useRef, useState } from 'react';
+import React, { useMemo, useCallback, useState } from 'react';
 import {
   View,
   FlatList,
   RefreshControl,
   Pressable,
   Keyboard,
-  type LayoutChangeEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
 } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { Text } from '@/components/primitives/text';
 import { useTheme } from '@/hooks/use-theme';
 import type { SiteAccountSummary, UnifiedLedgerItem } from '@/lib/siteAccounts';
@@ -52,6 +48,7 @@ import { cn } from '@/lib/utils';
 export type { AccountsSubTab };
 
 type AccountsListRow =
+  | { type: 'sticky-controls'; id: '__sticky_controls__' }
   | { type: 'filtered-summary'; id: '__filtered_summary__' }
   | { type: 'ledger-heading'; id: '__ledger_heading__' }
   | { type: 'empty'; id: '__empty__' }
@@ -152,81 +149,6 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
   const [internalSubTab, setInternalSubTab] = useState<AccountsSubTab>('all');
   const activeSubTab = subTab ?? internalSubTab;
   const [hasVisitedWeekly, setHasVisitedWeekly] = useState(activeSubTab === 'weekly');
-
-  const summaryHeightSV = useSharedValue(0);
-  const headerCollapseSV = useSharedValue(0);
-  const scrollOffsetsRef = useRef<{ siteId: string | undefined; all: number; weekly: number }>({
-    siteId,
-    all: 0,
-    weekly: 0,
-  });
-
-  const handleSummaryLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      const nextHeight = event.nativeEvent.layout.height;
-      if (nextHeight > 0 && Math.abs(nextHeight - summaryHeightSV.get()) > 0.5) {
-        summaryHeightSV.set(nextHeight);
-        if (headerCollapseSV.get() > nextHeight) {
-          headerCollapseSV.set(nextHeight);
-        }
-      }
-    },
-    [summaryHeightSV, headerCollapseSV],
-  );
-
-  const handleSubTabScroll = useCallback(
-    (tab: AccountsSubTab, rawY: number) => {
-      const currentY = Math.max(0, rawY);
-      const prevY = scrollOffsetsRef.current[tab];
-      scrollOffsetsRef.current[tab] = currentY;
-      const deltaY = currentY - prevY;
-      const maxCollapse = summaryHeightSV.get();
-      if (maxCollapse <= 0 || deltaY === 0) return;
-
-      const currentCollapse = headerCollapseSV.get();
-      if (deltaY > 0) {
-        headerCollapseSV.set(Math.min(maxCollapse, currentCollapse + deltaY));
-      } else if (currentY <= maxCollapse) {
-        headerCollapseSV.set(Math.max(0, Math.min(currentCollapse, currentY)));
-      }
-    },
-    [headerCollapseSV, summaryHeightSV],
-  );
-
-  useEffect(() => {
-    if (scrollOffsetsRef.current.siteId !== siteId) {
-      scrollOffsetsRef.current = { siteId, all: 0, weekly: 0 };
-      headerCollapseSV.set(0);
-      summaryHeightSV.set(0);
-    }
-  }, [siteId, headerCollapseSV, summaryHeightSV]);
-
-  const handleAllEntriesScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      handleSubTabScroll('all', event.nativeEvent.contentOffset.y);
-    },
-    [handleSubTabScroll],
-  );
-
-  const handleWeeklyScroll = useCallback(
-    (offsetY: number) => {
-      handleSubTabScroll('weekly', offsetY);
-    },
-    [handleSubTabScroll],
-  );
-
-  const summaryClipStyle = useAnimatedStyle(() => {
-    const h = summaryHeightSV.value;
-    if (h <= 0) return {};
-    return {
-      height: Math.max(0, h - headerCollapseSV.value),
-      overflow: 'hidden',
-    };
-  });
-
-  const summaryTranslateStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -headerCollapseSV.value }],
-  }));
 
   const memoizedSettlements = useMemo(
     () => (settlements ? [...settlements] : undefined),
@@ -343,7 +265,7 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
     ],
   );
 
-  const renderSummaryHeader = useCallback(() => {
+  const allSummaryHeaderNode = useMemo(() => {
     if (!summary) return null;
     return (
       <SiteAccountsSummaryCard
@@ -352,16 +274,40 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
         isCached={isCached}
         cachedAt={cachedAt}
         onRetry={onRetry}
-        showOverallHeader={activeSubTab === 'all'}
+        showOverallHeader
         filteredSummary={filteredSummary}
       />
     );
-  }, [summary, budgetSummary, isCached, cachedAt, onRetry, activeSubTab, filteredSummary]);
+  }, [summary, budgetSummary, isCached, cachedAt, onRetry, filteredSummary]);
 
-  const stickyControlsNode = useMemo(
+  const weeklySummaryHeaderNode = useMemo(() => {
+    if (!summary) return null;
+    return (
+      <SiteAccountsSummaryCard
+        summary={summary}
+        budgetSummary={budgetSummary}
+        isCached={isCached}
+        cachedAt={cachedAt}
+        onRetry={onRetry}
+        showOverallHeader={false}
+        filteredSummary={null}
+      />
+    );
+  }, [summary, budgetSummary, isCached, cachedAt, onRetry]);
+
+  const renderAllSummaryHeader = useCallback(() => {
+    if (!allSummaryHeaderNode) return null;
+    return (
+      <View collapsable={false} className="px-screen-x pt-smd pb-0">
+        {allSummaryHeaderNode}
+      </View>
+    );
+  }, [allSummaryHeaderNode]);
+
+  const allStickyControlsNode = useMemo(
     () => (
       <SiteAccountsStickyControls
-        activeSubTab={activeSubTab}
+        activeSubTab="all"
         onSelectSubTab={handleSelectSubTab}
         searchQuery={searchQuery}
         onSearchQueryChange={onSearchQueryChange}
@@ -372,7 +318,30 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
       />
     ),
     [
-      activeSubTab,
+      handleSelectSubTab,
+      searchQuery,
+      onSearchQueryChange,
+      activeFacetCount,
+      fullExportEntries.length,
+      handleOpenFilters,
+      handleOpenExport,
+    ],
+  );
+
+  const weeklyStickyControlsNode = useMemo(
+    () => (
+      <SiteAccountsStickyControls
+        activeSubTab="weekly"
+        onSelectSubTab={handleSelectSubTab}
+        searchQuery={searchQuery}
+        onSearchQueryChange={onSearchQueryChange}
+        activeFacetCount={activeFacetCount}
+        canExport={fullExportEntries.length > 0}
+        onOpenFilters={handleOpenFilters}
+        onOpenExport={handleOpenExport}
+      />
+    ),
+    [
       handleSelectSubTab,
       searchQuery,
       onSearchQueryChange,
@@ -384,7 +353,9 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
   );
 
   const listData = useMemo<AccountsListRow[]>(() => {
-    const items: AccountsListRow[] = [];
+    const items: AccountsListRow[] = [
+      { type: 'sticky-controls', id: '__sticky_controls__' },
+    ];
 
     if (filteredSummary) {
       items.push({ type: 'filtered-summary', id: '__filtered_summary__' });
@@ -402,6 +373,14 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
 
   const renderItem = useCallback(
     ({ item }: { item: AccountsListRow }) => {
+      if (item.type === 'sticky-controls') {
+        return (
+          <View collapsable={false} className="bg-background z-10">
+            {allStickyControlsNode}
+          </View>
+        );
+      }
+
       if (item.type === 'filtered-summary' && filteredSummary) {
         return (
           <SiteAccountsFilteredSummary
@@ -479,6 +458,7 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
       );
     },
     [
+      allStickyControlsNode,
       filteredSummary,
       activeFilterChips,
       onResetFilters,
@@ -525,37 +505,36 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
     );
   }
 
-  const summaryHeaderNode = renderSummaryHeader();
-
   return (
-    <View className="flex-1">
-      {summaryHeaderNode ? (
-        <Animated.View style={summaryClipStyle}>
-          <Animated.View
-            onLayout={handleSummaryLayout}
-            style={summaryTranslateStyle}
-            className="px-screen-x pt-smd pb-0"
-          >
-            {summaryHeaderNode}
-          </Animated.View>
-        </Animated.View>
-      ) : null}
-
-      {stickyControlsNode}
-
-      <View style={{ flex: 1, display: activeSubTab === 'all' ? 'flex' : 'none' }}>
+    <View className="flex-1 relative">
+      <View
+        pointerEvents={activeSubTab === 'all' ? 'auto' : 'none'}
+        accessibilityElementsHidden={activeSubTab !== 'all'}
+        importantForAccessibility={activeSubTab === 'all' ? 'yes' : 'no-hide-descendants'}
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          opacity: activeSubTab === 'all' ? 1 : 0,
+          zIndex: activeSubTab === 'all' ? 1 : 0,
+        }}
+      >
         <FlatList
           data={listData}
           keyExtractor={(row) => row.id}
           renderItem={renderItem}
-          onScroll={handleAllEntriesScroll}
-          scrollEventThrottle={16}
+          ListHeaderComponent={allSummaryHeaderNode ? renderAllSummaryHeader : undefined}
+          stickyHeaderIndices={[allSummaryHeaderNode ? 1 : 0]}
           ListFooterComponent={renderFooter}
           onEndReached={hasMore ? onLoadMore : undefined}
           onEndReachedThreshold={0.35}
           initialNumToRender={12}
           maxToRenderPerBatch={10}
           windowSize={5}
+          removeClippedSubviews={false}
+          nestedScrollEnabled
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="none"
           showsVerticalScrollIndicator={false}
@@ -572,7 +551,20 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
       </View>
 
       {(hasVisitedWeekly || activeSubTab === 'weekly') && siteId ? (
-        <View style={{ flex: 1, display: activeSubTab === 'weekly' ? 'flex' : 'none' }}>
+        <View
+          pointerEvents={activeSubTab === 'weekly' ? 'auto' : 'none'}
+          accessibilityElementsHidden={activeSubTab !== 'weekly'}
+          importantForAccessibility={activeSubTab === 'weekly' ? 'yes' : 'no-hide-descendants'}
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            opacity: activeSubTab === 'weekly' ? 1 : 0,
+            zIndex: activeSubTab === 'weekly' ? 1 : 0,
+          }}
+        >
           <SiteWeeklySalaryView
             key={siteId}
             siteId={siteId}
@@ -585,7 +577,8 @@ export const SiteAccountsTab = React.memo(function SiteAccountsTab({
             exportSheetVisible={weeklyExportSheetVisible}
             onCloseExportSheet={onCloseWeeklyExportSheet ?? NOOP}
             onExportAvailabilityChange={onWeeklyExportAvailabilityChange}
-            onScrollOffsetChange={handleWeeklyScroll}
+            summaryHeaderComponent={weeklySummaryHeaderNode}
+            stickyHeaderComponent={weeklyStickyControlsNode}
           />
         </View>
       ) : null}

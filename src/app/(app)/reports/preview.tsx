@@ -137,7 +137,7 @@ export default function ReportPreviewScreen() {
           return;
         }
 
-        toast.success('PDF Saved', `${filename} saved successfully.`);
+        toast.success('PDF Downloaded', `${filename} saved to Downloads.`);
         await cleanupReportSnapshot(snapshot.id);
         router.back();
         return;
@@ -179,7 +179,7 @@ export default function ReportPreviewScreen() {
         return;
       }
 
-      toast.success('Excel Saved', `${filename} saved successfully.`);
+      toast.success('Excel Downloaded', `${filename} saved to Downloads.`);
       await cleanupReportSnapshot(snapshot.id);
       router.back();
     } catch (err) {

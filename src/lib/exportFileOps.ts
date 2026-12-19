@@ -309,7 +309,11 @@ export async function generateLocalPdfFile(
 
   let generatedUri = '';
   try {
-    const result = await Print.printToFileAsync({ html });
+    const result = await Print.printToFileAsync({
+      html,
+      width: 595,
+      height: 842,
+    });
     generatedUri = result?.uri || '';
   } catch (err) {
     if (isNativeModuleMissingError(err)) {
@@ -391,6 +395,44 @@ export async function saveGeneratedFileToDevice(
   }
 
   if (Platform.OS === 'android') {
+    try {
+      const blobMod = await import('react-native-blob-util');
+      const ReactNativeBlobUtil = blobMod.default ?? blobMod;
+      const copyToMediaStore =
+        ReactNativeBlobUtil?.media?.copyToMediaStore ??
+        ReactNativeBlobUtil?.MediaCollection?.copyToMediaStore;
+      if (typeof copyToMediaStore === 'function') {
+        const savedUri = await copyToMediaStore(
+          {
+            name: filename,
+            parentFolder: '',
+            mimeType,
+          },
+          'Download',
+          uri,
+        );
+        if (savedUri) {
+          return { status: 'saved', savedUri };
+        }
+      }
+    } catch {
+      // Fall back to Sharing / directory picker if react-native-blob-util is unavailable
+    }
+
+    try {
+      const Sharing = await import('expo-sharing');
+      if (typeof Sharing.isAvailableAsync === 'function' && (await Sharing.isAvailableAsync())) {
+        await Sharing.shareAsync(uri, {
+          mimeType,
+          dialogTitle: filename,
+          UTI: uti,
+        });
+        return { status: 'saved', savedUri: uri };
+      }
+    } catch {
+      // Fall back to directory picker if Sharing is unavailable
+    }
+
     const { Directory, File } = await import('expo-file-system');
     let pickedDir: InstanceType<typeof Directory> | null = null;
     try {

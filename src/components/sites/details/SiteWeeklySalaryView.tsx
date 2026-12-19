@@ -261,7 +261,7 @@ export function SiteWeeklySalaryView({
           return renderWeeklyBody();
         }}
         ListHeaderComponent={summaryHeaderComponent ? renderListHeader : undefined}
-        stickyHeaderIndices={hasStickyControls ? [1] : undefined}
+        stickyHeaderIndices={hasStickyControls ? [summaryHeaderComponent ? 1 : 0] : undefined}
         onScroll={onScrollOffsetChange ? handleListScroll : undefined}
         scrollEventThrottle={16}
         removeClippedSubviews={false}

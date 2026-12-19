@@ -274,7 +274,7 @@ export function useSiteForm({
           location: location.trim(),
           type: projectType,
           status: projectStatus,
-          startDate: startDate.trim() || undefined,
+          startDate: startDate.trim(),
           expectedCompletion: expectedCompletion.trim(),
           budget: rawBudget || undefined,
         });
@@ -314,7 +314,7 @@ export function useSiteForm({
             location: location.trim(),
             type: projectType,
             status: projectStatus,
-            startDate: startDate.trim() || undefined,
+            startDate: startDate.trim(),
             expectedCompletion: expectedCompletion.trim() || undefined,
             budget: rawBudget || undefined,
           };
