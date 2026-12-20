@@ -7,7 +7,7 @@ import type { AppIconName } from '@/constants/icons';
 import { IconSizes } from '@/constants/theme';
 import { cn } from '@/lib/utils';
 
-export type HomeQuickActionType = 'expense' | 'receipt' | 'attendance';
+export type HomeQuickActionType = 'add-site' | 'expense' | 'receipt' | 'attendance';
 
 interface QuickActionConfig {
   type: HomeQuickActionType;
@@ -20,6 +20,15 @@ interface QuickActionConfig {
 }
 
 const QUICK_ACTIONS: readonly QuickActionConfig[] = [
+  {
+    type: 'add-site',
+    label: 'Add Site',
+    accessibilityLabel: 'Quick action: Add Site',
+    testID: 'quick-action-add-site',
+    icon: 'site',
+    iconTone: 'accentInk',
+    badgeClassName: 'bg-accent-bg',
+  },
   {
     type: 'expense',
     label: 'Add Expense',
@@ -62,36 +71,42 @@ export function QuickActionsSection({
     <View className="px-screen-x mt-section-gap" testID="home-quick-actions">
       <SectionHeader title="Quick Actions" className="mb-sm" />
 
-      <View className="flex-row gap-sm">
-        {QUICK_ACTIONS.map((action) => (
-          <Pressable
-            key={action.type}
-            accessibilityRole={Platform.OS === 'web' ? undefined : 'button'}
-            accessibilityLabel={action.accessibilityLabel}
-            testID={action.testID}
-            disabled={disabled}
-            onPress={() => onSelectAction(action.type)}
-            className={cn(
-              'flex-1 min-w-0 min-h-touch-min bg-surface border border-border rounded-card px-xs py-smd items-center justify-center gap-xs shadow-sm active:bg-surface-muted active:opacity-90 active:scale-[0.985]',
-              disabled && 'opacity-disabled',
-            )}
-          >
-            <View
+      <View className="flex-row items-stretch bg-surface border border-border rounded-card overflow-hidden shadow-sm">
+        {QUICK_ACTIONS.map((action, index) => (
+          <React.Fragment key={action.type}>
+            {index > 0 ? (
+              <View className="w-px bg-border my-smd" />
+            ) : null}
+            <Pressable
+              accessibilityRole={Platform.OS === 'web' ? undefined : 'button'}
+              accessibilityLabel={action.accessibilityLabel}
+              testID={action.testID}
+              disabled={disabled}
+              onPress={() => onSelectAction(action.type)}
               className={cn(
-                'w-9 h-9 rounded-full items-center justify-center',
-                action.badgeClassName,
+                'flex-1 min-w-0 min-h-touch-min px-1.5 py-smd items-center justify-center gap-xs active:bg-surface-muted active:opacity-90',
+                disabled && 'opacity-disabled',
               )}
             >
-              <AppIcon name={action.icon} size={IconSizes.md} tone={action.iconTone} />
-            </View>
-            <Text
-              className="text-caption font-semibold text-foreground text-center"
-              numberOfLines={2}
-              ellipsizeMode="tail"
-            >
-              {action.label}
-            </Text>
-          </Pressable>
+              <View
+                className={cn(
+                  'w-10 h-10 rounded-full items-center justify-center',
+                  action.badgeClassName,
+                )}
+              >
+                <AppIcon name={action.icon} size={IconSizes.md} tone={action.iconTone} />
+              </View>
+              <Text
+                className="text-caption font-semibold text-foreground text-center leading-tight"
+                numberOfLines={2}
+                ellipsizeMode="tail"
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+              >
+                {action.label}
+              </Text>
+            </Pressable>
+          </React.Fragment>
         ))}
       </View>
     </View>

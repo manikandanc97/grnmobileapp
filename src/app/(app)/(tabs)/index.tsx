@@ -12,6 +12,7 @@ import { OverviewSection } from '@/components/dashboard/OverviewSection';
 import { QuickActionsSection, type HomeQuickActionType } from '@/components/dashboard/QuickActionsSection';
 import { ActiveSitesSection } from '@/components/dashboard/ActiveSitesSection';
 import { SiteSelectionBottomSheet } from '@/components/ui/SiteSelectionBottomSheet';
+import { SiteFormModal } from '@/components/sites/SiteFormModal';
 import { SiteQuickExpenseModal } from '@/components/sites/details/SiteQuickExpenseModal';
 import { SiteReceiptModal } from '@/components/sites/details/SiteReceiptModal';
 import { SiteItem } from '@/types/dashboard';
@@ -30,7 +31,9 @@ import { useTheme } from '@/hooks/use-theme';
 import { Spacing } from '@/constants/theme';
 import { markStartupContentReady } from '@/lib/startupReadiness';
 
-const QUICK_ACTION_SUBTITLES: Record<HomeQuickActionType, string> = {
+type SiteScopedQuickActionType = Exclude<HomeQuickActionType, 'add-site'>;
+
+const QUICK_ACTION_SUBTITLES: Record<SiteScopedQuickActionType, string> = {
   expense: 'Select a site for Add Expense',
   receipt: 'Select a site for Receive Money',
   attendance: 'Select a site to Add Attendance',
@@ -40,7 +43,8 @@ export default function HomeDashboardScreen() {
   const router = useRouter();
   const theme = useTheme();
   const [refreshing, setRefreshing] = useState(false);
-  const [pendingQuickAction, setPendingQuickAction] = useState<HomeQuickActionType | null>(null);
+  const [showAddSiteModal, setShowAddSiteModal] = useState(false);
+  const [pendingQuickAction, setPendingQuickAction] = useState<SiteScopedQuickActionType | null>(null);
   const [activeQuickEntry, setActiveQuickEntry] = useState<{
     type: 'expense' | 'receipt';
     site: SiteItem;
@@ -64,6 +68,10 @@ export default function HomeDashboardScreen() {
   );
 
   const handleSelectQuickAction = useCallback((action: HomeQuickActionType) => {
+    if (action === 'add-site') {
+      setShowAddSiteModal(true);
+      return;
+    }
     setPendingQuickAction(action);
   }, []);
 
@@ -94,6 +102,15 @@ export default function HomeDashboardScreen() {
     setActiveQuickEntry(null);
     await refetchDashboard();
   }, [refetchDashboard]);
+
+  const handleCloseAddSite = useCallback(() => {
+    setShowAddSiteModal(false);
+  }, []);
+
+  const handleSiteCreated = useCallback(async () => {
+    setShowAddSiteModal(false);
+    await Promise.all([refetchSites(), refetchDashboard()]);
+  }, [refetchSites, refetchDashboard]);
 
   useEffect(() => {
     if (metrics) {
@@ -237,6 +254,13 @@ export default function HomeDashboardScreen() {
         siteName={activeQuickEntry?.site.name ?? ''}
         onClose={handleCloseQuickEntry}
         onSaved={handleQuickEntrySaved}
+      />
+
+      <SiteFormModal
+        visible={showAddSiteModal}
+        mode="create"
+        onClose={handleCloseAddSite}
+        onSuccess={handleSiteCreated}
       />
     </ScreenWrapper>
   );
