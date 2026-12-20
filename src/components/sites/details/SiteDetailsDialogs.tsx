@@ -64,6 +64,7 @@ interface SiteDetailsDialogsProps {
   onCloseCompleteConfirm: () => void;
   onConfirmCompleteSite: () => void;
   showDatePickerModal: boolean;
+  workedDates?: ReadonlySet<string>;
   onCloseDatePicker: () => void;
   photoSheetVisible: boolean;
   onClosePhotoSheet: () => void;
@@ -122,6 +123,7 @@ export function SiteDetailsDialogs({
   onCloseCompleteConfirm,
   onConfirmCompleteSite,
   showDatePickerModal,
+  workedDates,
   onCloseDatePicker,
   photoSheetVisible,
   onClosePhotoSheet,
@@ -301,6 +303,8 @@ export function SiteDetailsDialogs({
       <SiteDatePickerModal
         visible={showDatePickerModal}
         selectedDate={selectedDate}
+        siteStartDate={site.startDate}
+        workedDates={workedDates}
         onSelectDate={onSelectDate}
         onClose={onCloseDatePicker}
       />

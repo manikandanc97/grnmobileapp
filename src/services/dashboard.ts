@@ -221,16 +221,14 @@ export async function getDashboardMetricsWithCache(
               const entry = siteMap.get(String(row.site_id));
               if (!entry) continue;
               const matP = toPaise(Number(row.material_cost || 0));
-              const expP = toPaise(Number(row.expense_cost || 0));
+              const expP = toPaise(Number(row.expense_cost || 0)) + matP;
               const labP = toPaise(Number(row.labor_cost || 0));
-              const totP = matP + expP + labP;
+              const totP = expP + labP;
 
-              entry.materialCost = fromPaise(toPaise(entry.materialCost) + matP);
               entry.expenseCost = fromPaise(toPaise(entry.expenseCost) + expP);
               entry.laborCost = fromPaise(toPaise(entry.laborCost) + labP);
               entry.totalCost = fromPaise(toPaise(entry.totalCost) + totP);
 
-              materialPaise += matP;
               expensesPaise += expP;
               laborPaise += labP;
             }
@@ -248,12 +246,6 @@ export async function getDashboardMetricsWithCache(
               if (ledgerItem.cashImpact !== 'out' || ledgerItem.cashAmount <= 0) continue;
               const amtPaise = toPaise(ledgerItem.cashAmount);
               if (
-                ledgerItem.entryKind === 'material_purchase' ||
-                ledgerItem.entryKind === 'supplier_payment'
-              ) {
-                entry.materialCost = fromPaise(toPaise(entry.materialCost) + amtPaise);
-                materialPaise += amtPaise;
-              } else if (
                 ledgerItem.entryKind === 'labour_advance' ||
                 ledgerItem.entryKind === 'labour_settlement'
               ) {

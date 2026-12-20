@@ -80,11 +80,6 @@ export const SiteOverviewTab = React.memo(function SiteOverviewTab({
       rows: [
         { label: 'Total Budget', value: formatCurrency(budgetSummary.totalBudget) },
         {
-          label: 'Materials',
-          value: formatCurrency(budgetSummary.materialCost),
-          operator: '−',
-        },
-        {
           label: 'Labour',
           value: formatCurrency(budgetSummary.laborCost),
           operator: '−',
@@ -216,7 +211,6 @@ export const SiteOverviewTab = React.memo(function SiteOverviewTab({
               <SiteSpendingChartSkeleton />
             ) : (
               <SiteSpendingChart
-                materialCost={budgetSummary.materialCost}
                 laborCost={budgetSummary.laborCost}
                 expenseCost={budgetSummary.expenseCost}
                 onSelect={onSelectTab}

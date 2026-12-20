@@ -35,11 +35,11 @@ export const HELP_CONTENT_REGISTRY: Record<HelpId, HelpContentEntry> = {
     primaryType: 'calculation',
     types: ['information', 'calculation'],
     tooltipSummary:
-      'Compares this site’s planned budget against total project costs (Materials + Daily Labour Wages + Other Expenses) and shows where money is spent.',
-    tooltipFormula: 'Remaining Budget = Total Budget − (Materials + Labour + Expenses)',
+      'Compares this site’s planned budget against total project spending (Labour + Expenses) and shows where money is spent.',
+    tooltipFormula: 'Remaining Budget = Total Budget − (Labour + Expenses)',
     details: [
-      'Project Budget tracks overall planned cost for this site using Materials, Daily Labour attendance wages, and Other Expenses.',
-      'Spending Distribution breaks down Total Spent into Materials, Labour, and Expenses percentages.',
+      'Project Budget tracks overall planned cost for this site across Labour and Expenses.',
+      'Spending split breaks down Total Spent into Labour and Expenses percentages.',
       'Use the Accounts tab for actual cash received, cash paid out, and cash balance.',
     ],
     staticCalculation: {
@@ -47,7 +47,7 @@ export const HELP_CONTENT_REGISTRY: Record<HelpId, HelpContentEntry> = {
       formula: 'Remaining Budget = Total Budget − Total Spent',
       rows: [
         { label: 'Total Budget', value: 'Planned site budget' },
-        { label: 'Materials + Labour + Expenses', value: 'Total Spent', operator: '−' },
+        { label: 'Labour + Expenses', value: 'Total Spent', operator: '−' },
         { label: 'Remaining Budget', value: 'Budget − Total Spent', operator: '=', isResult: true },
       ],
       note: 'Budget Status turns Near Limit at 80% used and Exceeded at 100% or above.',
@@ -71,7 +71,7 @@ export const HELP_CONTENT_REGISTRY: Record<HelpId, HelpContentEntry> = {
     details: [
       'Total Budget is the planned project budget for this site. Budget Used compares recorded cash expenses against Total Budget.',
       'Received Amount is the total money received for this site (Receive Money entries).',
-      'Total Expense is the total cash paid out across expenses, materials, labour advances, and recorded salary payments.',
+      'Total Expense is the total cash paid out across expenses, labour advances, and recorded salary payments.',
       'Cash Balance (Received − Expenses) is Received Amount minus Total Expense. If expenses exceed money received, it shows a Balance shortfall.',
       'Planned Remaining Budget (Total Budget − Total Expense) differs from Cash Balance (cash actually in hand).',
     ],

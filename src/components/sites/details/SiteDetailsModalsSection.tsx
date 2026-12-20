@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import type { WeeklyLabourSettlementRow } from '@/types/database';
+import React, { useMemo, useState } from 'react';
+import type { SiteLaborDailyRow, WeeklyLabourSettlementRow } from '@/types/database';
+import { calculateRecordLaborCount } from '@/services/siteLabor';
 import type { SiteItem } from '@/types/dashboard';
 import type { UnifiedLedgerItem } from '@/lib/siteAccounts';
 import { formatCurrency } from '@/lib/finance';
@@ -20,6 +21,7 @@ import { SiteDetailsDialogs } from '@/components/sites/details/SiteDetailsDialog
 interface SiteDetailsModalsSectionProps {
   site: SiteItem;
   selectedDate: string;
+  laborHistory?: readonly SiteLaborDailyRow[];
   onSelectDate: (date: string) => void;
   showDatePickerModal: boolean;
   onCloseDatePicker: () => void;
@@ -41,6 +43,7 @@ interface SiteDetailsModalsSectionProps {
 export function SiteDetailsModalsSection({
   site,
   selectedDate,
+  laborHistory,
   onSelectDate,
   showDatePickerModal,
   onCloseDatePicker,
@@ -60,6 +63,17 @@ export function SiteDetailsModalsSection({
 }: SiteDetailsModalsSectionProps) {
   const [isDeletingAccountEntry, setIsDeletingAccountEntry] = useState(false);
   const [isReversingSettlement, setIsReversingSettlement] = useState(false);
+
+  const workedDates = useMemo(() => {
+    const dates = new Set<string>();
+    if (!laborHistory) return dates;
+    for (const row of laborHistory) {
+      if (row.work_date && calculateRecordLaborCount(row) > 0) {
+        dates.add(row.work_date.slice(0, 10));
+      }
+    }
+    return dates;
+  }, [laborHistory]);
 
   const handleConfirmReverseSettlement = async () => {
     if (!settlementToReverse || isReversingSettlement) return;
@@ -246,6 +260,7 @@ export function SiteDetailsModalsSection({
           onCloseCompleteConfirm={() => siteActions.setShowCompleteConfirm(false)}
           onConfirmCompleteSite={() => siteActions.handleToggleSiteStatus('Completed')}
           showDatePickerModal={showDatePickerModal}
+          workedDates={workedDates}
           onCloseDatePicker={onCloseDatePicker}
           photoSheetVisible={siteActions.photoSheetVisible}
           onClosePhotoSheet={() => siteActions.setPhotoSheetVisible(false)}

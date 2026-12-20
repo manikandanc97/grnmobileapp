@@ -118,11 +118,6 @@ export function aggregateSiteCostSummary(params: {
       if (ledgerItem.cashImpact !== 'out' || ledgerItem.cashAmount <= 0) return;
       const ep = toPaise(ledgerItem.cashAmount);
       if (
-        ledgerItem.entryKind === 'material_purchase' ||
-        ledgerItem.entryKind === 'supplier_payment'
-      ) {
-        entry.material = fromPaise(toPaise(entry.material) + ep);
-      } else if (
         ledgerItem.entryKind === 'labour_advance' ||
         ledgerItem.entryKind === 'labour_settlement'
       ) {
@@ -142,7 +137,7 @@ export function aggregateExpensesByCategory(expenses: ExpenseWithSite[]) {
   expenses.forEach((e) => {
     const ledgerItem = mapExpenseToLedgerItem(e);
     if (ledgerItem.costImpact <= 0) return;
-    const cat = e.category || (ledgerItem.entryKind === 'material_purchase' ? 'Materials' : 'Other');
+    const cat = e.category || 'Other';
     const cur = map.get(cat) || { label: cat, value: 0, paid: 0, pending: 0 };
     const amtPaise = toPaise(ledgerItem.costImpact);
     cur.value = fromPaise(toPaise(cur.value) + amtPaise);
@@ -174,7 +169,6 @@ export function buildCostReportPdfHtml(params: {
       (s) => `<tr>
         <td>${escapeHtml(s.name)}</td>
         <td class="num">${escapeHtml(formatCurrency(s.labor))}</td>
-        <td class="num">${escapeHtml(formatCurrency(s.material))}</td>
         <td class="num">${escapeHtml(formatCurrency(s.expense))}</td>
         <td class="num amount">${escapeHtml(formatCurrency(s.total))}</td>
       </tr>`
@@ -203,7 +197,7 @@ export function buildCostReportPdfHtml(params: {
           <strong>Period:</strong> ${dateRange.isAllTime ? 'All Time' : `${escapeHtml(dateRange.start)} to ${escapeHtml(dateRange.end)}`}
         </div>
         <table>
-          <thead><tr><th>Site</th><th class="num">Labour</th><th class="num">Materials</th><th class="num">Expenses</th><th class="num">Total</th></tr></thead>
+          <thead><tr><th>Site</th><th class="num">Labour</th><th class="num">Expenses</th><th class="num">Total</th></tr></thead>
           <tbody>${siteRowsHtml}</tbody>
         </table>
         <div class="summary-box">

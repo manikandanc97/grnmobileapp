@@ -8,7 +8,7 @@ import { useSiteActions } from '@/hooks/useSiteActions';
 import { useSiteDetailsPager, type SiteTab } from '@/hooks/useSiteDetailsPager';
 import { useSiteAccountEntryActions } from '@/hooks/useSiteAccountEntryActions';
 import { parseBudgetInput } from '@/services/sites';
-import { calculateBudgetSummary } from '@/lib/finance';
+import { calculateBudgetSummary, sumCurrency } from '@/lib/finance';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
 import { navigateBack, type StackNavigationLike } from '@/lib/navigationHistory';
 import { stepSiteDate, computeDailySpendMetrics } from '@/lib/siteDetailsCalculations';
@@ -70,7 +70,7 @@ export function useSiteDetailsScreen(
     if (!site || !siteAccounts.summary) return null;
     const parsedBudget = site.budget ? parseBudgetInput(site.budget) : 0;
     const { materials, labour, expenses } = siteAccounts.summary.cashOutflows;
-    return calculateBudgetSummary(parsedBudget || 0, materials, labour, expenses);
+    return calculateBudgetSummary(parsedBudget || 0, 0, labour, sumCurrency([materials, expenses]));
   }, [site, siteAccounts.summary]);
 
   const budgetLoading = loading || (siteAccounts.loading && !siteAccounts.summary);

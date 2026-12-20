@@ -203,6 +203,7 @@ export default function SiteDetailsScreen() {
       <SiteDetailsModalsSection
         site={s.site}
         selectedDate={s.selectedDate}
+        laborHistory={s.laborHistory}
         onSelectDate={s.selectDateAndResetEdit}
         showDatePickerModal={s.showDatePickerModal}
         onCloseDatePicker={() => s.setShowDatePickerModal(false)}

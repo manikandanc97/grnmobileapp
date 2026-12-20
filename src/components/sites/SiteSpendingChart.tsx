@@ -7,18 +7,16 @@ import { formatCurrency } from '@/lib/finance';
 import { useTheme } from '@/hooks/use-theme';
 
 interface SiteSpendingChartProps {
-  materialCost: number;
   laborCost: number;
   expenseCost: number;
   onSelect: (tab: 'accounts' | 'labor') => void;
 }
 
-export function SiteSpendingChart({ materialCost, laborCost, expenseCost, onSelect }: SiteSpendingChartProps) {
+export function SiteSpendingChart({ laborCost, expenseCost, onSelect }: SiteSpendingChartProps) {
   const theme = useTheme();
   const data = [
-    { label: 'Materials', tab: 'accounts' as const, value: materialCost, color: theme.brand },
     { label: 'Labour', tab: 'labor' as const, value: laborCost, color: theme.accent },
-    { label: 'Expenses', tab: 'accounts' as const, value: expenseCost, color: theme.textSecondary },
+    { label: 'Expenses', tab: 'accounts' as const, value: expenseCost, color: theme.brand },
   ].map(item => ({ ...item, value: Number.isFinite(item.value) ? Math.max(0, item.value) : 0 }));
   const total = data.reduce((sum, item) => sum + item.value, 0);
 
